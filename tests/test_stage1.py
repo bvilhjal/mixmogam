@@ -23,7 +23,7 @@ def test_ld_block_layout_rejects_invalid_sizes(bad):
     assert _ld8._validate_block_size(np.int64(3)) == 3
 
 
-@pytest.mark.parametrize("method", ["ldpred3-inf", "ldpred3-fast"])
+@pytest.mark.parametrize("method", ["ldpred3-inf", "ldpred3-lassosum2"])
 @pytest.mark.parametrize("split", ["all", "train"])
 @pytest.mark.parametrize("h2", [0, 0.5])
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True])
@@ -35,10 +35,9 @@ def test_stage1_rejects_invalid_block_size_before_fitting(method, split, h2, bad
         pytest.fail("invalid block size reached the optional fitter")
 
     monkeypatch.setattr(stage1, "_import_ldpred3", unexpected_import)
-    name = "fast_block_size" if method == "ldpred3-fast" else "block_size"
-    with pytest.raises(ValueError, match=f"{name} must be a positive integer"):
+    with pytest.raises(ValueError, match="block_size must be a positive integer"):
         stage1.ldpred3_stage1_scores(st, ys, h2, np.arange(30) % 2, np.arange(6),
-                                     method=method, ld_split=split, **{name: bad})
+                                     method=method, ld_split=split, block_size=bad)
 
 
 @pytest.mark.parametrize("kind", ["f32", "d8-hardcall"])
@@ -62,7 +61,7 @@ def test_train_ld_cache_requires_current_covariates_and_calls(tmp_path, kind, di
     def build(lg, cache):
         info = {}
         covers = stage1._stage1_blocks(lg, np.arange(m), np.sqrt(lg.zz / n),
-                                       "ldpred3-inf", 40, kind, cache, None, {}, None, info, split)
+                                       40, kind, cache, None, info, split)
         return covers, info
 
     old, old_info = build(lg0, cache)
@@ -110,8 +109,8 @@ def test_train_ld_cache_reuses_unlinked_streamed_calls():
         streamed = Genotypes(calls, chromosome=gt.chromosome, position=gt.position)
         slg = _setup_y(streamed, y)[0].lg
         info = {}
-        stage1._stage1_blocks(slg, idx, np.sqrt(slg.zz / slg.n), "ldpred3-inf", 10,
-                             "f32", cache, None, {}, None, info, split)
+        stage1._stage1_blocks(slg, idx, np.sqrt(slg.zz / slg.n), 10,
+                             "f32", cache, None, info, split)
         assert info["ld_cache"] == expected
 
 

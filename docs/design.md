@@ -298,7 +298,7 @@ changed 37-48 calls at 0.05/m in 2 of 3 runs. It is therefore opt-in.
 | variational fit, hold-out | relative change below `cv_tol` (default `vb_tol`, 1e-5) | `vb_max_iter` (100) | `RuntimeWarning`, `cv_converged` false, results returned |
 | variational fit, cross-fit, LOCO, BOLT cross-validation | relative change below `vb_tol` | 100 | as above, `loco_converged` |
 | HRATT lambda, strong structure | fixed point to 1e-10 | 20 | `RuntimeWarning` when it does not settle, when no variant passes the screen (lambda' is used) or when lambda leaves [0.5, 2] |
-| LDpred3 stage 1 (`ldpred3-fast`, `-lassosum2`) | chains' h2 split R-hat <= 1.1, refits included; lassosum2 KKT violation <= 10x its tolerance | ldpred3's own | `RuntimeWarning`, `cv_converged` / `loco_converged` false |
+| LDpred3 stage 1 (`ldpred3-lassosum2`) | KKT violation <= 10x its tolerance, refits included | ldpred3's own | `RuntimeWarning`, `cv_converged` / `loco_converged` false |
 
 Binary working probabilities are clipped to [1e-4, 1 - 1e-4] with a warning;
 the no-Numba fallback and a partial Gram cache also warn.
@@ -547,8 +547,8 @@ The block-independent model has three accepted consequences:
   Given the hyperparameters, block effects do not interact, so a sample's
   fitted value less its own group's share is the fit without that group.
   For `ldpred3-inf` (one shared h2) that is the leave-chromosome-out fit,
-  and the relatives refit is skipped. `ldpred3-lassosum2` and `ldpred3-fast`
-  select hyperparameters on all chromosomes, so with relatives they refit
+  and the relatives refit is skipped. `ldpred3-lassosum2`
+  selects its hyperparameters on all chromosomes, so with relatives it refits
   leave-group-out like the elastic net (lassosum2's in-model null mean
   chi-square was 1.122 without the refit, in unarchived review simulations).
   Under strong structure after the covariates, an explicit LDpred3 stage 1

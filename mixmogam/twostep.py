@@ -1377,8 +1377,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     options need the separate ``ldpred3`` package, quantitative traits and
     ``loco_folds >= 2``; ``stage1_kwargs`` (``block_size``, lassosum2's fit
     keywords) configure them. Opt-in prototypes (stage1-ldpred3-int8):
-    ``stage1="ldpred3-fast"`` (LDpred3-auto on int8 dense sub-blocks plus an
-    int8 landmark factor, in group-pure blocks), ``stage1_kwargs["ld"]`` in
+    ``stage1_kwargs["ld"]`` in
     ``"f32"`` (default), ``"d8-proj"`` (the float32 blocks rounded to int8
     D8), ``"d8-hardcall"`` (D8 built from the hard calls with the
     covariates removed as a rank-q correction; no float rows formed) or
@@ -1396,8 +1395,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     spectrum. ``model_snps`` and ``relatedness`` combine with every LDpred3
     option. Gates: an explicit LDpred3 stage 1 refuses ``sample_weights``
     (weighted marginals do not follow LDpred3's beta_hat ~ N(R beta, R/N))
-    and refuses every LDpred3 stage 1 (``ldpred3-inf``, ``-lassosum2``,
-    ``-fast``) under strong structure after the covariates (block-diagonal
+    and refuses every LDpred3 stage 1 (``ldpred3-inf``, ``-lassosum2``)
+    under strong structure after the covariates (block-diagonal
     LD cannot absorb ancestry; inf's leak grows with N / m through its
     ridge m / (N h2); add ancestry PCs to ``X``, or pass
     ``stage1_kwargs["allow_strong_structure"]=True``, which runs with a
@@ -1410,7 +1409,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     ~1.2, and ~1.4-2.9 for LDpred3 stage 1s, also in simulations).
     (Behaviour change from 5fd7806f, where all ran silently; a3c523d6 had
     narrowed the refusal to lassosum2, which was reverted.) With ``model_snps`` the h2 shared by the
-    LDpred3 fits (the inf ridge m / (N h2), fast's h2_init) is the model-SNP
+    LDpred3 fits (the inf ridge m / (N h2)) is the model-SNP
     GRM's REML h2, not the full panel's (HM3 smoke: 0.44 vs 0.69), so
     LDpred3-inf shrinks more on a subset; this is consistent with the
     subset model but not with a full-panel h2. A two-valued ``y`` with ``trait="quantitative"``
@@ -1634,11 +1633,11 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     LOCO)"`` with random folds), but family folds apply to it as to the
     elastic net: with random folds its effects were 0.82 of the truth
     against 0.99 with family folds (same 16 November simulations).
-    ``ldpred3-lassosum2`` and ``ldpred3-fast`` are not block-exact once
+    ``ldpred3-lassosum2`` is not block-exact once its
     hyperparameters are chosen on all chromosomes (lassosum2 in-model null
     mean chi-square 1.122 without refit in the same simulations); with
-    random folds and relatives they use the same auto-refit as the elastic
-    net. The "no in-model leak" wording does not apply to them.
+    random folds and relatives it uses the same auto-refit as the elastic
+    net. The "no in-model leak" wording does not apply to it.
     ``"gls"`` (opt-in, unweighted quantitative) whitens the residual with
     a sparse family covariance Cov(w) = s_e I + s_f R fitted to it: the
     score is z'b with b = P w (P the GLS projector off the covariates), and
@@ -2163,9 +2162,9 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     # sample's own fold-out set read its relatives' phenotypes, which carry
     # the tested variant (effects 0.82 of the truth against 0.99 with
     # family folds, sibships of four, review simulation of 16 November).
-    # lassosum2 and fast are not block-exact: their hyperparameters are
-    # chosen on all chromosomes (lassosum2 1.122 without refit in the same
-    # simulations), so the relatives auto-refit applies to them as well.
+    # lassosum2 is not block-exact: its hyperparameters are chosen on all
+    # chromosomes (1.122 without refit in the same simulations), so the
+    # relatives auto-refit applies to it as well.
     if _ldpred3_block_exact_loco(stage1):
         if refit_reason == "relatives":
             refit, refit_reason = False, "n/a (block-exact LOCO)"
@@ -2229,8 +2228,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         # in simulations (CW panels N/m ~ 0.6: null lambda_GC 1.46-1.60,
         # type-I 4.8-6.3x at 1e-3; 1.4-2.9 with kappa_g only; SG
         # reproduction; internal review runs, not archived); biobank HM3 runs sit near N/m ~ 0.36.
-        # lassosum2: 1.3-1.5 (2-12 with kappa_g only); fast's auto Gibbs
-        # fit shrinks less than inf.
+        # lassosum2: 1.3-1.5 (2-12 with kappa_g only).
         err = (f"stage1 {stage1!r}: the structure test finds strong population structure "
                "after the covariates, and LDpred3's block-diagonal LD cannot absorb "
                "ancestry (null lambda_GC 1.2-1.6, up to ~2.9 with relatedness, in "
@@ -2843,8 +2841,8 @@ def _crossfit_folds(n: int, k: int, rng, strata=None) -> np.ndarray:
 def _ldpred3_block_exact_loco(stage1) -> bool:
     """True for ``ldpred3-inf``: given the shared genome-wide h2, dropping
     one chromosome's share of a block-diagonal fit *is* the leave-chromosome
-    out refit. ``ldpred3-lassosum2`` and ``ldpred3-fast`` choose
-    hyperparameters on all chromosomes, so they are not block-exact.
+    out refit. ``ldpred3-lassosum2`` chooses its hyperparameters on all
+    chromosomes, so it is not block-exact.
     Tests and measurement scripts may monkeypatch this.
     """
     return stage1 == "ldpred3-inf"

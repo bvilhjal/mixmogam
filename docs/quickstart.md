@@ -289,9 +289,9 @@ Useful `relatedness_options` (defaults in
   it off (research comparisons only; in-model nulls can inflate). An explicit
   `ldpred3-inf` stage 1 skips the relatives refit, because its LOCO is
   block-exact given the shared h2, and records `loco_refit_reason` `"n/a
-  (block-exact LOCO)"`. `ldpred3-lassosum2` and `ldpred3-fast` choose their
-  hyperparameters on all chromosomes, so they are not block-exact: with
-  relatives they refit like the elastic net (in-model null mean chi-square
+  (block-exact LOCO)"`. `ldpred3-lassosum2` chooses its
+  hyperparameters on all chromosomes, so it is not block-exact: with
+  relatives it refits like the elastic net (in-model null mean chi-square
   1.122 without the refit, against 1.033 for the refitted elastic net, in
   review simulations not archived under `benchmarks/results/`).
   `extra["loco_refit"]` records whether the refit actually ran.

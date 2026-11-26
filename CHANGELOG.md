@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `stage1="ldpred3-fast"` and its keywords (`width`, `landmarks`, `reach`,
+  `burn_in`, `num_iter`, `seed`, `p_init`, `layout_seed`,
+  `fast_block_size`). ldpred3 retired its landmark model (`ldpred3.fast`,
+  `FastLD`), so the option had no backend on current ldpred3. `LDCache` now
+  stores only dense covers and treats an old FastLD entry as a miss. The
+  int8 benchmark drops the method and its `--fast-*` flags.
+
+### Changed
+
+- The external CI job pins ldpred3 dd763c5e (0.10.16) and installs allelign
+  at the commit ldpred3's CI pins.
+
 ## [2.3.0.dev6] - 2026-11-20
 
 ### Changed

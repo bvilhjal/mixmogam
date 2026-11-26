@@ -74,7 +74,7 @@ and covariates), and warns below 50 % overlap or above F_ST 0.01.
 calls and covariate projection, and require exact reuse. Covers live in
 memory, or in a directory (dense
 covers as one ``.npy`` payload memory-mapped on reuse with a validated
-JSON layout; FastLD covers as ``.npz`` arrays; nothing is unpickled).
+JSON layout; nothing is unpickled).
 """
 
 from __future__ import annotations
@@ -266,14 +266,8 @@ def build_blocks(lg, order: np.ndarray, scale: np.ndarray, block_size: int = 500
 
 
 def cover_nbytes(blocks) -> int:
-    """Bytes of a cover's LD payloads (dense arrays or FastLD layouts)."""
-    total = 0
-    for R, _ in blocks:
-        if isinstance(R, np.ndarray):
-            total += R.nbytes
-        else:
-            total += int(getattr(R, "nbytes", 0))
-    return total
+    """Bytes of a cover's LD payloads."""
+    return sum(R.nbytes for R, _ in blocks)
 
 
 # --------------------------------------------------------------------------- cache
@@ -392,30 +386,6 @@ def reuse_check(lg, meta: dict, min_overlap: float = 0.5, max_fst: float = 0.01)
             "covariates_match": meta.get("covariates") == _covariate_digest(lg), "warnings": warn}
 
 
-def _fast_arrays(F) -> tuple:
-    arrays = {"payload": F.payload, "cuts": F.cuts, "factor": F.factor,
-              "col_start": F.col_start, "col_count": F.col_count}
-    construction = getattr(F, "construction", None)
-    try:
-        construction = json.loads(json.dumps(construction, default=float))
-    except (TypeError, ValueError):
-        construction = None
-    scalars = {"rank": int(F.rank), "scale": float(F.scale), "m": int(F.m),
-               "min_eig": None if F.min_eig is None else float(F.min_eig),
-               "min_eig_is_measured": bool(F.min_eig_is_measured), "construction": construction}
-    return arrays, scalars
-
-
-def _fast_from(arrays: dict, scalars: dict):
-    from ldpred3.fast import FastLD
-
-    return FastLD(payload=arrays["payload"], cuts=arrays["cuts"], factor=arrays["factor"],
-                  col_start=arrays["col_start"], col_count=arrays["col_count"],
-                  rank=scalars["rank"], scale=scalars["scale"], m=scalars["m"],
-                  min_eig=scalars["min_eig"], min_eig_is_measured=scalars["min_eig_is_measured"],
-                  construction=scalars["construction"])
-
-
 @contextmanager
 def _key_lock(base: str):
     """Serialize a key's disk writes and reads across threads and processes.
@@ -439,9 +409,7 @@ def _key_lock(base: str):
 class LDCache:
     """Built LD covers keyed by :func:`ld_cache_key`: in memory, or in
     ``directory``. Dense covers are one ``.npy`` payload (memory-mapped on
-    reuse) plus a ``.json`` layout validated against it; FastLD covers are an
-    ``.npz`` of their arrays (``allow_pickle=False``) plus a ``.json`` of
-    their scalars; the build cohort's sample fingerprints and allele means
+    reuse) plus a ``.json`` layout validated against it; the build cohort's sample fingerprints and allele means
     are a ``-meta.npz``. Nothing is unpickled. ``hits`` and ``misses`` count
     lookups. Disk writes and reads of one key are serialized by an advisory
     lock, so concurrent fits sharing a directory cannot mix cohorts."""
@@ -490,17 +458,7 @@ class LDCache:
                 _validate_layout(layout, flat)
                 blocks = [(flat[off : off + k * k].reshape(k, k), np.arange(a, a + k))
                           for off, k, a in layout["blocks"]]
-            elif layout["kind"] == "fast":
-                blocks = []
-                with np.load(base + ".npz", allow_pickle=False) as z:
-                    for i, (sc, a, b) in enumerate(layout["blocks"]):
-                        arr = {f: z[f"b{i}_{f}"] for f in ("payload", "cuts", "factor",
-                                                            "col_start", "col_count")}
-                        F = _fast_from(arr, sc)
-                        if F.m != b - a:
-                            raise ValueError(f"LD cache {key}: FastLD block {i} size mismatch")
-                        blocks.append((F, np.arange(a, b)))
-            else:
+            else:  # e.g. the retired FastLD covers
                 return None
             return blocks, meta
 
@@ -508,37 +466,28 @@ class LDCache:
         self._mem[key] = (blocks, meta)
         if self.directory is None:
             return
+        if not (blocks and all(isinstance(R, np.ndarray) for R, _ in blocks)
+                and len({R.dtype for R, _ in blocks}) == 1):
+            raise ValueError("LDCache stores dense covers of one dtype")
         base = self._base(key)
         with _key_lock(base):
             np.savez(base + "-meta.tmp.npz", fingerprints=np.asarray(meta["fingerprints"], np.uint64),
                      mean=np.asarray(meta["mean"], np.float64), covariates=np.str_(meta["covariates"]),
                      n=np.int64(meta["n"]))
-            dense = all(isinstance(R, np.ndarray) for R, _ in blocks)
-            if dense and blocks and len({R.dtype for R, _ in blocks}) == 1:
-                dt = blocks[0][0].dtype
-                total = sum(R.size for R, _ in blocks)
-                flat = np.lib.format.open_memmap(base + ".tmp.npy", mode="w+", dtype=dt, shape=(total,))
-                lay, off = [], 0
-                for R, idx in blocks:
-                    k = R.shape[0]
-                    flat[off : off + k * k] = np.ascontiguousarray(R).reshape(-1)
-                    lay.append((off, k, int(idx[0])))
-                    off += k * k
-                flat.flush()
-                del flat
-                os.replace(base + ".tmp.npy", base + ".npy")
-                layout = {"versions": _versions(), "kind": "dense", "dtype": str(dt),
-                          "size": int(total), "blocks": lay}
-            else:
-                arrays, lay = {}, []
-                for i, (F, idx) in enumerate(blocks):
-                    arr, sc = _fast_arrays(F)
-                    for f, v in arr.items():
-                        arrays[f"b{i}_{f}"] = np.asarray(v)
-                    lay.append((sc, int(idx[0]), int(idx[-1]) + 1))
-                np.savez(base + ".tmp.npz", **arrays)
-                os.replace(base + ".tmp.npz", base + ".npz")
-                layout = {"versions": _versions(), "kind": "fast", "blocks": lay}
+            dt = blocks[0][0].dtype
+            total = sum(R.size for R, _ in blocks)
+            flat = np.lib.format.open_memmap(base + ".tmp.npy", mode="w+", dtype=dt, shape=(total,))
+            lay, off = [], 0
+            for R, idx in blocks:
+                k = R.shape[0]
+                flat[off : off + k * k] = np.ascontiguousarray(R).reshape(-1)
+                lay.append((off, k, int(idx[0])))
+                off += k * k
+            flat.flush()
+            del flat
+            os.replace(base + ".tmp.npy", base + ".npy")
+            layout = {"versions": _versions(), "kind": "dense", "dtype": str(dt),
+                      "size": int(total), "blocks": lay}
             os.replace(base + "-meta.tmp.npz", base + "-meta.npz")
             with open(base + ".json.tmp", "w") as fh:
                 json.dump(layout, fh)

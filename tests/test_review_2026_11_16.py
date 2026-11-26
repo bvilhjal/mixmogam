@@ -104,29 +104,21 @@ def test_gls_retrospective_variance_matches_its_formula():
 
 # m4: LDpred3 stage-1 convergence follows the fits that produced each score.
 def test_ldpred3_convergence_flags_follow_the_fits():
-    good, bad = {"rhat_h2": 1.02}, {"rhat_h2": 1.4}
+    near = {"converged": False, "max_kkt_violation": 1.35e-4, "kkt_tol": 1e-4}
+    far = {"converged": False, "max_kkt_violation": 0.018, "kkt_tol": 1e-4}
     k = 3
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert _ldpred3_convergence("ldpred3-fast", [good] * (k + 1), k + 1, k, False, {}) == (True, True)
-    info = {}
-    with pytest.warns(RuntimeWarning, match="refit chains included"):
-        flags = _ldpred3_convergence("ldpred3-fast", [good] * (k + 1) + [good, bad, good],
-                                     k + 1, k, True, info)
-    assert flags == (True, False)
-    assert info["fast_max_rhat_h2"] == 1.02 and info["fast_max_rhat_h2_refit"] == 1.4
-    with pytest.warns(RuntimeWarning, match="R-hat"):
-        assert _ldpred3_convergence("ldpred3-fast", [good] * k + [bad], k + 1, k, False, {}) == (False, True)
-    near = {"converged": False, "max_kkt_violation": 1.35e-4, "kkt_tol": 1e-4}
-    far = {"converged": False, "max_kkt_violation": 0.018, "kkt_tol": 1e-4}
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert _ldpred3_convergence("ldpred3-lassosum2", [near] * (k + 1), k + 1, k, False, {}) == (True, True)
+        assert _ldpred3_convergence([near] * (k + 1), k + 1, k, False, {}) == (True, True)
     info = {}
     with pytest.warns(RuntimeWarning, match="KKT"):
-        flags = _ldpred3_convergence("ldpred3-lassosum2", [near] * k + [far], k + 1, k, False, info)
+        flags = _ldpred3_convergence([near] * k + [far], k + 1, k, False, info)
     assert flags == (False, True) and info["lassosum2_not_converged"] == 1
-    assert _ldpred3_convergence("ldpred3-inf", None, 0, k, False, {}) == (True, True)
+    # With the refit, LOCO follows the leave-group fits, not the fold fits.
+    with pytest.warns(RuntimeWarning, match="KKT"):
+        flags = _ldpred3_convergence([near] * (k + 1) + [near, far], k + 1, k, True, {})
+    assert flags == (True, False)
+    assert _ldpred3_convergence(None, 0, k, False, {}) == (True, True)
 
 
 # m6: one calibration constant cannot fit structured data; bolt-inf now says so.

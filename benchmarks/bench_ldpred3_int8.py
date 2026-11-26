@@ -17,10 +17,7 @@ Methods (``--methods``, comma separated)
     ldpred3-f32                  float32 projected LD blocks (baseline)
     ldpred3-d8-proj              (a) the float32 blocks rounded to D8
     ldpred3-d8-hardcall-rankq    (b) D8 from hard calls, rank-q covariates
-    ldpred3-fast                 (c) LDpred3-auto on FastLD (int8 sub-blocks
-                                 + int8 Nystrom landmarks), from (b) blocks
-``--models inf,lassosum2`` picks the LDpred3 model for the first three
-(``ldpred3-fast`` is always LDpred3-auto). ``--ld-split all|train`` and
+``--models inf,lassosum2`` picks the LDpred3 model. ``--ld-split all|train`` and
 ``--ld-psd off|check|floor|ridge`` pass to ``stage1_kwargs`` (Phase 2) and
 tag the run; ``--variants`` adds extra (method:model:split:psd) runs.
 
@@ -53,9 +50,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LDP_METHODS = ("ldpred3-f32", "ldpred3-d8-proj", "ldpred3-d8-hardcall-rankq")
-ALL_METHODS = ("enet",) + LDP_METHODS + ("ldpred3-fast",)
+ALL_METHODS = ("enet",) + LDP_METHODS
 LD_OF = {"ldpred3-f32": "f32", "ldpred3-d8-proj": "d8-proj",
-         "ldpred3-d8-hardcall-rankq": "d8-hardcall", "ldpred3-fast": "d8-hardcall"}
+         "ldpred3-d8-hardcall-rankq": "d8-hardcall"}
 
 
 # ----------------------------------------------------------------------------- gen
@@ -264,8 +261,6 @@ def _warmup(stage1, kw, a):
     kw = dict(kw)
     if "block_size" in kw:
         kw["block_size"] = min(kw["block_size"], 200)
-    if "fast_block_size" in kw:
-        kw.update(fast_block_size=400, width=200, burn_in=20, num_iter=10)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         twostep.hratt(y, gt, rng.standard_normal((400, 2)), stage1=stage1,
@@ -287,15 +282,11 @@ def run(a):
     stage1 = "enet"
     kw = {}
     if method != "enet":
-        stage1 = "ldpred3-fast" if method == "ldpred3-fast" else f"ldpred3-{a.model}"
+        stage1 = f"ldpred3-{a.model}"
         kw = {"ld": LD_OF[method], "block_size": a.block_size, "ld_tile": a.ld_tile,
               "ld_split": a.ld_split}
         if a.ld_psd != "default":
             kw["ld_psd"] = a.ld_psd
-        if method == "ldpred3-fast":
-            kw.update(fast_block_size=a.fast_block_size, width=a.fast_width,
-                      landmarks=a.fast_landmarks, burn_in=a.fast_burn_in,
-                      num_iter=a.fast_num_iter, seed=1)
         if a.cache != "off":
             kw["ld_cache"] = (_ld8.LDCache() if a.cache == "mem" else
                               _ld8.LDCache(os.path.join(a.workdir, f"ldcache-{method}-{a.model}")))
@@ -369,8 +360,8 @@ def run(a):
     disk = 0
     if method != "enet" and a.cache == "disk":
         disk = kw["ld_cache"].disk_bytes()
-    out = {"method": method, "model": a.model if method in LDP_METHODS else
-           ("auto" if method == "ldpred3-fast" else "vb"), "ld_split": a.ld_split,
+    out = {"method": method, "model": a.model if method in LDP_METHODS else "vb",
+           "ld_split": a.ld_split,
            "ld_psd": a.ld_psd,
            "n": n, "m": m, "threads": a.threads, "traits": traits,
            "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
@@ -543,7 +534,7 @@ def run_all(a):
         m_, d_, sp_, ps_ = v.split(":")
         jobs.append((m_, d_, sp_, ps_))
     for meth, mod, split, psd in jobs:
-        if os.path.exists(os.path.join(work, f"run-{_tag(meth, 'auto' if meth == 'ldpred3-fast' else ('vb' if meth == 'enet' else mod), split, psd)}.json")):
+        if os.path.exists(os.path.join(work, f"run-{_tag(meth, 'vb' if meth == 'enet' else mod, split, psd)}.json")):
             print(f"# skip {meth} {mod} {split} {psd} (done)", flush=True)
             continue
         cmd = [sys.executable, __file__, "run", "--prefix", prefix, "--workdir", work,
@@ -551,9 +542,7 @@ def run_all(a):
                "--model-snps", a.model_snps, "--relatedness", a.relatedness,
                "--block-size", str(a.block_size), "--loco-folds", str(a.loco_folds),
                "--threads", str(a.threads), "--cache", a.cache, "--seed", str(a.seed),
-               "--fast-block-size", str(a.fast_block_size), "--fast-width", str(a.fast_width),
-               "--fast-landmarks", str(a.fast_landmarks), "--fast-burn-in", str(a.fast_burn_in),
-               "--fast-num-iter", str(a.fast_num_iter), "--ld-split", split, "--ld-psd", psd]
+               "--ld-split", split, "--ld-psd", psd]
         if not a.warmup:
             cmd.append("--no-warmup")
         if a.ld_tile:
@@ -613,11 +602,6 @@ def main():
         p.add_argument("--threads", type=int, default=1)
         p.add_argument("--cache", default="mem", help="off | mem | disk")
         p.add_argument("--no-covariates", dest="covariates", action="store_false")
-        p.add_argument("--fast-block-size", type=int, default=6000)
-        p.add_argument("--fast-width", type=int, default=2500)
-        p.add_argument("--fast-landmarks", type=int, default=64)
-        p.add_argument("--fast-burn-in", type=int, default=300)
-        p.add_argument("--fast-num-iter", type=int, default=100)
         p.add_argument("--ld-split", default="all", choices=("all", "train"))
         p.add_argument("--ld-psd", default="default", choices=("default", "off", "check", "floor", "ridge"))
         p.add_argument("--no-warmup", dest="warmup", action="store_false")

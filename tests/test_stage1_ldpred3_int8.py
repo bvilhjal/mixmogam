@@ -1,4 +1,4 @@
-"""int8 (D8) LD backends, the LD-block cache and the LDpred3-fast stage 1
+"""int8 (D8) LD backends and the LD-block cache
 (branch stage1-ldpred3-int8; :mod:`mixmogam._ld8`).
 
 Algebra of the hard-call build against explicit projected rows; D8 against
@@ -257,73 +257,6 @@ def test_ld_cache_reuses_one_build_across_traits(trait_panel, tmp_path):
         assert _ld8.LDCache(str(d)).disk_bytes() >= first.extra["stage1_info"]["ld_bytes"]
 
 
-def test_ldpred3_fast_loco_stage1(trait_panel, tmp_path):
-    gt, y, X = trait_panel
-    opts = {"ld": "d8-hardcall", "fast_block_size": 300, "width": 120, "landmarks": 8,
-            "burn_in": 40, "num_iter": 40, "seed": 1}
-    a = _hratt(y, gt, X, stage1="ldpred3-fast", stage1_kwargs=opts)
-    b = _hratt(y, gt, X, stage1="ldpred3-fast", stage1_kwargs=opts)
-    assert a.extra["stage1"] == "ldpred3-fast"
-    assert np.array_equal(_chi2(a), _chi2(b), equal_nan=True)  # seeded chains
-    inf = _hratt(y, gt, X, stage1="ldpred3-inf", stage1_kwargs={"block_size": 300})
-    assert _corr(_chi2(a), _chi2(inf)) > 0.95
-    assert a.extra["stage1_info"]["ld"] == "fast-int8"
-    assert a.extra["stage1_info"]["ld_source"] == "d8-hardcall"
-    assert a.extra["stage1_info"]["ldpred3_version"] == ldpred3.__version__
-    assert a.extra["stage1_info"]["experimental"] is True
-    ch = a.extra["stage1_info"]["fast_chains"]
-    assert len(ch) == 3 and all(np.isfinite(d["h2_est"]) and d["rhat_h2"] is not None for d in ch)
-    # FastLD covers cache on disk as npz + json (no pickle)
-    kw = dict(stage1="ldpred3-fast", stage1_kwargs={**opts, "ld_cache": str(tmp_path / "f")})
-    c1, c2 = _hratt(y, gt, X, **kw), _hratt(y, gt, X, **kw)
-    assert c2.extra["stage1_info"]["ld_cache"] == "hit"
-    assert np.array_equal(_chi2(c1), _chi2(c2), equal_nan=True) and np.array_equal(_chi2(c1), _chi2(a), equal_nan=True)
-    import os
-    files = os.listdir(tmp_path / "f")
-    assert not any(f.endswith(".pkl") for f in files) and any(f.endswith(".npz") for f in files)
-    # a fresh LDCache instance (as a new process) loads the npz cover
-    c3 = _hratt(y, gt, X, stage1="ldpred3-fast",
-                stage1_kwargs={**opts, "ld_cache": _ld8.LDCache(str(tmp_path / "f"))})
-    assert c3.extra["stage1_info"]["ld_cache"] == "hit"
-    assert np.array_equal(_chi2(c3), _chi2(a), equal_nan=True)
-    with pytest.raises(ValueError, match="unknown keywords"):
-        _hratt(y, gt, X, stage1="ldpred3-fast", stage1_kwargs={"bogus": 1})
-
-
-def test_ldpred3_fast_warns_once_and_records_experimental(trait_panel):
-    """ldpred3 0.10.4 warns that fast is experimental; HRATT surfaces it
-    once per call (not once per fold) and records it in stage1_info."""
-    gt, y, X = trait_panel
-    opts = {"ld": "d8-hardcall", "fast_block_size": 300, "width": 120, "landmarks": 8,
-            "burn_in": 20, "num_iter": 20, "seed": 1}
-    with pytest.warns(UserWarning, match=r"ldpred3-fast.*experimental") as rec:
-        twostep.hratt(y, gt, X, loco_folds=2, random_state=0, stage1="ldpred3-fast",
-                      stage1_kwargs=opts)
-    # one HRATT warning; the per-fold ldpred3 warnings are swallowed
-    msgs = [str(w.message) for w in rec.list if "experimental" in str(w.message).lower()]
-    assert sum(m.startswith("stage1 'ldpred3-fast'") for m in msgs) == 1
-
-
-def test_fast_ldpred3_imports_on_pinned_package():
-    from ldpred3.fast import FastLD
-    import ldpred3.fast as fast_mod
-    from ldpred3.diagnostics import scalar_mixing
-    assert FastLD is fast_mod.FastLD and callable(scalar_mixing)
-    assert ldpred3.__version__  # recorded in stage1_info
-
-
-def test_fast_blocks_stay_group_pure(trait_panel):
-    """LOCO stays an exact subtraction: every fast block lies in one group."""
-    gt, y, X = trait_panel
-    lg = _lg(np.asarray(gt.G), gt.chromosome, X)
-    order = np.argsort(lg.groups, kind="stable")
-    blocks = _ld8.build_blocks(lg, order, np.ones(lg.m), 500, "d8-hardcall")
-    fast = ldpred3.fast_ld_blocks(blocks, width=150, landmarks=8)
-    for (F, idx) in fast:
-        assert np.unique(lg.groups[order[idx]]).size == 1
-        assert F.m == idx.size
-
-
 # --------------------------------------------------------------------------- Phase 2
 def _train_corr(lg, idx, rows):
     Z = lg.rows(idx)[:, rows]
@@ -452,7 +385,7 @@ def test_strong_structure_gate_and_auto_fallback():
     override runs with a warning, the elastic net and auto warn and auto
     keeps the refitted elastic net; ancestry covariates lift the gate."""
     gt, y, pop = _two_pop()
-    for s1 in ("ldpred3-inf", "ldpred3-lassosum2", "ldpred3-fast"):
+    for s1 in ("ldpred3-inf", "ldpred3-lassosum2"):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             with pytest.raises(ValueError, match="(?s)strong population structure.*principal components"):

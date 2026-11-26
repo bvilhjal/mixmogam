@@ -36,8 +36,8 @@ The model is block-independent given its hyperparameters, so for
 ``ldpred3-inf`` (shared genome-wide h2) the LOCO score of a sample is
 exactly its genome-wide fitted value less its own group's share: the
 subtraction in :func:`~mixmogam.twostep._out_of_fold_loco` *is* the
-leave-chromosome-out refit. ``ldpred3-lassosum2`` and ``ldpred3-fast``
-choose hyperparameters on all chromosomes, so that subtraction is not
+leave-chromosome-out refit. ``ldpred3-lassosum2`` chooses its
+hyperparameters on all chromosomes, so that subtraction is not
 a full refit; with evidence of relatives, :func:`ldpred3_stage1_scores`
 re-fits leave-group-out (``refit=True``), the same k x groups pattern
 as the elastic net. The variational engine always needs that refit,
@@ -49,8 +49,8 @@ Three consequences of that model are accepted and documented here:
    the ``(s, lambda)`` lassosum2 selects across blocks) leak the tested
    chromosome's variants into the other chromosomes' effects. For inf
    that leak is second-order, the same order BOLT-LMM and REGENIE
-   accept, and the relatives auto-refit is skipped. For lassosum2 and
-   fast the leak is larger (in-model null mean chi-square 1.122 without
+   accept, and the relatives auto-refit is skipped. For lassosum2 the
+   leak is larger (in-model null mean chi-square 1.122 without
    refit in review simulations); the relatives auto-refit is applied.
    LOCO groups are kept block-pure so nothing else crosses.
 3. The LD reference is the analysis cohort itself and is shared across
@@ -98,18 +98,13 @@ import numpy as np
 __all__ = ["STAGE1_METHODS", "MarginalFits", "fold_marginals", "column_scale",
            "residualize_score", "ld_blocks", "ldpred3_stage1_scores"]
 
-STAGE1_METHODS = ("enet", "ldpred3-inf", "ldpred3-lassosum2", "ldpred3-fast", "auto")
+STAGE1_METHODS = ("enet", "ldpred3-inf", "ldpred3-lassosum2", "auto")
 
 # stage1_kwargs keys this module consumes (the rest go to the fitter):
 # ``ld`` (see :mod:`mixmogam._ld8`), ``ld_cache`` (None, an LDCache or a
 # directory), ``ld_tile`` (samples per hard-call tile), ``ld_split`` and
-# ``ld_psd`` (module notes), and for
-# ``ldpred3-fast`` the layout and chain controls below.
+# ``ld_psd`` (module notes).
 _LD_KEYS = ("ld", "ld_cache", "ld_tile", "ld_split", "ld_psd")
-_FAST_KEYS = ("width", "landmarks", "reach", "burn_in", "num_iter", "seed", "fast_block_size",
-              "p_init", "layout_seed")
-_FAST_DEFAULTS = {"width": 2500, "landmarks": 64, "fast_block_size": 6000, "burn_in": 300,
-                  "num_iter": 100, "seed": 0, "p_init": 0.02, "reach": None, "layout_seed": 0}
 
 
 @dataclass
@@ -306,54 +301,9 @@ def _import_ldpred3():
     return ldpred3
 
 
-def _chain_mixing(path) -> dict:
-    """Single-chain diagnostics of a sampled scalar path: its two halves
-    treated as two chains (ldpred3.diagnostics.scalar_mixing: rank-normalised
-    split R-hat and bulk ESS)."""
-    x = np.asarray(path, dtype=np.float64).ravel()
-    x = x[np.isfinite(x)]
-    n = (x.size // 4) * 4
-    if n < 16:
-        return {"rhat": float("nan"), "ess_bulk": float("nan")}
-    try:
-        from ldpred3.diagnostics import scalar_mixing
-        mix = scalar_mixing({"v": x[-n:].reshape(2, n // 2)})
-        return {"rhat": float(mix["rhat"]["v"]), "ess_bulk": float(mix["ess_bulk"]["v"])}
-    except Exception:  # noqa: BLE001  (diagnostics only)
-        a, b = x[-n:].reshape(2, n // 2)
-        w = (a.var(ddof=1) + b.var(ddof=1)) / 2
-        bvar = (n // 2) * np.var([a.mean(), b.mean()], ddof=1)
-        vp = (n // 2 - 1) / (n // 2) * w + bvar / (n // 2)
-        return {"rhat": float(np.sqrt(vp / w)) if w > 0 else float("nan"),
-                "ess_bulk": float("nan")}
-
-
 def _fit_effects(ldpred3, blocks, beta_std, n_eff, method, h2, fit_kwargs, diag=None):
     """One LDpred3 fit's standardized effects, in the block cover's order;
-    ``diag`` (a list) collects the fast chain's h2 / p estimates and mixing."""
-    if method == "fast":
-        import warnings
-        kw = dict(fit_kwargs)
-        # ldpred3 0.10.4 emits this once per fit; HRATT already warned once
-        # per stage-1 call (below), so swallow the per-fold copies.
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore", message="LDpred3-fast is experimental", category=UserWarning)
-            res = ldpred3.ldpred3_fast(
-                blocks, beta_std, n_eff, h2_init=float(min(max(h2, 1e-3), 0.99)),
-                p_init=kw["p_init"], burn_in=kw["burn_in"], num_iter=kw["num_iter"],
-                seed=kw["seed"], width=kw["width"], landmarks=kw["landmarks"],
-                reach=kw["reach"], layout_seed=kw["layout_seed"])
-        if diag is not None:
-            h2m = _chain_mixing(res.h2_path) if res.h2_path is not None else {}
-            p_path = (res.p_rao_blackwell_path if res.p_rao_blackwell_path is not None
-                      else res.p_path)
-            pm = _chain_mixing(p_path) if p_path is not None else {}
-            diag.append({"h2_est": float(res.h2_est), "p_est": float(res.p_est),
-                         "n_iter": int(res.n_iter), "rhat_h2": h2m.get("rhat"),
-                         "ess_h2": h2m.get("ess_bulk"), "rhat_p": pm.get("rhat"),
-                         "ess_p": pm.get("ess_bulk")})
-        return np.asarray(res.beta_est, dtype=np.float64)
+    ``diag`` (a list) collects lassosum2's KKT check."""
     if method == "inf":
         if fit_kwargs:
             raise ValueError(f"stage1 'ldpred3-inf' takes no fit keywords, got {sorted(fit_kwargs)}")
@@ -375,8 +325,7 @@ def _fit_effects(ldpred3, blocks, beta_std, n_eff, method, h2, fit_kwargs, diag=
     return np.asarray(res.beta_est, dtype=np.float64)
 
 
-def _stage1_blocks(lg, order, scale, method, block_size, ld, ld_cache, ld_tile, fast_opt,
-                   ldpred3, info, split=None):
+def _stage1_blocks(lg, order, scale, block_size, ld, ld_cache, ld_tile, info, split=None):
     """The LD covers a fit reads, from ``ld_cache`` when it holds them: one
     cover (``split`` None, the whole cohort's rows) or one per training set
     (``split = (labels, n_parts, excluded)``, :func:`mixmogam._ld8.split_parts`)."""
@@ -385,12 +334,8 @@ def _stage1_blocks(lg, order, scale, method, block_size, ld, ld_cache, ld_tile, 
     from mixmogam import _ld8
 
     cache = _ld8.resolve_cache(ld_cache)
-    size = (_ld8._validate_block_size(fast_opt["fast_block_size"], "fast_block_size")
-            if method == "ldpred3-fast" else _ld8._validate_block_size(block_size))
+    size = _ld8._validate_block_size(block_size)
     extra = None
-    if method == "ldpred3-fast":
-        extra = ("fast", fast_opt["width"], fast_opt["landmarks"], fast_opt["reach"],
-                 fast_opt["layout_seed"], fast_opt.get("_psd"))
     n_covers = 1 if split is None else len(split[2])
     if split is not None and cache is not None:
         # Exact training LD needs all calls and the projection, not just
@@ -426,15 +371,6 @@ def _stage1_blocks(lg, order, scale, method, block_size, ld, ld_cache, ld_tile, 
                                          ld_tile)
     info.update(ld_build_s=time.perf_counter() - t0, ld_build_cpu_s=time.process_time() - c0,
                 ld_hardcall_cells=_ld8.COUNTER["cells"] - cells0)
-    if method == "ldpred3-fast":
-        c0, t0 = time.process_time(), time.perf_counter()
-        covers = [_psd_cover(c, fast_opt.get("_psd", "off"), info, method, None) for c in covers]
-        covers = [ldpred3.fast_ld_blocks(c, width=fast_opt["width"],
-                                         landmarks=fast_opt["landmarks"],
-                                         reach=fast_opt["reach"], seed=fast_opt["layout_seed"])
-                  for c in covers]
-        info["ld_build_s"] += time.perf_counter() - t0
-        info["ld_build_cpu_s"] += time.process_time() - c0
     info.update(ld_cache=("rebuilt" if info.get("ld_cache") == "stale" else "miss")
                 if cache is not None else "off",
                 ld_bytes=sum(_ld8.cover_nbytes(c) for c in covers))
@@ -447,6 +383,7 @@ def _stage1_blocks(lg, order, scale, method, block_size, ld, ld_cache, ld_tile, 
     return covers
 
 
+_SHORT = {"ldpred3-inf": "inf", "ldpred3-lassosum2": "lassosum2"}
 _PSD_MODES = ("off", "check", "floor", "ridge")
 _PSD_EPS = 1e-3
 
@@ -467,7 +404,7 @@ def _psd_cover(blocks, mode, info, method, ctx):
 
     from mixmogam import _ld8
 
-    if mode == "off" or not blocks or not all(isinstance(R, np.ndarray) for R, _ in blocks):
+    if mode == "off" or not blocks:
         return blocks
     t0 = time.perf_counter()
     spec = _ld8.cover_spectrum(blocks)
@@ -514,25 +451,17 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
 
     ``method`` is ``"ldpred3-inf"`` (the infinitesimal closed form at the
     genome-wide ``h2`` of the variance fit), ``"ldpred3-lassosum2"``
-    (penalty selected per fold by pseudo-validation on that fold's own rows)
-    or ``"ldpred3-fast"`` (experimental LDpred3-auto on the fast layout:
-    int8 dense sub-blocks plus an int8 Nystrom landmark factor, within
-    group-pure blocks of ``fast_block_size`` variants, so the LOCO
-    subtraction stays exact given the shared h2 and p; a seeded Gibbs
-    chain per fold; warns once and records ``ldpred3_version`` and
-    ``experimental=True`` in ``stage1_info``).
+    (penalty selected per fold by pseudo-validation on that fold's own rows).
     ``fit_kwargs`` (with ``block_size``) pass to lassosum2, except the LD
     options: ``ld`` (``"f32"``, the default float32 blocks, or an int8 /
     hard-call representation of :mod:`mixmogam._ld8`), ``ld_cache``
-    (reuse a cover across traits) and ``ld_tile``; ``ldpred3-fast`` takes
-    ``width``, ``landmarks``, ``reach``, ``burn_in``, ``num_iter``,
-    ``seed``, ``p_init``, ``layout_seed`` and ``fast_block_size``. The
+    (reuse a cover across traits) and ``ld_tile``. The
     ``ld_split`` (``"all"`` | ``"train"``) and ``ld_psd`` (``"off"`` |
     ``"check"`` | ``"floor"`` | ``"ridge"``) are described in the module notes. The
     hold-out MSE of a fit excluding ``held`` is the candidate's
     model-selection score, on the same samples as the elastic-net
     candidates'. With ``refit`` (the relatives / structure auto-refit
-    for lassosum2 and fast), each fold is re-fit k x groups times,
+    for lassosum2), each fold is re-fit k x groups times,
     leaving out the tested group's blocks and re-selecting that method's
     hyperparameters, instead of subtracting the group's share of a
     genome-wide fit. ``ldpred3-inf`` does not need this when h2 is
@@ -563,16 +492,7 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
     if ld_psd not in _PSD_MODES:
         raise ValueError(f"stage1_kwargs['ld_psd'] must be one of {list(_PSD_MODES)}, "
                          f"got {ld_psd!r}")
-    fast_opt = dict(_FAST_DEFAULTS)
-    if method == "ldpred3-fast":
-        for key_ in _FAST_KEYS:
-            if key_ in fit_kwargs:
-                fast_opt[key_] = fit_kwargs.pop(key_)
-        if fit_kwargs:
-            raise ValueError(f"stage1 'ldpred3-fast' got unknown keywords {sorted(fit_kwargs)}")
-        _validate_block_size(fast_opt["fast_block_size"], "fast_block_size")
-    else:
-        _validate_block_size(block_size)
+    _validate_block_size(block_size)
     if h2 <= 0:  # no polygenic variance: no scores, as in the elastic-net path
         held_mask = _held_mask(lg.n, held)
         ys = np.asarray(ys, dtype=np.float64).ravel()
@@ -587,25 +507,8 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
             out["prediction"] = np.zeros((lg.n, G))
         return out
     ldpred3 = _import_ldpred3()
-    # FastLD stores int8 (dense sub-blocks + int8 Nystrom factor) whatever
-    # the dense source it is built from.
-    info = {"ld": "fast-int8" if method == "ldpred3-fast" else ld, "ld_source": ld,
-            "method": method, "ld_split": ld_split, "ld_psd": ld_psd,
+    info = {"ld": ld, "method": method, "ld_split": ld_split, "ld_psd": ld_psd,
             "ldpred3_version": getattr(ldpred3, "__version__", None)}
-    if method == "ldpred3-fast":
-        import warnings
-        info["experimental"] = True
-        try:
-            from ldpred3.methods import FAST_EXPERIMENTAL_WARNING as _fast_msg
-        except ImportError:  # pragma: no cover - ldpred3 < 0.10.4
-            _fast_msg = ("LDpred3-fast is experimental: int8 rounding can make the "
-                         "working LD indefinite even when the source is positive "
-                         "semidefinite. The independent-Gibbs update does not repair "
-                         "this. Prediction and architecture estimates require "
-                         "validation against native-LD fits.")
-        warnings.warn(
-            f"stage1 'ldpred3-fast' is experimental (ldpred3 {ldpred3.__version__}): {_fast_msg}",
-            UserWarning, stacklevel=3)
     t0 = time.perf_counter()
     marg = fold_marginals(lg, ys, folds, held)
     info["marginals_s"] = time.perf_counter() - t0
@@ -620,27 +523,21 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
     if ld_split == "train":
         from mixmogam._ld8 import split_parts
         split = split_parts(lg.n, folds, _held_mask(lg.n, held))
-    if method == "ldpred3-fast":
-        fast_opt["_psd"] = ld_psd if ld_psd in ("floor", "ridge") else "off"
-    covers = _stage1_blocks(lg, order, marg.scale, method, block_size, ld, ld_cache, ld_tile,
-                            fast_opt, ldpred3, info, split)
-    fast_opt.pop("_psd", None)
+    covers = _stage1_blocks(lg, order, marg.scale, block_size, ld, ld_cache, ld_tile, info, split)
     s_default = None
     if method == "ldpred3-lassosum2":
         import inspect
         s_default = tuple(fit_kwargs.get(
             "s_seq", inspect.signature(ldpred3.lassosum2).parameters["s_seq"].default))
-    if method != "ldpred3-fast":
-        covers = [_psd_cover(c, ld_psd, info, method, s_default) for c in covers]
-        if method == "ldpred3-lassosum2" and ld_psd == "floor":
-            lam_min = min(e["min"] for e in info["ld_spectrum"])
-            fit_kwargs["s_seq"], info["s_floor"] = _lassosum2_s_floor(s_default, lam_min)
-            info["s_seq"] = list(fit_kwargs["s_seq"])
+    covers = [_psd_cover(c, ld_psd, info, method, s_default) for c in covers]
+    if method == "ldpred3-lassosum2" and ld_psd == "floor":
+        lam_min = min(e["min"] for e in info["ld_spectrum"])
+        fit_kwargs["s_seq"], info["s_floor"] = _lassosum2_s_floor(s_default, lam_min)
+        info["s_seq"] = list(fit_kwargs["s_seq"])
 
     c0, t0 = time.process_time(), time.perf_counter()
-    # Per-fit convergence records: fast chains (R-hat) and lassosum2 KKT
-    # checks, main fits first, then any leave-group refits.
-    fast_diag = [] if method in ("ldpred3-fast", "ldpred3-lassosum2") else None
+    # Per-fit lassosum2 KKT checks, main fits first, then any leave-group refits.
+    fit_diag = [] if method == "ldpred3-lassosum2" else None
     effects = np.zeros((lg.m, len(train_cols)))
     for j, c in enumerate(train_cols):
         blocks = covers[0] if len(covers) == 1 else covers[j]
@@ -652,17 +549,14 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
                 marg.beta[:, val_cols[j]], marg.se[:, val_cols[j]],
                 float(marg.n_eff[val_cols[j]]))
             kwargs["validation_beta"] = val_std[order]
-        if method == "ldpred3-fast":
-            kwargs = {**fast_opt, "seed": int(fast_opt["seed"]) + j}
         e = _fit_effects(ldpred3, blocks, beta_std[order], float(marg.n_eff[c]),
-                         {"ldpred3-inf": "inf", "ldpred3-lassosum2": "lassosum2",
-                          "ldpred3-fast": "fast"}[method], h2, kwargs, fast_diag)
+                         _SHORT[method], h2, kwargs, fit_diag)
         with np.errstate(divide="ignore", invalid="ignore"):
             e = np.where(scale > 0, e / np.where(scale > 0, scale, 1.0), 0.0)
         effects[order, j] = e  # back to variant index order
     info.update(solve_s=time.perf_counter() - t0, solve_cpu_s=time.process_time() - c0,
                 n_fits=len(train_cols))
-    n_main = 0 if fast_diag is None else len(fast_diag)
+    n_main = 0 if fit_diag is None else len(fit_diag)
 
     # Held-out candidate score: the fit excluding the hold-out, genome-wide.
     from mixmogam.twostep import _out_of_fold_loco  # late: the patchable seam
@@ -675,12 +569,12 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
     if used_refit:
         prediction, n_leave = _ldpred3_leave_group_scores(
             ldpred3, lg, covers, order, scale, marg, train_cols, folds, method, h2,
-            fit_kwargs, fast_opt, fast_diag)
+            fit_kwargs, fit_diag)
         info["n_fits"] = int(info.get("n_fits", 0)) + n_leave
     else:
         prediction = _out_of_fold_loco(lg, effects[:, :k], folds)
     info["predict_s"] = time.perf_counter() - t0
-    cv_ok, loco_ok = _ldpred3_convergence(method, fast_diag, n_main, k, used_refit, info)
+    cv_ok, loco_ok = _ldpred3_convergence(fit_diag, n_main, k, used_refit, info)
     out = {"mse": mse, "best": 0, "cv_converged": cv_ok,
            "loco_iterations": 0, "loco_converged": loco_ok,
            "cv_grid": [method], "cv_best": method, "stage1_info": info,
@@ -692,76 +586,52 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
 
 
 
-def _ldpred3_convergence(method, diag, n_main: int, k: int, used_refit: bool,
-                         info: dict) -> tuple:
+def _ldpred3_convergence(diag, n_main: int, k: int, used_refit: bool, info: dict) -> tuple:
     """``(cv_converged, loco_converged)`` of an LDpred3 stage 1 from its
-    per-fit records ``diag``: the main fits (k fold fits, then the hold-out
-    fit at index k), then any leave-group refits. A fast chain counts as
-    converged when its h2 split R-hat is at most 1.1 (or not computable), a
-    lassosum2 fit when its selected candidate's KKT violation is at most 10
+    per-fit lassosum2 records ``diag``: the main fits (k fold fits, then the
+    hold-out fit at index k), then any leave-group refits. A fit counts as
+    converged when its selected candidate's KKT violation is at most 10
     times the tolerance (ldpred3's own flag uses 1x, and its default stop
-    leaves some fits at 1-1.5x); inf is closed form. The LOCO scores come
-    from the fold fits, or from the refits when ``used_refit``; the hold-out
-    fit decides ``cv_converged``.
-    Records the R-hat / KKT summaries in ``info`` and warns once."""
+    leaves some fits at 1-1.5x); inf is closed form (``diag`` None). The
+    LOCO scores come from the fold fits, or from the refits when
+    ``used_refit``; the hold-out fit decides ``cv_converged``.
+    Records the KKT summary in ``info`` and warns once."""
     if diag is None:
         return True, True
     import warnings
 
     main, refit = diag[:n_main], diag[n_main:]
-    if method == "ldpred3-fast":
-        def ok(d):
-            r = d.get("rhat_h2")
-            return r is None or not np.isfinite(r) or r <= 1.1
 
-        def max_rhat(ds):
-            rh = [d["rhat_h2"] for d in ds
-                  if d.get("rhat_h2") is not None and np.isfinite(d["rhat_h2"])]
-            return float(max(rh)) if rh else None
+    def ok(d):
+        v = d.get("max_kkt_violation", np.nan)
+        if not np.isfinite(v):
+            return bool(d.get("converged", True))
+        return bool(v <= 10.0 * d.get("kkt_tol", 1e-4))
 
-        info["fast_chains"] = main
-        info["fast_max_rhat_h2"] = max_rhat(main)
-        if refit:
-            info["fast_refit_chains"] = refit
-            info["fast_max_rhat_h2_refit"] = max_rhat(refit)
-        worst = max((r for r in (info["fast_max_rhat_h2"], info.get("fast_max_rhat_h2_refit"))
-                     if r is not None), default=None)
-        if worst is not None and worst > 1.1:
-            where = " (leave-group refit chains included)" if refit else ""
-            warnings.warn(f"ldpred3-fast: h2 chain split R-hat {worst:.2f} > 1.1{where}; "
-                          "raise burn_in / num_iter", RuntimeWarning, stacklevel=4)
-    else:
-        def ok(d):
-            v = d.get("max_kkt_violation", np.nan)
-            if not np.isfinite(v):
-                return bool(d.get("converged", True))
-            return bool(v <= 10.0 * d.get("kkt_tol", 1e-4))
-
-        kkt = [d["max_kkt_violation"] for d in diag if np.isfinite(d.get("max_kkt_violation", np.nan))]
-        n_bad = sum(not ok(d) for d in diag)
-        info.update(lassosum2_fits=len(diag), lassosum2_not_converged=n_bad,
-                    lassosum2_max_kkt_violation=float(max(kkt)) if kkt else None)
-        if n_bad:
-            worst = "" if not kkt else f" (largest KKT violation {max(kkt):.3g})"
-            warnings.warn(f"ldpred3-lassosum2: {n_bad} of {len(diag)} fits stopped above 10x "
-                          f"their KKT tolerance{worst}; raise max_iter", RuntimeWarning,
-                          stacklevel=4)
+    kkt = [d["max_kkt_violation"] for d in diag if np.isfinite(d.get("max_kkt_violation", np.nan))]
+    n_bad = sum(not ok(d) for d in diag)
+    info.update(lassosum2_fits=len(diag), lassosum2_not_converged=n_bad,
+                lassosum2_max_kkt_violation=float(max(kkt)) if kkt else None)
+    if n_bad:
+        worst = "" if not kkt else f" (largest KKT violation {max(kkt):.3g})"
+        warnings.warn(f"ldpred3-lassosum2: {n_bad} of {len(diag)} fits stopped above 10x "
+                      f"their KKT tolerance{worst}; raise max_iter", RuntimeWarning,
+                      stacklevel=4)
     cv_ok = ok(main[k]) if len(main) > k else all(ok(d) for d in main)
     loco_ok = all(ok(d) for d in (refit if used_refit else main[:k]))
     return bool(cv_ok), bool(loco_ok)
 
 
 def _ldpred3_leave_group_scores(ldpred3, lg, covers, order, scale, marg, train_cols, folds,
-                                method, h2, fit_kwargs, fast_opt, fast_diag):
+                                method, h2, fit_kwargs, fit_diag):
     """k x groups leave-group-out LDpred3 scores (``refit=True``).
 
     Each block is group-pure. Dropping group ``g``'s blocks and re-fitting
-    (re-selecting lassosum2 / fast hyperparameters on the rest) is the
+    (re-selecting lassosum2's hyperparameters on the rest) is the
     analogue of the elastic-net k x groups refit. Block indices are
     recompacted: LDpred3 requires a cover that tiles 0..m_keep-1.
     """
-    short = {"ldpred3-inf": "inf", "ldpred3-lassosum2": "lassosum2",
-             "ldpred3-fast": "fast"}[method]
+    short = _SHORT[method]
     k = int(np.max(np.asarray(folds))) + 1
     G = lg.n_groups
     order = np.asarray(order, dtype=np.int64)
@@ -804,10 +674,8 @@ def _ldpred3_leave_group_scores(ldpred3, lg, covers, order, scale, marg, train_c
             kwargs = dict(fit_kwargs)
             if short == "lassosum2":
                 kwargs["validation_beta"] = val_ord[cat]
-            if short == "fast":
-                kwargs = {**fast_opt, "seed": int(fast_opt["seed"]) + j * (G + 1) + 1 + g}
             e = _fit_effects(ldpred3, sub, beta_ord[cat], float(marg.n_eff[train_cols[j]]),
-                             short, h2, kwargs, fast_diag)
+                             short, h2, kwargs, fit_diag)
             n_leave += 1
             with np.errstate(divide="ignore", invalid="ignore"):
                 e = np.where(scale[cat] > 0, e / np.where(scale[cat] > 0, scale[cat], 1.0), 0.0)
