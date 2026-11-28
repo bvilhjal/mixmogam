@@ -419,12 +419,13 @@ def test_filtering_a_mapped_panel_stays_mapped(tmp_path, n_threads):
     spill.mkdir()
     sub = mapped.filter_samples(keep, n_threads=n_threads, directory=str(spill))
     assert isinstance(sub.G.data, np.memmap)
-    assert not os.listdir(spill)  # unlinked once mapped
     np.testing.assert_array_equal(np.asarray(sub.G), G[keep])
     np.testing.assert_array_equal(sub.sample_ids, mapped.sample_ids[keep])
     in_memory = read_plink(str(tmp_path / "p"), packed=True).filter_samples(keep)
     assert not isinstance(in_memory.G.data, np.memmap)
     np.testing.assert_array_equal(in_memory.G.data, sub.G.data)
+    del sub
+    assert not os.listdir(spill)
 
 
 def test_concat_and_appended_csv_round_trip(tmp_path):

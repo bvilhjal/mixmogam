@@ -262,7 +262,6 @@ class PackedCalls:
 
     def _copy_variants_to_file(self, idx, *, directory=None, missing=None):
         """Copy selected rows, optionally masking samples, with bounded RAM."""
-        import os
         import tempfile
 
         from mixmogam._stream import Readahead
@@ -271,23 +270,21 @@ class PackedCalls:
         step = max(1, _SPILL_BYTES // max(nb, 1))
         source = (Readahead.for_array(self.data, _SPILL_BYTES)
                   if idx.size < 2 or np.all(np.diff(idx) >= 0) else None)
-        fd, path = tempfile.mkstemp(prefix="mixmogam-variants-", suffix=".bed", dir=directory)
-        try:
-            with os.fdopen(fd, "wb") as fh:
+        with tempfile.TemporaryFile(prefix="mixmogam-variants-", suffix=".bed", dir=directory) as fh:
+            if source is not None:
+                source.begin()
+            for start in range(0, idx.size, step):
+                take = idx[start:start + step]
                 if source is not None:
-                    source.begin()
-                for start in range(0, idx.size, step):
-                    take = idx[start:start + step]
-                    if source is not None:
-                        source.at(take)
-                    data = np.asarray(self.data[take])
-                    if missing is not None:
-                        PackedCalls(data, self.shape[0])._set_missing(missing)
-                    fh.write(data.data)
-                    del data
-            mm = np.memmap(path, dtype=np.uint8, mode="r", shape=(idx.size, nb))
-        finally:
-            os.unlink(path)
+                    source.at(take)
+                data = np.asarray(self.data[take])
+                if missing is not None:
+                    PackedCalls(data, self.shape[0])._set_missing(missing)
+                fh.write(data.data)
+                del data
+            fh.flush()
+            mm = np.memmap(fh, dtype=np.uint8, mode="r", shape=(idx.size, nb))
+            mm.filename = None  # fingerprint temporary panels by their contents
         return PackedCalls(mm, self.shape[0])
 
     def with_missing(self, samples) -> "PackedCalls":
@@ -317,10 +314,10 @@ class PackedCalls:
         with ``mmap=True``) gives a memory-mapped result: the repacked rows
         are written in bounded chunks to a temporary file in ``directory``
         (default: the system temp directory, ``TMPDIR``), which is mapped
-        read-only and unlinked, so the write buffer stays about one chunk
-        whatever the panel size (disk use: the new panel, ceil(k / 4) bytes
-        per variant). Resident memory stays near one chunk where the kernel
-        honors ``MADV_DONTNEED`` (Linux); on macOS the drop-behind is
+        read-only and removed automatically when released. The write buffer
+        stays about one chunk whatever the panel size (disk use: the new panel,
+        ceil(k / 4) bytes per variant). Resident memory stays near one chunk
+        where the kernel honors ``MADV_DONTNEED`` (Linux); on macOS the drop-behind is
         advisory and the scanned source's clean pages stay resident
         (reclaimable, no footprint growth). Other sources are repacked in
         memory. ``n_threads``
@@ -362,7 +359,6 @@ class PackedCalls:
 
     def _take_samples_to_file(self, rows, n_threads: int, directory) -> "PackedCalls":
         """:meth:`take_samples` of a mapped source through a temporary file."""
-        import os
         import tempfile
 
         from mixmogam._stream import Readahead
@@ -373,24 +369,22 @@ class PackedCalls:
         per_row = max(self.data.shape[1], nb, 1) if HAS_NUMBA else max(8 * self.shape[0], nb, 1)
         step = max(1, _SPILL_BYTES // per_row)
         source = Readahead.for_array(self.data, _SPILL_BYTES)
-        fd, path = tempfile.mkstemp(prefix="mixmogam-samples-", suffix=".bed", dir=directory)
-        try:
-            buffer = np.empty((min(step, m), nb), dtype=np.uint8)
-            with os.fdopen(fd, "wb") as fh:
+        buffer = np.empty((min(step, m), nb), dtype=np.uint8)
+        with tempfile.TemporaryFile(prefix="mixmogam-samples-", suffix=".bed", dir=directory) as fh:
+            if source is not None:
+                source.begin()
+            for start in range(0, m, step):
+                stop = min(start + step, m)
                 if source is not None:
-                    source.begin()
-                for start in range(0, m, step):
-                    stop = min(start + step, m)
-                    if source is not None:
-                        source.at(np.arange(start, stop))
-                    out = buffer[: stop - start]
-                    if HAS_NUMBA:
-                        self._repack(self.data[start:stop], rows, out, n_threads)
-                    else:
-                        calls = PackedCalls(self.data[start:stop], self.shape[0])
-                        out[:] = PackedCalls.pack(np.asarray(calls)[rows]).data
-                    fh.write(out.data)
-            mm = np.memmap(path, dtype=np.uint8, mode="r", shape=(m, nb))
-        finally:
-            os.unlink(path)  # the mapping keeps the data until it goes
+                    source.at(np.arange(start, stop))
+                out = buffer[: stop - start]
+                if HAS_NUMBA:
+                    self._repack(self.data[start:stop], rows, out, n_threads)
+                else:
+                    calls = PackedCalls(self.data[start:stop], self.shape[0])
+                    out[:] = PackedCalls.pack(np.asarray(calls)[rows]).data
+                fh.write(out.data)
+            fh.flush()
+            mm = np.memmap(fh, dtype=np.uint8, mode="r", shape=(m, nb))
+            mm.filename = None
         return PackedCalls(mm, n_new)

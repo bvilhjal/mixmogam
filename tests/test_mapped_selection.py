@@ -5,6 +5,7 @@ import pytest
 
 from mixmogam import Genotypes
 from mixmogam._packed import PackedCalls
+from mixmogam._stream import panel_fingerprint
 from mixmogam.io.plink import read_plink, write_plink
 
 
@@ -30,6 +31,7 @@ def test_mapped_variants_preserve_values_order_and_storage(panel, indices, tmp_p
     if sub.n_variants:
         assert isinstance(sub.G.data, np.memmap)
         assert not sub.G.data.flags.writeable
+    del sub  # Windows deletes the temporary file when the map closes.
     assert not list(tmp_path.glob("mixmogam-variants-*"))
     np.testing.assert_array_equal(np.asarray(gt.G), calls)
 
@@ -57,6 +59,9 @@ def test_mapped_sample_selection_and_missing_alignment(panel, tmp_path, monkeypa
     sub = gt.filter_samples([5, 1, 3], directory=tmp_path)
     assert isinstance(sub.G.data, np.memmap)
     np.testing.assert_array_equal(np.asarray(sub.G), calls[[5, 1, 3]])
+    assert panel_fingerprint(sub)["kind"] == "array"
+    del sub
+    assert not list(tmp_path.glob("mixmogam-samples-*"))
     aligned, found = gt.align_samples([gt.sample_ids[5], "absent", gt.sample_ids[1]], strict=False)
     assert isinstance(aligned.G.data, np.memmap)
     np.testing.assert_array_equal(found, [True, False, True])
