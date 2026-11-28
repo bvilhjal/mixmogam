@@ -31,6 +31,12 @@ jobs:
       # phensim (private, not on PyPI) is used only by benchmarks/, which
       # CI does not run; the package and its tests do not import it
       - run: python -m pip install -e ".[${{ matrix.extras }}]" ${{ matrix.dependencies }}
+        env:
+          # cbgen (the bgen extra) has no Python 3.13 wheels, so it builds
+          # from source, and its bundled zlib's minigzip.c calls fileno()
+          # undeclared: an error from GCC 14 on (the ubuntu-26.04 image has
+          # GCC 15, which also defaults to C23). Only source builds see this.
+          CFLAGS: "-std=gnu17 -Wno-error=implicit-function-declaration"
       - run: ruff check .
       # Each test step runs even if an earlier step failed (the job still
       # fails), so a lint or fast-suite failure does not hide the slow and
