@@ -536,17 +536,22 @@ if HAS_NUMBA:
 # Without Numba, fit keeps NumPy's products per column set.
 
 
-def _validate_n_threads(n_threads):
+def _validate_n_threads(n_threads, *, rust=False):
     """Reject invalid requests before genotype preparation or allocation."""
     if (isinstance(n_threads, (bool, np.bool_))
             or not isinstance(n_threads, (int, np.integer)) or n_threads < 1):
         raise ValueError("n_threads must be a positive integer")
-    if n_threads > 1:
+    if n_threads > 1 and not rust:
         if not HAS_NUMBA:
             raise ImportError("n_threads > 1 requires Numba")
         if n_threads > config.NUMBA_NUM_THREADS:
             raise ValueError(f"n_threads exceeds the Numba thread limit ({config.NUMBA_NUM_THREADS})")
     return int(n_threads)
+
+
+def _numba_workers(n_threads):
+    """Workers available for genotype preparation and testing in a Rust fit."""
+    return min(n_threads, config.NUMBA_NUM_THREADS) if HAS_NUMBA else 1
 
 
 @contextmanager
@@ -683,11 +688,11 @@ class VBEngine:
         are mapped from a temporary file for this fit. With the default
         None, each sweep recomputes the overflow blocks it needs.
     n_threads : positive integer, default 1
-        Numba workers for SNP coordinate sweeps across independent model
-        columns. Residual updates and norm reductions remain serial. More
-        than one requires Numba and must not exceed its configured thread
-        limit. Large fits also split each residual update's GEMM among up to
-        four workers by sample (and, above 32 model columns, reuse a bounded
+        Workers for SNP coordinate sweeps across independent model columns.
+        With the default backend, more than one requires Numba and must not
+        exceed its configured thread limit. Large fits also split each
+        residual update's GEMM among up to four workers by sample (and,
+        above 32 model columns, reuse a bounded
         forward GEMM workspace). When threadpoolctl is available, detected
         BLAS libraries use one thread within that context; otherwise GEMMs
         retain the serial path. Under Numba's OpenMP layer, the workers spin
@@ -708,7 +713,7 @@ class VBEngine:
     def __init__(self, lg, folds: Optional[np.ndarray] = None, sub_block: int = 128,
                  gram_cache_bytes: float = 1e9, n_threads: int = 1,
                  _warn_on_partial: bool = False, gram_cache_dir=None, rust: bool = False):
-        self.n_threads = _validate_n_threads(n_threads)
+        self.n_threads = _validate_n_threads(n_threads, rust=rust)
         if rust:
             from mixmogam import _rust
             self._native = _rust.require()
@@ -1082,7 +1087,7 @@ class VBEngine:
         used_backend = None
         with ExitStack() as stack:
             stack.callback(self._scratch.clear)  # rebuild buffers end with the fit
-            if parallel:
+            if parallel and self._native is None:
                 stack.enter_context(_numba_thread_limit(min(self.n_threads, P)))
                 stack.enter_context(_spinning_workers())
             gemm = None

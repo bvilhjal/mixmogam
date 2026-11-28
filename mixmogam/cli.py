@@ -158,7 +158,7 @@ def _parser() -> argparse.ArgumentParser:
                       help="run the variational sweeps of --method hratt or bolt in the optional "
                            "Rust backend (build it with 'python -m pip install ./native'; needs an "
                            "x86-64 CPU with AVX2 and FMA). Results agree with the default sweeps "
-                           "to rounding and are identical at every --n-threads")
+                           "to rounding. HRATT can use --n-threads for Rust sweeps without Numba")
     gwas.add_argument("--max-loco-groups", type=int, default=25)
     gwas.add_argument("--out", "-o", help="summary-statistic .csv or .tsv (optional .gz); "
                                            "required unless --save-step1 is given")
@@ -336,6 +336,10 @@ def _cmd_gwas(args) -> int:
     dropped = int(np.count_nonzero(~complete))
     if not complete.any():
         raise ValueError("no samples have a phenotype (and a positive weight)")
+    prep_threads = args.n_threads
+    if args.rust:
+        from mixmogam._vb import _numba_workers, _validate_n_threads
+        prep_threads = _numba_workers(_validate_n_threads(args.n_threads, rust=True))
     if dropped:
         print(f"using {int(complete.sum())} of {gt.n_samples} samples "
               f"({dropped} without a phenotype value or with a non-positive weight)")
@@ -343,7 +347,7 @@ def _cmd_gwas(args) -> int:
         subset = gt
     else:
         # A memory-mapped panel stays mapped (repacked through a temporary file).
-        subset = gt.filter_samples(np.flatnonzero(complete), n_threads=args.n_threads)
+        subset = gt.filter_samples(np.flatnonzero(complete), n_threads=prep_threads)
     y = y[complete]
     columns = [values[complete] for values in columns]
     if w is not None:
@@ -495,7 +499,7 @@ def _cmd_gwas(args) -> int:
         if args.out is None:
             return 0
         budget = CHUNK_BYTES if args.chunk_mb is None else args.chunk_mb * 1024**2
-        summary = hratt_step2(step1, panel, n_threads=args.n_threads, out=args.out,
+        summary = hratt_step2(step1, panel, n_threads=prep_threads, out=args.out,
                               chunk_bytes=budget, genome_build=args.genome_build)
         info = step1.extra.get("model_snps")
     else:

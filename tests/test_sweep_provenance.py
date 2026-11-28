@@ -88,3 +88,20 @@ def test_threaded_matrix_products_keep_the_requested_sweep_workers(panel, calls,
     eng.fit(np.repeat(y[:, None], p, axis=1), np.full(p, -1), np.full(p, -1),
             _vb.PRIOR_ENET, np.tile([0.5, 1.0, 0.01], (p, 1)), np.ones(p), max_iter=1)
     assert set(calls) == {5}
+
+
+@pytest.mark.parametrize("has_numba", [False, True])
+def test_hratt_rust_threads_independent_of_numba(panel, calls, monkeypatch, has_numba):
+    y, gt = panel
+    monkeypatch.setattr(_vb, "HAS_NUMBA", has_numba)
+    monkeypatch.setattr(_vb, "config", SimpleNamespace(NUMBA_NUM_THREADS=1), raising=False)
+    variance = twostep._hratt_variance
+    monkeypatch.setattr(twostep, "_hratt_variance", lambda *a, **kw: {**variance(*a, **kw), "h2": 0.3})
+    opts = dict(method="hratt", rust=True, alphas=(-0.25,), grid=[(0.5, 0.5)],
+                heritability_method="he", loco_folds=2)
+    serial = gwas(y, gt, **opts)
+    calls.clear()
+    threaded = gwas(y, gt, n_threads=2, **opts)
+    assert set(calls) == {2}
+    assert threaded.extra["sweep_backend"] == "rust"
+    np.testing.assert_array_equal(threaded.p, serial.p)

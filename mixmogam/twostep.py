@@ -62,7 +62,7 @@ from mixmogam._fast import HAS_NUMBA
 from mixmogam._loco import LocoGenotypes, loco_groups
 from mixmogam._slq import randomized_eigh_op
 from mixmogam._vb import (PRIOR_ENET, PRIOR_MIXTURE, VBEngine, _prepare_crossfit_grams,
-                           _validate_n_threads)
+                           _numba_workers, _validate_n_threads)
 from mixmogam.ldscore import ld_scores, ldsc_intercept
 from mixmogam.lmm import LMM, _design_matrix
 from mixmogam.results import GwasResult
@@ -1477,8 +1477,10 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
 
     ``n_threads`` controls parallel genotype preparation and coordinate
     sweeps across independent candidate models and LOCO fits. Every sweep
-    retains its SNP order. The default is one worker. Larger counts require
-    the ``fast`` extra and must fit within Numba's configured thread limit.
+    retains its SNP order. The default is one worker. With the default sweep
+    backend, larger counts require Numba and must fit within its configured
+    limit. With ``rust=True``, that limit applies only to genotype preparation
+    and testing, which run serially if Numba is unavailable.
     Large fits also parallelize residual matrix products over sample rows.
     Those products can round differently across thread counts. The fit
     temporarily limits detected BLAS pools to one thread. For Apple Accelerate set
@@ -1832,7 +1834,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     statistics as this function.
     """
     state, cache = _hratt_stage1(**locals())
-    return _hratt_test(state, cache["st_test"], gt, n_threads, rsU=cache["rsU"], U=cache["U"])
+    st_test = cache["st_test"]
+    return _hratt_test(state, st_test, gt, st_test.lg.n_threads, rsU=cache["rsU"], U=cache["U"])
 
 
 def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
@@ -1909,7 +1912,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
             raise ValueError(f"stage1 {stage1!r} needs unweighted samples: under sample_weights "
                              "the weighted marginal regressions do not follow LDpred3's "
                              "beta_hat ~ N(R beta, R / N) model; use stage1='enet'")
-    n_threads = _validate_n_threads(n_threads)
+    n_threads = _validate_n_threads(n_threads, rust=rust)
+    prep_threads = _numba_workers(n_threads) if rust else n_threads
     if loco_folds > gt.n_samples:
         raise ValueError("loco_folds exceeds the number of samples")
     if weighted:
@@ -1970,7 +1974,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         relatedness_correction = "lambda"
     kappa_on = relatedness is not None and relatedness_correction in ("kappa", "gls")
     rng = np.random.default_rng(random_state)
-    st = _setup(y, gt, X, max_loco_groups, block, n_threads=n_threads,
+    st = _setup(y, gt, X, max_loco_groups, block, n_threads=prep_threads,
                 sample_weights=sample_weights, trait=trait,
                 readahead=None if stream is None else stream["window_bytes"],
                 prefetch="advise" if stream is None else stream["prefetch"])
