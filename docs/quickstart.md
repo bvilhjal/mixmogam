@@ -477,6 +477,15 @@ transposing on every pass; the caller's array is not modified.
 `np.asfortranarray(G)` (or `packed=True`) avoids the copy, and selecting or
 aligning samples keeps the given order.
 
+`rust=True` runs the coordinate sweeps in the optional Rust backend
+(`python -m pip install ./native`; x86-64 with AVX2 and FMA): 16 candidate
+models per SNP in AVX2 lanes, on `n_threads` workers over groups of 16
+models. Results agree with the default sweeps to rounding and are identical
+at every thread count; `result.extra["sweep_backend"]` says which ran. It
+pays off where sweeps dominate, at small n with many variants and fits that
+converge slowly (1.1-1.6 times faster HRATT on the Atwell panel); large-n
+fits are bound by matrix products and gain little.
+
 ## Biobank scale: HRATT in two steps
 
 Fit step 1 once and test any number of genotype files against it, block by
@@ -636,6 +645,9 @@ retains two-bit calls and `--mmap` maps BED directly. BGEN requires explicit
 for 1=control, 2=case add `--trait binary --binary-coding 1/2`.
 An output ending in `.tsv.gz` is a compressed tab-separated result.
 See [file formats](formats.md) for dependencies and input limits.
+
+`mixmogam gwas --rust` runs the variational sweeps of `--method hratt` or
+`bolt` in the optional Rust backend (see [Larger HRATT fits](#larger-hratt-fits)).
 
 ## Input and inference contracts
 

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional Rust backend, `rust=True` (`hratt`, `bolt`, `gwas`,
+  `hratt_step1`, `read_regmap`) and `mixmogam gwas --rust`, built
+  separately from `native/` (`python -m pip install ./native`; x86-64 with
+  AVX2 and FMA). The variational coordinate sweeps evaluate 16 model
+  columns per SNP in AVX2 lanes with vectorized exp, log, log1p and erfc;
+  each column keeps its SNP order, so fits agree with the Numba sweeps to
+  rounding, and Rust results are identical at every thread count. On one
+  Windows thread (Ryzen 7 7730U) a 128-SNP block of 25 models took 173
+  instead of 469 us and `VBEngine.fit` ran 2.2 times faster; whole HRATT
+  on Atwell traits (n = 87-163, m = 205k) ran 1.13 (FRI), 1.41 (avrPphB)
+  and, binary, 1.58 (avrB) times faster, with p-values within 6e-6 on the
+  log10 scale and unchanged top hits and convergence. Large-n HRATT is
+  bound by BLAS products and gains little. The RegMap reader parsed the
+  bundled 842 MB panel in 1.7 instead of 65 s with identical calls.
+  `result.extra["sweep_backend"]` records which sweeps ran. Requesting the
+  backend when it is missing raises ImportError; nothing falls back
+  silently. `native/README.md` documents the kernels, measurements and
+  experimental packed-genotype products.
+
 ### Removed
 
 - `stage1="ldpred3-fast"` and its keywords (`width`, `landmarks`, `reach`,

@@ -685,12 +685,26 @@ class VBEngine:
         at once (1.3x faster sweeps at four threads on Apple silicon, for
         1.5-2x the process CPU time), unless KMP_BLOCKTIME or
         OMP_WAIT_POLICY is set. Thread controls are restored after each fit.
+    rust : bool, default False
+        Run the SNP coordinate sweeps in the optional Rust backend
+        (:mod:`mixmogam._rust`): 16 model columns per SNP in AVX2 lanes, on
+        ``n_threads`` workers over groups of 16 columns. Each column keeps
+        its SNP order and results are identical at every thread count; they
+        agree with the Numba sweeps to rounding (exp, log, log1p and erfc
+        differ by about an ulp). Everything else in a fit is unchanged.
+        Raises ImportError when the backend is unavailable.
     """
 
     def __init__(self, lg, folds: Optional[np.ndarray] = None, sub_block: int = 128,
                  gram_cache_bytes: float = 1e9, n_threads: int = 1,
-                 _warn_on_partial: bool = False, gram_cache_dir=None):
+                 _warn_on_partial: bool = False, gram_cache_dir=None, rust: bool = False):
         self.n_threads = _validate_n_threads(n_threads)
+        if rust:
+            from mixmogam import _rust
+            self._native = _rust.require()
+        else:
+            self._native = None
+        self.rust = bool(rust)
         if not np.isfinite(gram_cache_bytes) or gram_cache_bytes < 0:
             raise ValueError("gram_cache_bytes must be finite and non-negative")
         self.lg = lg
@@ -1043,7 +1057,14 @@ class VBEngine:
             compiled = HAS_NUMBA and q * P <= _CORRECTION_LOOP_MAX * len(column_sets)
             if compiled:
                 qtmp, e = np.empty(q), np.empty((q, P))
-        sweep = _sweep_block_parallel if parallel else _sweep_block
+        if self._native is not None:
+            from mixmogam._rust import sweep_block as _rust_sweep
+            native, workers = self._native, self.n_threads
+
+            def sweep(U, beta, grams, slot, skip, prior_type, prior, scale, s2e, D):
+                _rust_sweep(native, U, beta, grams, slot, skip, prior_type, prior, scale, s2e, D, workers)
+        else:
+            sweep = _sweep_block_parallel if parallel else _sweep_block
         with ExitStack() as stack:
             stack.callback(self._scratch.clear)  # rebuild buffers end with the fit
             if parallel:

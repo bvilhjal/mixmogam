@@ -152,6 +152,10 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
     return res
 
 
+# Methods whose variational sweeps the Rust backend runs (rust=True).
+_RUST_METHODS = ("hratt", "bolt")
+
+
 def gwas(
     y,
     gt,
@@ -193,6 +197,9 @@ def gwas(
         to ``"auto"`` when the panel matches too few HapMap3 variants);
         with ``model_snps="hm3"``, a ``genome_build`` naming GRCh37/hg19 or
         GRCh38/hg38 sets the matching build unless the options give one.
+        ``rust=True`` runs the variational sweeps of ``"hratt"`` and
+        ``"bolt"`` in the optional Rust backend (:mod:`mixmogam._rust`); the
+        result's ``extra["sweep_backend"]`` records which sweeps ran.
     """
     from mixmogam.results import _genome_build
     genome_build = _genome_build(genome_build)
@@ -218,8 +225,14 @@ def gwas(
         raise TypeError(f"{', '.join(hratt_only)}: options of method='hratt' only "
                         f"(binary outcomes, sampling weights, stage-1 options "
                         f"and relatedness), not of method={method!r}")
+    rust = kwargs.pop("rust", False)
+    if not isinstance(rust, (bool, np.bool_)):
+        raise TypeError("rust must be True or False")
     if method == "auto":
         method = "exact" if gt.n_samples <= EXACT_N_AUTO else "bolt-inf"
+    if rust and method not in _RUST_METHODS:
+        raise ValueError(f"rust=True runs the variational sweeps of method='hratt' and "
+                         f"method='bolt'; method={method!r} has none")
     if many and method != "bolt-inf":
         raise ValueError("multiple phenotype columns require method=bolt-inf")
     if method == "exact":
@@ -257,9 +270,14 @@ def gwas(
         if b is not None and "build" not in opts:
             opts["build"] = b
             kwargs["model_snps_options"] = opts
+    if method in _RUST_METHODS:
+        kwargs["rust"] = bool(rust)
     result = fn(y, gt, X, max_loco_groups=max_loco_groups, block=block, **kwargs)
     for trait_result in (result if many else [result]):
         trait_result.genome_build = genome_build
+        if method in _RUST_METHODS:
+            from mixmogam._fast import HAS_NUMBA
+            trait_result.extra["sweep_backend"] = "rust" if rust else ("numba" if HAS_NUMBA else "numpy")
     return result
 
 

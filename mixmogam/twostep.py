@@ -113,6 +113,15 @@ def _normalize_weights(sample_weights, n: int) -> Optional[np.ndarray]:
     return w / w.mean()
 
 
+def _require_rust(rust) -> None:
+    """Validate ``rust=`` and fail before any work when the backend is missing."""
+    if not isinstance(rust, (bool, np.bool_)):
+        raise TypeError("rust must be True or False")
+    if rust:
+        from mixmogam._rust import require
+        require()
+
+
 def _setup(y, gt, X, max_loco_groups, block, n_threads=1, *, sample_weights=None,
            trait: str = "quantitative", mu_clip: float = 1e-4,
            readahead: Optional[int] = None, prefetch: str = "advise") -> _Setup:
@@ -946,8 +955,12 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
          grid=BOLT_GRID, n_folds: int = 5, min_cv_gain: float = 0.01,
          ld_window_bp: int = 1_000_000, vb_max_iter: int = 100, vb_tol: float = 1e-5,
          gram_cache_bytes: float = 1e9, gram_cache_dir=None, cg_tol: float = 1e-6, slq_tol: float = 1e-6,
-         random_state: int = 0, block: int = 4096) -> GwasResult:
+         random_state: int = 0, block: int = 4096, rust: bool = False) -> GwasResult:
     """BOLT-LMM: Gaussian-mixture (non-infinitesimal) association with LOCO.
+
+    ``rust=True`` runs the mixture's coordinate sweeps in the optional Rust
+    backend (:mod:`mixmogam._rust`); results agree with the default sweeps
+    to rounding.
 
     Steps 2a-2b of Loh et al. (2015) on top of :func:`bolt_inf`. The prior
     is p N(0, (1 - f2) s2 / p) + (1 - p) N(0, f2 s2 / (1 - p)) with
@@ -975,6 +988,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     structure-aware factor kappa_j of the infinitesimal model before the
     calibration, and calibrates against the structure-aware BOLT-LMM-inf.
     """
+    _require_rust(rust)
     rng = np.random.default_rng(random_state)
     st = _setup(y, gt, X, max_loco_groups, block)
     basis = _spectral_basis(st, random_state=random_state)
@@ -989,7 +1003,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     # Step 2a: cross-validated choice of (f2, p)
     folds = rng.permutation(n) % n_folds
     eng = VBEngine(st.lg, folds=folds, gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir,
-                   _warn_on_partial=True)
+                   _warn_on_partial=True, rust=rust)
     P = len(grid) * n_folds
     col_fold = np.tile(np.arange(n_folds), len(grid))
     prior = np.array([prior_row(*grid[c // n_folds]) for c in range(P)])
@@ -1324,7 +1338,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
           model_snps_h2_check: bool = True, model_snps_stream=None,
           relatedness=None, relatedness_threshold: float = 0.025,
           relatedness_correction: str = "auto",
-          relatedness_options: Optional[dict] = None) -> GwasResult:
+          relatedness_options: Optional[dict] = None, rust: bool = False) -> GwasResult:
     """HRATT, the Heritability-weighted Residual Association Two-step Test.
 
     Elastic-net LOCO polygenic scores as offsets, OLS score tests. Inspired
@@ -1800,6 +1814,12 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     unavailable for these approximations.
     ``denominator="spectral"`` is unavailable with weights or binary traits.
 
+    ``rust=True`` runs the elastic-net coordinate sweeps in the optional Rust
+    backend (:mod:`mixmogam._rust`), 16 candidate models per SNP in AVX2
+    lanes, on ``n_threads`` workers over groups of 16 models. Results agree
+    with the default sweeps to rounding and are identical at every thread
+    count. It raises ImportError when the backend is not installed.
+
     Step 1 and step 2 can also run apart (:func:`mixmogam.steps.hratt_step1`,
     :func:`mixmogam.steps.hratt_step2`): the step-1 fit is saved once and
     step 2 streams any number of genotype files (per chromosome, sample
@@ -1826,7 +1846,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                   model_snps_h2_check: bool = True, model_snps_stream=None,
                   relatedness=None, relatedness_threshold: float = 0.025,
                   relatedness_correction: str = "auto",
-                  relatedness_options: Optional[dict] = None) -> tuple:
+                  relatedness_options: Optional[dict] = None, rust: bool = False) -> tuple:
     """Step 1 of :func:`hratt` (same arguments): everything up to the LOCO
     residuals and their calibration (lambda, kappa_g). Returns ``(state,
     cache)``: the state :func:`_hratt_test` tests variants against, and the
@@ -1843,6 +1863,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                           "filter UserWarning", UserWarning, stacklevel=2)
     if heritability_method not in ("auto", "he", "reml"):
         raise ValueError("heritability_method must be 'auto', 'he' or 'reml'")
+    _require_rust(rust)
     weighted = sample_weights is not None
     if weighted and heritability_method == "reml":
         raise ValueError("REML has no likelihood under sampling weights; use heritability_method='he' or 'auto'")
@@ -2269,7 +2290,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         # structure after the covariates (see the gates above).
         scores = _hratt_fit_scores(st, ys, h2j, s2e, grid, held, n_threads, vb_max_iter, vb_tol,
                                    keep_prediction=binary, folds=folds, refit=refit,
-                                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, cv_tol=cv_tol)
+                                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, cv_tol=cv_tol,
+                                   rust=rust)
         scores["stage1_selection"] = {"heldout_mse_enet": float(np.min(scores["mse"])),
                                       "heldout_mse_ldpred3": float("nan"), "chosen": "enet",
                                       "reason": ("sample_weights" if weighted else
@@ -2279,7 +2301,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     elif stage1 == "auto" and h2 > 0:
         scores = _hratt_fit_scores(st, ys, h2j, s2e, grid, held, n_threads, vb_max_iter, vb_tol,
                                    keep_prediction=binary, folds=folds, refit=refit,
-                                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, cv_tol=cv_tol)
+                                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, cv_tol=cv_tol,
+                                   rust=rust)
         alt = ldpred3_stage1_scores(st, ys, h2, folds, held, method="ldpred3-inf",
                                     keep_prediction=binary, refit=False,
                                     **(stage1_kwargs or {}))
@@ -2294,7 +2317,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     elif stage1 == "enet" or stage1 == "auto":  # auto without polygenic variance
         scores = _hratt_fit_scores(st, ys, h2j, s2e, grid, held, n_threads, vb_max_iter, vb_tol,
                                    keep_prediction=binary, folds=folds, refit=refit,
-                                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, cv_tol=cv_tol)
+                                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, cv_tol=cv_tol,
+                                   rust=rust)
         scores["stage1_name"] = "enet"
     else:
         scores = ldpred3_stage1_scores(st, ys, h2, folds, held, method=stage1,
@@ -2851,7 +2875,8 @@ def _ldpred3_block_exact_loco(stage1) -> bool:
 def _hratt_fit_scores(st: _Setup, ys: np.ndarray, h2j: np.ndarray, s2e: float, grid, held,
                       n_threads: int, vb_max_iter: int, vb_tol: float,
                       keep_prediction: bool = False, folds=None, refit: bool = False,
-                      gram_cache_bytes: float = 1e9, gram_cache_dir=None, cv_tol: Optional[float] = None) -> dict:
+                      gram_cache_bytes: float = 1e9, gram_cache_dir=None, cv_tol: Optional[float] = None,
+                      rust: bool = False) -> dict:
     """(1d)-(1e) Hold-out choice of the elastic-net prior, then the LOCO fits.
 
     Returns the LOCO residuals (``resid``), the chosen grid index ``best``
@@ -2891,12 +2916,14 @@ def _hratt_fit_scores(st: _Setup, ys: np.ndarray, h2j: np.ndarray, s2e: float, g
     cv_folds = np.ones(n, dtype=np.int64)
     cv_folds[held] = 0  # fold 0 is held out; fold 1 is never held out
     eng = VBEngine(st.lg, folds=cv_folds, n_threads=n_threads,
-                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, _warn_on_partial=True)
+                   gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, _warn_on_partial=True,
+                   rust=rust)
     crossfit = None
     if folds is not None and np.any(h2j > 0):
         # Both fits' Grams from one pass over the genotypes, within one budget
         crossfit = VBEngine(st.lg, folds=folds, n_threads=n_threads,
-                            gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, _warn_on_partial=True)
+                            gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir, _warn_on_partial=True,
+                            rust=rust)
         _prepare_crossfit_grams(eng, crossfit)
     Pn = len(grid)
     prior = np.array([prior_row(*g_) for g_ in grid], dtype=np.float64)

@@ -154,6 +154,11 @@ def _parser() -> argparse.ArgumentParser:
     gwas.add_argument("--n-threads", type=int, default=1,
                       help="parallel genotype preparation and sweeps for the exact and hratt methods "
                            "(values are identical at every count, up to rounding in parallel products)")
+    gwas.add_argument("--rust", action="store_true",
+                      help="run the variational sweeps of --method hratt or bolt in the optional "
+                           "Rust backend (build it with 'python -m pip install ./native'; needs an "
+                           "x86-64 CPU with AVX2 and FMA). Results agree with the default sweeps "
+                           "to rounding and are identical at every --n-threads")
     gwas.add_argument("--max-loco-groups", type=int, default=25)
     gwas.add_argument("--out", "-o", help="summary-statistic .csv or .tsv (optional .gz); "
                                            "required unless --save-step1 is given")
@@ -369,6 +374,13 @@ def _cmd_gwas(args) -> int:
         kwargs["n_threads"] = args.n_threads
     elif args.n_threads != 1:
         raise ValueError(f"--n-threads applies to the exact and hratt methods, not {method}")
+    if args.rust:
+        if method not in ("hratt", "bolt"):
+            raise ValueError(f"--rust runs the variational sweeps of --method hratt or bolt; "
+                             f"method {method!r} has none")
+        from mixmogam._rust import require
+        require()  # fail before any fitting when the backend is missing
+        kwargs["rust"] = True
     if args.random_state is not None and method != "exact":
         kwargs["random_state"] = args.random_state
     if args.gram_cache_dir is not None or args.gram_cache_mb is not None:
@@ -505,7 +517,8 @@ def _cmd_gwas(args) -> int:
         count, n = len(result), result.n
     else:
         count, n = summary["variants"], step1.n
-    print(f"wrote {count} variants for {n} samples to {args.out}")
+    backend = " (Rust sweeps)" if args.rust else ""
+    print(f"wrote {count} variants for {n} samples to {args.out}{backend}")
     return 0
 
 

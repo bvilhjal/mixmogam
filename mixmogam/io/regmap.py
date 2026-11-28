@@ -34,6 +34,7 @@ def read_regmap(
     reference: Optional[str] = None,
     stride: int = 1,
     max_variants: Optional[int] = None,
+    rust: bool = False,
 ) -> Genotypes:
     """Merge per-chromosome CSV files into one Genotypes container.
 
@@ -45,9 +46,23 @@ def read_regmap(
     ``stride`` keeps every s-th variant and ``max_variants`` caps the total.
     Lines stream through in chunks, so memory follows the kept int8 calls,
     not the file size.
+
+    ``rust=True`` parses the numeric formats in the optional Rust backend
+    (:mod:`mixmogam._rust`), with the same calls, validation and options;
+    the header is still read here.
     """
     if data_format not in ("nucleotides", "binary", "int", "diploid_int", "float"):
         raise ValueError(f"unknown data_format {data_format!r}")
+    if not isinstance(rust, (bool, np.bool_)):
+        raise TypeError("rust must be True or False")
+    native = None
+    if rust:
+        if data_format == "nucleotides":
+            raise ValueError("rust=True reads the numeric formats; use rust=False for nucleotides")
+        if not isinstance(stride, (int, np.integer)) or isinstance(stride, bool) or stride < 1:
+            raise ValueError("stride must be a positive integer")
+        from mixmogam._rust import require
+        native = require()
     chroms, poss, ids, blocks = [], [], [], []
     for path in paths:
         budget = None if max_variants is None else max_variants - sum(b.shape[0] for b in blocks)
@@ -67,6 +82,14 @@ def read_regmap(
             if absent:
                 raise ValueError(f"{path}: requested samples absent: {sorted(absent)[:5]}")
             col_idx = [header.index(c) for c in cols]
+            if native is not None:
+                ch_a, pos_a, calls = native.read_regmap_numeric(
+                    path, delim == ",", col_idx, int(stride), None if budget is None else int(budget))
+                chroms.append(ch_a)
+                poss.append(pos_a)
+                blocks.append(calls)
+                ids = cols
+                continue
             ch, pos, rows, parts_G = [], [], [], []
             kept = 0
             for i, line in enumerate(fh):

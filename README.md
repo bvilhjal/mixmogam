@@ -268,6 +268,16 @@ Python >= 3.10. Every extra is optional: `fast` adds Numba and threadpoolctl,
 `hdf5` h5py for legacy storage, `dataframe` pandas for `to_dataframe()`,
 `test` pytest and `lint` ruff.
 
+The optional Rust backend (`rust=True`, `mixmogam gwas --rust`) runs the
+variational sweeps of `hratt` and `bolt` and parses RegMap files. It needs a
+Rust toolchain and an x86-64 CPU with AVX2 and FMA:
+
+```sh
+RUSTFLAGS="-C target-cpu=x86-64-v3" python -m pip install ./native
+```
+
+See [native/README.md](native/README.md) for what it accelerates and by how much.
+
 ## Quickstart
 
 ```python

@@ -1,0 +1,23 @@
+[package]
+name = "mixmogam-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Optional native kernels for mixmogam (--rust)"
+license = "MIT"
+
+[lib]
+name = "mixmogam_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+numpy = "=0.29.0"
+pyo3 = { version = "0.29", features = ["extension-module"] }
+rayon = "1.11"
+
+[build-dependencies]
+pyo3-build-config = "0.29"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"

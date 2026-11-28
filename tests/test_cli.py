@@ -76,7 +76,7 @@ def dataset(tmp_path_factory):
 
 
 def _api(dataset, out, *, method="auto", trait=None, weights=False, pcs=0, name="y",
-         pheno="pheno1", stage1=None):
+         pheno="pheno1", stage1=None, rust=False):
     gt = read_plink(dataset["prefix"])
     y = read_phenotypes(dataset[pheno]).align(gt.sample_ids, name)
     X = [read_covariates(str(dataset["tmp"] / "cov.txt"), sample_ids=gt.sample_ids).values]
@@ -91,6 +91,8 @@ def _api(dataset, out, *, method="auto", trait=None, weights=False, pcs=0, name=
         kwargs["sample_weights"] = w
     if stage1 is not None:
         kwargs["stage1"] = stage1
+    if rust:
+        kwargs["rust"] = True
     result = gwas(y, gt, X=np.column_stack(X), method=method, **kwargs)
     result.write_csv(str(out))
     return out
@@ -423,3 +425,24 @@ def test_gzipped_vcf_plink_phenotypes_and_tsv_result_match_api(tmp_path):
     np.testing.assert_allclose(actual.beta, expected.beta, rtol=1e-11, atol=1e-12)
     np.testing.assert_array_equal(actual.effect_allele, gt.allele1)
     np.testing.assert_array_equal(actual.af, expected.af)
+
+
+def test_cli_rust_errors(dataset, tmp_path, capsys):
+    out = str(tmp_path / "x.csv")
+    base = ["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"], "--rust", "--out", out]
+    for method in ("exact", "bolt-inf", "auto"):
+        assert main([*base, "--method", method]) == 2
+        assert "variational sweeps" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not __import__("mixmogam._rust", fromlist=["available"]).available(),
+                    reason="needs the mixmogam_rust extension on an AVX2/FMA CPU")
+@pytest.mark.parametrize("method", ["hratt", "bolt"])
+def test_gwas_cli_rust_equals_api_bitwise(dataset, tmp_path, method):
+    out = tmp_path / "cli.csv"
+    with _one_blas_thread():
+        assert main(["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"],
+                     "--covar", str(dataset["tmp"] / "cov.txt"), "--method", method, "--rust",
+                     "--out", str(out)]) == 0
+        api = _api(dataset, tmp_path / "api.csv", method=method, rust=True)
+    assert out.read_bytes() == api.read_bytes()
