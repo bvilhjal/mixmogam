@@ -200,6 +200,22 @@ def test_input_shapes_are_checked():
         spa_pvalue(np.ones(1), np.ones(5), np.zeros((1, 2)), np.array([[0.5, -0.5]]))
 
 
+@pytest.mark.parametrize("two_sided", ["distance", "doubled"])
+def test_spa_retries_after_newton_fails(two_sided):
+    # The normal starting point is about 5e79, but the saddlepoint is near 184.
+    args = ([0.5], [1.0], [[0.0, 1.0]], [[1.0, 1e-80]])
+    expected = spa_pvalue(*args, two_sided=two_sided, _newton=False)
+    assert np.isfinite(expected[1]).all()
+    np.testing.assert_array_equal(spa_pvalue(*args, two_sided=two_sided), expected)
+
+
+def test_spa_reports_unresolved_tail():
+    # Rescaling pushes the root beyond the bracket search's range, too.
+    with pytest.warns(RuntimeWarning, match="saddlepoint approximation failed for 1 score"):
+        p, log_p = spa_pvalue([0.5e-12], [1e-12], [[0.0, 1.0]], [[1.0, 1e-80]])
+    assert np.isnan(p).all() and np.isnan(log_p).all()
+
+
 def test_individual_genotype_cgf_matches_independent_binomial_formula():
     a = np.array([3., -2., 1., -4.])
     af = np.array([.02, .1, .4, .8])

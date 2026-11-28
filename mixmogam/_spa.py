@@ -21,6 +21,7 @@ corrects the skew of low-frequency variants and of heavy-tailed residuals
 from __future__ import annotations
 
 import math
+import warnings
 
 import numpy as np
 from scipy.special import log_ndtr
@@ -170,6 +171,8 @@ def _rstar(cgf, support, a, v, p, x):
             t = new
             break
         t = new
+    else:
+        return math.nan
     k0, k1, k2 = cgf(t, a, v, p)
     inner = t * x - k0
     if inner <= 0 or k2 <= 0:
@@ -216,6 +219,8 @@ def _rstar_newton(cgf, cgf12, support, a, v, p, x, t0):
         t = new
         if done:
             break
+    else:
+        return math.nan
     k0, k1, k2 = cgf(t, a, v, p)
     inner = t * x - k0
     if inner <= 0 or k2 <= 0:
@@ -226,11 +231,18 @@ def _rstar_newton(cgf, cgf12, support, a, v, p, x, t0):
 
 def _tail(cgf, cgf12, support, a, v, p, x, k2_0, newton):
     """r* of one tail: :func:`_rstar_newton` from x / K''(0) (``k2_0``), or
-    :func:`_rstar`'s bracket search when ``newton`` is False."""
+    :func:`_rstar`'s bracket search if Newton fails or is disabled."""
+    if math.isnan(x):
+        return math.nan
     if not newton:
         return _rstar(cgf, support, a, v, p, x)
     t0 = x / k2_0 if k2_0 > 0 and math.isfinite(k2_0) else math.copysign(1.0, x)
-    return _rstar_newton(cgf, cgf12, support, a, v, p, x, t0)
+    if math.isfinite(t0):
+        rstar = _rstar_newton(cgf, cgf12, support, a, v, p, x, t0)
+        # At zero the tail formula is singular, so another root search cannot help.
+        if not math.isnan(rstar) or x == 0.0:
+            return rstar
+    return _rstar(cgf, support, a, v, p, x)
 
 
 def _binomial_cgf(t, a, af, called):
@@ -362,6 +374,19 @@ if HAS_NUMBA:
     _rows_parallel = njit(parallel=True, cache=True)(_rows_parallel)
 
 
+def _log_pvalues(up, lo, both, scores, variance):
+    if both:
+        with np.errstate(invalid="ignore"):
+            log_p = np.logaddexp(log_ndtr(-up), log_ndtr(lo))
+    else:  # r* carries the sign of the score
+        log_p = np.minimum(np.log(2.0) + log_ndtr(-np.abs(up)), 0.0)
+    failed = np.count_nonzero(np.isnan(log_p) & np.isfinite(scores) & (scores != 0) & (variance > 0))
+    if failed:
+        warnings.warn(f"saddlepoint approximation failed for {failed} score(s)",
+                      RuntimeWarning, stacklevel=3)
+    return log_p
+
+
 def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
                   two_sided="distance", n_threads=1, variance=None):
     """SPA for conditional binomial calls and fixed mean-imputed missing calls."""
@@ -405,10 +430,7 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
                 _rows_parallel(*args)
         else:
             _rows(*args)
-        if both:
-            log_good = np.logaddexp(log_ndtr(-up), log_ndtr(lo))
-        else:
-            log_good = np.minimum(np.log(2.0) + log_ndtr(-np.abs(up)), 0.0)
+        log_good = _log_pvalues(up, lo, both, scores_good, k2_0)
         p[good], log_p[good] = np.exp(log_good), log_good
     if np.any(near):
         prob = af[near]
@@ -446,7 +468,9 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
     variants on up to that many Numba workers, with unchanged values.
     ``_newton=False`` keeps the earlier bracket search for the saddlepoint;
     :func:`_binomial_spa` uses it for scores near zero and support
-    boundaries, where the tail formula amplifies rounding.
+    boundaries, where the tail formula amplifies rounding. A finite, nonzero
+    score with positive variance whose tail cannot be computed gets a NaN
+    p-value and triggers a RuntimeWarning.
     """
     if two_sided not in ("distance", "doubled"):
         raise ValueError("two_sided must be 'distance' or 'doubled'")
@@ -486,8 +510,5 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
             _rows_parallel(*args)
     else:
         _rows(*args)
-    if both:
-        log_p = np.logaddexp(log_ndtr(-up), log_ndtr(lo))
-    else:  # r* carries the sign of u: the tail beyond u is Phi(-|r*|)
-        log_p = np.minimum(np.log(2.0) + log_ndtr(-np.abs(up)), 0.0)
+    log_p = _log_pvalues(up, lo, both, x, k2_0)
     return np.exp(log_p), log_p
