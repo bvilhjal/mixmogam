@@ -122,7 +122,7 @@ def test_scores_skip_only_the_discarded_full_prediction(monkeypatch, mode, binar
     assert len(passes) == (6 if mode == "refit" else 3)
     assert actual.keys() == expected.keys()
     for key in actual:
-        if isinstance(actual[key], dict):
+        if isinstance(actual[key], (dict, str)):
             assert actual[key] == expected[key]
         elif mode == "refit" or (key == "mse" and sys.platform != "darwin"):
             # Accelerate rounds each GEMM row apart from the others; other

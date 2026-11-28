@@ -151,13 +151,22 @@ def _column_products(work, rows, k, flat):
     return out[:, :k].T
 
 
+def _mills_series(x2):
+    # Mills' expansion. At |x| >= 20 the first omitted term is at most
+    # 17!! / 20**18 < 1.4e-16. A jump here can reverse a weak Laplace update.
+    inv = 1.0 / x2
+    series = 2027025.0
+    for coefficient in (-135135.0, 10395.0, -945.0, 105.0, -15.0, 3.0, -1.0, 1.0):
+        series = coefficient + inv * series
+    return series
+
+
 def _log_ndtr(x):
     """log Phi(x), stable in the lower tail."""
     if x > -20.0:
         return math.log(0.5 * math.erfc(-x / _SQRT2))
     x2 = x * x
-    series = 1.0 - 1.0 / x2 + 3.0 / (x2 * x2) - 15.0 / (x2 * x2 * x2)
-    return -0.5 * x2 - math.log(-x) - 0.5 * _LOG_2PI + math.log(series)
+    return -0.5 * x2 - math.log(-x) - 0.5 * _LOG_2PI + math.log(_mills_series(x2))
 
 
 def _mills(x):
@@ -165,7 +174,7 @@ def _mills(x):
     if x > -20.0:
         return math.exp(-0.5 * x * x - 0.5 * _LOG_2PI) / (0.5 * math.erfc(-x / _SQRT2))
     x2 = x * x
-    return -x / (1.0 - 1.0 / x2 + 3.0 / (x2 * x2) - 15.0 / (x2 * x2 * x2))
+    return -x / _mills_series(x2)
 
 
 def _pm_mixture(u, gjj, s2e, pi1, v1, v2):
@@ -197,7 +206,7 @@ def _ndtr_parts(x):
         return (math.log(half_erfc),
                 math.exp(-0.5 * x * x - 0.5 * _LOG_2PI) / half_erfc)
     x2 = x * x
-    series = 1.0 - 1.0 / x2 + 3.0 / (x2 * x2) - 15.0 / (x2 * x2 * x2)
+    series = _mills_series(x2)
     return (-0.5 * x2 - math.log(-x) - 0.5 * _LOG_2PI + math.log(series), -x / series)
 
 
@@ -328,6 +337,7 @@ def _pack_difference(A, B, out):
 if HAS_NUMBA:
     from numba import config, get_num_threads, njit, prange, set_num_threads, threading_layer, uint64 as _unsigned
 
+    _mills_series = njit(inline="always", cache=True)(_mills_series)
     _log_ndtr = njit(cache=True)(_log_ndtr)
     _mills = njit(cache=True)(_mills)
     _ndtr_parts = njit(cache=True)(_ndtr_parts)
@@ -688,10 +698,10 @@ class VBEngine:
     rust : bool, default False
         Run the SNP coordinate sweeps in the optional Rust backend
         (:mod:`mixmogam._rust`): 16 model columns per SNP in AVX2 lanes, on
-        ``n_threads`` workers over groups of 16 columns. Each column keeps
-        its SNP order and results are identical at every thread count; they
-        agree with the Numba sweeps to rounding (exp, log, log1p and erfc
-        differ by about an ulp). Everything else in a fit is unchanged.
+        up to ``n_threads`` workers over groups of 16 columns. Each column keeps
+        its SNP order. A sweep on identical inputs is bitwise identical
+        across thread counts. The matrix products surrounding it can round
+        differently in a threaded fit.
         Raises ImportError when the backend is unavailable.
     """
 
@@ -1059,12 +1069,17 @@ class VBEngine:
                 qtmp, e = np.empty(q), np.empty((q, P))
         if self._native is not None:
             from mixmogam._rust import sweep_block as _rust_sweep
-            native, workers = self._native, self.n_threads
+            native = self._native
+            backend = "rust"
 
             def sweep(U, beta, grams, slot, skip, prior_type, prior, scale, s2e, D):
-                _rust_sweep(native, U, beta, grams, slot, skip, prior_type, prior, scale, s2e, D, workers)
+                _rust_sweep(native, U, beta, grams, slot, skip, prior_type, prior, scale, s2e, D,
+                            self.n_threads)
         else:
             sweep = _sweep_block_parallel if parallel else _sweep_block
+            # With NUMBA_DISABLE_JIT=1, njit returns the original Python function.
+            backend = "numba" if hasattr(sweep, "py_func") else "numpy"
+        used_backend = None
         with ExitStack() as stack:
             stack.callback(self._scratch.clear)  # rebuild buffers end with the fit
             if parallel:
@@ -1141,6 +1156,7 @@ class VBEngine:
                     Db = D[:k]
                     sweep(Ub, bb, grams, slot, skip, prior_type, prior,
                           np.ascontiguousarray(scale[idx]), s2e, Db)
+                    used_backend = backend
                     beta[idx] = bb
                     # Either residual pass is contiguous and keeps the serial
                     # sample-order norm accumulation.
@@ -1185,7 +1201,7 @@ class VBEngine:
         # The sweep workspaces, before the prediction allocates its own.
         del R, work, delta, decoded
         out = {"beta": beta, "iterations": it, "converged": bool(rel.max() < tol),
-               "rel_change": rel, "mask": mask}
+               "rel_change": rel, "mask": mask, "sweep_backend": used_backend}
         out["gram_cache"] = {**self._cache_info(gram_folds.size),
                              "cached_blocks_before_sweeps": cached_before,
                              "sweep_gram_builds": sweep_gram_builds}

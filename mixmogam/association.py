@@ -199,7 +199,8 @@ def gwas(
         GRCh38/hg38 sets the matching build unless the options give one.
         ``rust=True`` runs the variational sweeps of ``"hratt"`` and
         ``"bolt"`` in the optional Rust backend (:mod:`mixmogam._rust`); the
-        result's ``extra["sweep_backend"]`` records which sweeps ran.
+        result's ``extra["sweep_backend"]`` records the backend used during
+        fitting, including model selection, or None if no sweep ran.
     """
     from mixmogam.results import _genome_build
     genome_build = _genome_build(genome_build)
@@ -275,9 +276,6 @@ def gwas(
     result = fn(y, gt, X, max_loco_groups=max_loco_groups, block=block, **kwargs)
     for trait_result in (result if many else [result]):
         trait_result.genome_build = genome_build
-        if method in _RUST_METHODS:
-            from mixmogam._fast import HAS_NUMBA
-            trait_result.extra["sweep_backend"] = "rust" if rust else ("numba" if HAS_NUMBA else "numpy")
     return result
 
 

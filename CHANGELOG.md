@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev7] - 2026-11-28
+
 ### Added
 
 - Optional Rust backend, `rust=True` (`hratt`, `bolt`, `gwas`,
@@ -15,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AVX2 and FMA). The variational coordinate sweeps evaluate 16 model
   columns per SNP in AVX2 lanes with vectorized exp, log, log1p and erfc;
   each column keeps its SNP order, so fits agree with the Numba sweeps to
-  rounding, and Rust results are identical at every thread count. On one
+  rounding. A Rust sweep gives bit-identical results across thread counts on
+  the same input. Threaded matrix products can round differently. On one
   Windows thread (Ryzen 7 7730U) a 128-SNP block of 25 models took 173
   instead of 469 us and `VBEngine.fit` ran 2.2 times faster; whole HRATT
   on Atwell traits (n = 87-163, m = 205k) ran 1.13 (FRI), 1.41 (avrPphB)
@@ -27,6 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backend when it is missing raises ImportError; nothing falls back
   silently. `native/README.md` documents the kernels, measurements and
   experimental packed-genotype products.
+
+### Fixed
+
+- The Rust extension (0.1.1, API 4) checks CPU features before executing
+  SIMD kernels and checks row-major input layout for packed products.
+- The RegMap reader handles CR, LF and CRLF records, path-like inputs and
+  selected sample columns. Both readers reject out-of-range chromosomes.
+- A more accurate normal-tail expansion corrects a sign reversal in weak
+  elastic-net updates at the cutoff. The x86 CI job builds the extension
+  and runs its numerical parity tests.
+- Fit metadata and CLI output record the sweeps that ran during fitting or
+  candidate selection. Large-sample fits pass the requested worker count
+  to the Rust sweeps independently of the matrix-product worker limit.
 
 ### Removed
 

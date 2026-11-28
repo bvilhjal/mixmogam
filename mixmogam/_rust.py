@@ -4,10 +4,9 @@ The ``mixmogam_rust`` extension (``native/`` in the source tree) provides
 
 - the coordinate sweeps of the variational fits of :mod:`mixmogam._vb` for
   both priors (``method="hratt"`` and ``method="bolt"``), evaluating 16
-  model columns per SNP in AVX2 lanes. Each column keeps its SNP order;
-  only exp, log, log1p and erfc differ from the scalar Numba path (by about
-  an ulp), so fits agree to rounding. Rust results are identical at every
-  thread count.
+  model columns per SNP in AVX2 lanes. Each column keeps its SNP order.
+  A sweep on the same inputs gives identical results at every thread count.
+  In a complete fit, parallel matrix products can change rounding.
 - the numeric cell parser of :func:`mixmogam.io.regmap.read_regmap`, whose
   calls are identical to the Python reader's.
 
@@ -20,7 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 
-API_VERSION = 3
+API_VERSION = 4
 
 __all__ = ["API_VERSION", "available", "require", "sweep_block"]
 

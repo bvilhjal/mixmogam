@@ -125,7 +125,11 @@ fn decode_tile(g: &Packed, j: usize, t0: usize, z: &mut [f32; TS]) {
 /// T (m, c) f64 = z P, dense fused kernel. Each task owns FLUSH variants
 /// and walks the sample tiles once, so a tile of P (TS x cp floats, L2)
 /// serves all of the task's variant blocks.
-pub fn forward_dense(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize) -> Vec<f64> {
+///
+/// # Safety
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn forward_dense(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let tiles = g.n.div_ceil(TS);
     let mut t = vec![0.0f64; m * c];
@@ -169,7 +173,11 @@ pub fn forward_dense(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize
 }
 
 /// out (n, c) f64 = z' T with T (m, c) float32, dense fused kernel.
-pub fn backward_dense(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f64> {
+///
+/// # Safety
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn backward_dense(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let cp = c.div_ceil(CC).max(1) * CC;
     // T padded to cp columns
@@ -226,7 +234,11 @@ pub fn backward_dense(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f
 /// T (m, c) f64 = z P, class-sum kernel: tasks of FLUSH variants walk the
 /// sample tiles once (a tile of P stays in L2); per variant and tile one
 /// bit scan per word adds whole P rows into per-code float32 sums.
-pub fn forward_class(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize) -> Vec<f64> {
+///
+/// # Safety
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn forward_class(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let tiles = g.n.div_ceil(TS);
     let mut colsum = vec![0.0f64; tiles * cp];
@@ -292,7 +304,11 @@ pub fn forward_class(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize
 }
 
 /// out (n, c) f64 = z' T with T (m, c) float32, class-sum kernel.
-pub fn backward_class(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f64> {
+///
+/// # Safety
+/// The CPU must support AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn backward_class(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let cp = c.div_ceil(CC).max(1) * CC;
     // per variant: base code and (v_code - v_base) T_j for the other codes

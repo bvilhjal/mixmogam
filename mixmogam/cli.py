@@ -489,8 +489,9 @@ def _cmd_gwas(args) -> int:
         step1 = hratt_step1(y, panel, X, max_loco_groups=args.max_loco_groups, block=block,
                             **kwargs)
         step1.save(args.save_step1)
+        backend = " (Rust sweeps)" if step1.extra.get("sweep_backend") == "rust" else ""
         print(f"saved step 1 ({step1.n} samples, {len(step1.loco_groups)} LOCO groups) "
-              f"to {args.save_step1}")
+              f"to {args.save_step1}{backend}")
         if args.out is None:
             return 0
         budget = CHUNK_BYTES if args.chunk_mb is None else args.chunk_mb * 1024**2
@@ -515,9 +516,10 @@ def _cmd_gwas(args) -> int:
     if args.save_step1 is None:
         result.write_csv(args.out)
         count, n = len(result), result.n
+        backend = " (Rust sweeps)" if result.extra.get("sweep_backend") == "rust" else ""
     else:
         count, n = summary["variants"], step1.n
-    backend = " (Rust sweeps)" if args.rust else ""
+        backend = ""
     print(f"wrote {count} variants for {n} samples to {args.out}{backend}")
     return 0
 

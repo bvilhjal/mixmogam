@@ -1026,6 +1026,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
              "calibration_ratios": inf["cal"]["ratios"], "spectral_k": inf["cal"].get("k"),
              "cv_grid": list(grid), "cv_r2": r2, "cv_best": grid[best],
              "cv_iterations": cv["iterations"], "cv_converged": cv["converged"],
+             "sweep_backend": cv["sweep_backend"],
              "gram_cache": {"cv": cv["gram_cache"]},
              "use_mixture": bool(use_mixture)}
     # The CV fit's (m, folds x grid) effects and (n, folds x grid) residuals,
@@ -1042,6 +1043,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     # Only the residuals of the LOCO fit are used; the engine's Gram cache
     # and the (m, groups) effects go before the LD scores need memory.
     loco_iterations, loco_converged = loco["iterations"], loco["converged"]
+    extra["sweep_backend"] = loco["sweep_backend"] or extra["sweep_backend"]
     extra["gram_cache"]["loco"] = loco["gram_cache"]
     resid = loco["resid"]
     del loco, eng
@@ -1473,13 +1475,13 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     5,000 samples x 400,000 variants about 0.65 GB, of which the cross-fit
     keeps 0.54 GB.
 
-    ``n_threads`` controls optional parallel genotype preparation and Numba
-    coordinate sweeps across independent candidate models and LOCO fits.
-    Model sweeps retain their SNP order, and genotype preparation gives the
-    same values at every thread count. The default is one; larger values require the ``fast`` extra and cannot exceed Numba's
-    configured thread limit. Large fits also parallelize residual matrix
-    products over sample rows, temporarily limiting detected BLAS pools to
-    one thread. Apple Accelerate is not detected by threadpoolctl; set
+    ``n_threads`` controls parallel genotype preparation and coordinate
+    sweeps across independent candidate models and LOCO fits. Every sweep
+    retains its SNP order. The default is one worker. Larger counts require
+    the ``fast`` extra and must fit within Numba's configured thread limit.
+    Large fits also parallelize residual matrix products over sample rows.
+    Those products can round differently across thread counts. The fit
+    temporarily limits detected BLAS pools to one thread. For Apple Accelerate set
     VECLIB_MAXIMUM_THREADS=1 before Python starts to avoid nested threading.
     During the parallel model sweeps, Numba's OpenMP workers spin between
     launches where the runtime would put them to sleep at once (as on Apple
@@ -1816,9 +1818,12 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
 
     ``rust=True`` runs the elastic-net coordinate sweeps in the optional Rust
     backend (:mod:`mixmogam._rust`), 16 candidate models per SNP in AVX2
-    lanes, on ``n_threads`` workers over groups of 16 models. Results agree
-    with the default sweeps to rounding and are identical at every thread
-    count. It raises ImportError when the backend is not installed.
+    lanes, on up to ``n_threads`` workers over groups of 16 models. Each
+    sweep gives identical output across thread counts for the same inputs.
+    Matrix products elsewhere in the fit can round differently. The result's
+    ``extra["sweep_backend"]`` records the backend used in fitting or model
+    selection, or None when both skipped the sweeps. Requesting a missing
+    backend raises ImportError.
 
     Step 1 and step 2 can also run apart (:func:`mixmogam.steps.hratt_step1`,
     :func:`mixmogam.steps.hratt_step2`): the step-1 fit is saved once and
@@ -2310,6 +2315,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         alt_mse = float(alt["mse"][0])
         pick = "ldpred3-inf" if alt_mse < enet_mse else "enet"
         if pick != "enet":
+            alt["sweep_backend"] = scores["sweep_backend"]
             scores = alt
         scores["stage1_selection"] = {"heldout_mse_enet": enet_mse,
                                       "heldout_mse_ldpred3": alt_mse, "chosen": pick}
@@ -2339,6 +2345,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
              "cv_grid": scores.get("cv_grid", list(grid)), "cv_mse": scores["mse"],
              "cv_best": scores.get("cv_best", grid[scores["best"]]),
              "cv_converged": scores["cv_converged"],
+             "sweep_backend": scores.get("sweep_backend"),
              "loco_folds": int(loco_folds),
              "crossfit_folds": "family" if family_folds else "random",
              "loco_refit": bool(scores.get("refit", False)),
@@ -2928,6 +2935,7 @@ def _hratt_fit_scores(st: _Setup, ys: np.ndarray, h2j: np.ndarray, s2e: float, g
     Pn = len(grid)
     prior = np.array([prior_row(*g_) for g_ in grid], dtype=np.float64)
     tol = vb_tol if cv_tol is None else cv_tol
+    cv_backend = None
     if (folds is not None and crossfit is None and Pn and tol > 0
             and isinstance(vb_max_iter, (int, np.integer)) and vb_max_iter > 0
             and np.all(h2j == 0.0)):
@@ -2945,6 +2953,7 @@ def _hratt_fit_scores(st: _Setup, ys: np.ndarray, h2j: np.ndarray, s2e: float, g
         # Only the held-out fitted values are needed: decode just those samples.
         mse = np.mean((ys[held, None] - eng.predict(cv["beta"], rows=held)) ** 2, axis=0)
         cv_converged = cv["converged"]
+        cv_backend = cv["sweep_backend"]
         gram_cache = {"cv": cv["gram_cache"]}
         del cv  # the (m, grid) effects and (n, grid) mask are not needed again
     best = int(np.argmin(mse))
@@ -2986,7 +2995,8 @@ def _hratt_fit_scores(st: _Setup, ys: np.ndarray, h2j: np.ndarray, s2e: float, g
     used_refit = bool(folds is not None and refit and np.any(h2j > 0))
     out = {"resid": resid, "best": best, "mse": mse, "cv_converged": cv_converged,
            "loco_iterations": loco["iterations"], "loco_converged": loco["converged"],
-           "refit": used_refit, "gram_cache": gram_cache}
+           "refit": used_refit, "gram_cache": gram_cache,
+           "sweep_backend": loco.get("sweep_backend") or cv_backend}
     if "gram_cache" in loco:
         gram_cache["loco"] = loco["gram_cache"]
     if slope is not None:

@@ -124,6 +124,31 @@ def test_posterior_means_match_the_scalar_functions(prior_type):
     assert np.all(np.abs(got - want) <= 1e-12 * terms + 1e-12 * np.abs(want))
 
 
+@pytest.mark.parametrize("backend", ["scalar", pytest.param("rust", marks=needs_rust)])
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+def test_weak_laplace_update_at_tail_cutoff(backend, offset):
+    from math import exp, expm1
+    from scipy.integrate import quad
+
+    u = 2.0**-20
+    rate = 20.0 + offset * u
+
+    # Integrate the two halves of the Laplace posterior together to retain
+    # the small positive mean even when their individual moments nearly cancel.
+    def density(b):
+        return exp((u - rate) * b - 0.5 * b * b)
+
+    moment = quad(lambda b: b * density(b) * -expm1(-2 * u * b), 0, np.inf, epsabs=1e-20)[0]
+    mass = quad(lambda b: density(b) * (1 + exp(-2 * u * b)), 0, np.inf)[0]
+    scores = np.array([u, -u])
+    if backend == "rust":
+        got = _rust.require().posterior_batch(
+            _vb.PRIOR_ENET, scores, np.ones(2), np.ones(2), np.tile([1.0, rate, 0.0], (2, 1)))
+    else:
+        got = [_vb._pm_enet(score, 1.0, 1.0, 1.0, rate, 0.0) for score in scores]
+    np.testing.assert_allclose(got, [moment / mass, -moment / mass], rtol=0, atol=1e-12)
+
+
 @needs_rust
 def test_lane_math_is_accurate():
     from scipy.special import erfc

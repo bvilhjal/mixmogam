@@ -1,7 +1,7 @@
 //! Multi-register f64 lanes on AVX2 + FMA, with exp, ln and erfc.
 //!
-//! The crate is built with `target-cpu=x86-64-v3` (AVX2, FMA); the Python
-//! side only loads it after checking those features. Every function is
+//! The dispatcher checks AVX2 and FMA before entering the SIMD kernels,
+//! where these operations inline. Every function is
 //! branch-free over lanes. No f64 <-> i64 conversions are used (AVX2 has
 //! none): exponents move through the bits of 2^52 + j.
 

@@ -17,12 +17,12 @@ loads it and checks `API_VERSION`.
 Needs a Rust toolchain (stable, 1.85+) and maturin, which pip fetches:
 
 ```sh
-RUSTFLAGS="-C target-cpu=x86-64-v3" python -m pip install ./native
+python -m pip install ./native
 ```
 
-`target-cpu=x86-64-v3` (AVX2 + FMA) is required: the lane arithmetic uses
-AVX2 intrinsics and is only inlined when they are enabled. The module
-reports whether the running CPU supports it (`cpu_supported()`).
+Build with the default x86-64 target flags. The module checks AVX2 and FMA
+at runtime before entering the specialized kernels. A wheel built this way
+can report an unsupported CPU through `cpu_supported()` at import time.
 
 On the Windows development host the toolchain lives in the ldpred3
 benchmark workspace (`x86_64-pc-windows-gnu`); export its `CARGO_HOME`,
@@ -39,8 +39,8 @@ chains (`exp` is a degree-13 polynomial, `erfc` a 28-term Chebyshev
 recurrence, Numerical Recipes' `erfccheb`) are latency bound, and one
 register per value gave no speedup at all. `ln` is fdlibm's and `ln1p`
 Goldberg's x ln(1 + x) / ((1 + x) - 1). Per-column logs (ln p, log1p(-p),
-ln(lam / 2)) come from scalar libm once per sweep, as in Numba; the x < -20
-asymptotic tail runs only when a lane needs it. Gram matrices are read as
+ln(lam / 2)) come from scalar libm once per sweep, as in Numba. At x ≤ −20
+both backends use the same nine-term normal-tail expansion. Gram matrices are read as
 the packed upper triangles `VBEngine` stores, and the priors follow
 `_pm_enet` / `_pm_mixture` exactly, including their point masses (a zero
 variance, an infinite Laplace rate).
@@ -48,10 +48,11 @@ variance, an infinite Laplace rate).
 Every lane is computed independently, so a column's result depends neither
 on the columns sharing its chunk nor on the thread count: `n_threads`
 spreads 16-column chunks over a rayon pool with bit-identical results.
-Against Numba only exp, ln, log1p (within an ulp) and erfc (within 1.2e-13
-relative) differ, so fits agree to rounding: engine fits within 1e-9 of the
-largest coefficient, HRATT and BOLT p-values within 1e-6 on the log10
-scale in the tests, 6e-6 on the slowest Atwell trait.
+In complete fits, small differences between Rust and Numba sweeps can change
+how a residual rounds to float32 before the next matrix product. On the
+fixed regression panel, the tests check coefficients, residuals and
+predictions within 1e-9 of the largest magnitude of each output. The
+end-to-end HRATT and BOLT tests check p-values within 1e-6 on the log10 scale.
 
 ## Where it helps and where it does not
 
@@ -80,8 +81,9 @@ same process (`explore/compare_total.py`):
 
 ## Experimental: products from two-bit codes
 
-`packed_forward` / `packed_backward` (`packed.rs`) compute z P and z' T
-straight from `PackedCalls` codes, either fused (an L1 tile decoded into a
+`packed_forward` / `packed_backward` (`packed.rs`) take C-contiguous
+NumPy arrays for the codes, lookup table and right-hand side. They compute
+z P and z' T straight from `PackedCalls` codes, either fused (an L1 tile decoded into a
 register-blocked FMA kernel) or by genotype class (P rows summed over each
 variant's non-majority codes only). Nothing calls them yet;
 `explore/packed_bench.py` compares them with Numba decoding plus OpenBLAS

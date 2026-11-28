@@ -435,6 +435,23 @@ def test_cli_rust_errors(dataset, tmp_path, capsys):
         assert "variational sweeps" in capsys.readouterr().err
 
 
+def test_cli_skips_rust_notice_when_no_sweeps_run(dataset, tmp_path, monkeypatch, capsys):
+    from mixmogam import _rust, twostep
+    from mixmogam.steps import HrattStep1
+
+    variance = twostep._hratt_variance
+    monkeypatch.setattr(twostep, "_hratt_variance", lambda *a, **kw: {**variance(*a, **kw), "h2": 0.0})
+    monkeypatch.setattr(_rust, "require", lambda: object())
+    args = ["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"], "--method", "hratt",
+            "--rust", "--out", str(tmp_path / "scan.csv")]
+    assert main(args) == 0
+    assert "Rust sweeps" not in capsys.readouterr().out
+    step1 = tmp_path / "step1.npz"
+    assert main([*args, "--save-step1", str(step1)]) == 0
+    assert "Rust sweeps" not in capsys.readouterr().out
+    assert HrattStep1.load(step1).extra["sweep_backend"] is None
+
+
 @pytest.mark.skipif(not __import__("mixmogam._rust", fromlist=["available"]).available(),
                     reason="needs the mixmogam_rust extension on an AVX2/FMA CPU")
 @pytest.mark.parametrize("method", ["hratt", "bolt"])

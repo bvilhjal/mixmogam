@@ -18,20 +18,23 @@ pub const PRIOR_ENET: i64 = 1;
 const LOG_2PI: f64 = 1.837_877_066_409_345_5; // ln(2 pi)
 
 /// (log Phi(x), phi(x) / Phi(x)): the Numba `_ndtr_parts` semantics, Phi
-/// from erfc for x > -20 and the same 4-term asymptotic series below.
+/// from erfc for x > -20 and the same Mills expansion at and below -20.
 #[inline(always)]
 fn ndtr_parts(x: V) -> (V, V) {
     let half_erfc = V::splat(0.5) * erfc(x * V::splat(-std::f64::consts::FRAC_1_SQRT_2));
     let lphi = ln(half_erfc);
     let dens = exp((V::splat(-0.5) * x).fma(x, V::splat(-0.5 * LOG_2PI)));
     let mills = dens / half_erfc;
-    let tail = x.lt(V::splat(-20.0));
+    let tail = V::splat(-20.0).ge(x);
     if !tail.any() {
         return (lphi, mills);
     }
     let x2 = x * x;
     let inv = V::splat(1.0) / x2;
-    let series = V::splat(1.0) - inv + V::splat(3.0) * inv * inv - V::splat(15.0) * inv * inv * inv;
+    let mut series = V::splat(2027025.0);
+    for coefficient in [-135135.0, 10395.0, -945.0, 105.0, -15.0, 3.0, -1.0, 1.0] {
+        series = series.fma(inv, V::splat(coefficient));
+    }
     let neg_x = tail.select(-x, V::splat(1.0));
     let tail_l = V::splat(-0.5) * x2 - ln(neg_x) - V::splat(0.5 * LOG_2PI) + ln(series);
     let tail_m = -x / series;
@@ -57,6 +60,7 @@ pub trait Prior: Sized {
     fn mean(&self, u: V, gjj: V, sc: f64) -> V;
 }
 
+#[inline(always)]
 fn lanes(cols: &std::ops::Range<usize>, fill: f64, f: impl Fn(usize) -> f64) -> V {
     let mut a = [fill; L];
     for (j, p) in cols.clone().enumerate() {
@@ -66,6 +70,7 @@ fn lanes(cols: &std::ops::Range<usize>, fill: f64, f: impl Fn(usize) -> f64) -> 
 }
 
 /// Scalar per-lane constants (libm, as Numba's math module).
+#[inline(always)]
 fn scalar_lanes(cols: &std::ops::Range<usize>, fill: f64, f: impl Fn(usize) -> f64) -> V {
     lanes(cols, fill, f)
 }
@@ -86,6 +91,7 @@ pub struct Enet {
 }
 
 impl Prior for Enet {
+    #[inline(always)]
     fn new(prior: &[f64], s2e: &[f64], cols: std::ops::Range<usize>) -> Self {
         // Unused lanes get a valid prior; their results are discarded.
         let p = lanes(&cols, 0.5, |c| prior[3 * c]);
@@ -160,6 +166,7 @@ pub struct Mixture {
 }
 
 impl Prior for Mixture {
+    #[inline(always)]
     fn new(prior: &[f64], s2e: &[f64], cols: std::ops::Range<usize>) -> Self {
         let pi = lanes(&cols, 0.5, |c| prior[3 * c]);
         let v10 = lanes(&cols, 1.0, |c| prior[3 * c + 1]);
@@ -245,6 +252,7 @@ unsafe impl Sync for Out {}
 /// # Safety
 /// `out` must address arrays of the shapes in `blk`, whose columns
 /// `cols` no other thread accesses during the call.
+#[target_feature(enable = "avx2,fma")]
 unsafe fn sweep_chunk<G: GramElem, P: Prior>(blk: &Block<G>, cols: std::ops::Range<usize>, out: Out) {
     let prior = P::new(blk.prior, blk.s2e, cols.clone());
     let (nb, n_cols, tri) = (blk.nb, blk.n_cols, blk.tri);
@@ -313,7 +321,7 @@ pub fn pool(threads: usize) -> Arc<rayon::ThreadPool> {
 /// more than one chunk. Results are identical at every thread count.
 ///
 /// # Safety
-/// As for `sweep_chunk`, for all columns.
+/// The CPU must support AVX2 and FMA. As for `sweep_chunk`, for all columns.
 pub unsafe fn sweep<G: GramElem, P: Prior>(blk: &Block<G>, out: Out, threads: usize) {
     let chunks: Vec<std::ops::Range<usize>> =
         (0..blk.n_cols).step_by(L).map(|s| s..(s + L).min(blk.n_cols)).collect();

@@ -13,6 +13,7 @@ accession. ``data_format`` selects the cell coding:
 
 from __future__ import annotations
 
+from os import PathLike
 from typing import Optional, Sequence
 
 import numpy as np
@@ -28,7 +29,7 @@ _ROWS_PER_CHUNK = 4096
 
 
 def read_regmap(
-    paths: Sequence[str],
+    paths: Sequence[str | PathLike[str]],
     data_format: str = "diploid_int",
     sample_ids: Optional[Sequence[str]] = None,
     reference: Optional[str] = None,
@@ -99,7 +100,10 @@ def read_regmap(
                     break
                 # RegMap files pad cells (", "); a padded " NA" is still missing.
                 parts = line.rstrip("\n").replace(" ", "").split(delim) if delim else line.split()
-                ch.append(int(parts[0]))
+                chrom = int(parts[0])
+                if not -(2**31) <= chrom < 2**31:
+                    raise OverflowError("chromosome is outside the int32 range")
+                ch.append(chrom)
                 pos.append(int(parts[1]))
                 rows.append([parts[2 + k] for k in col_idx])
                 kept += 1

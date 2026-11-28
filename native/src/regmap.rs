@@ -2,37 +2,125 @@
 //! `mixmogam.io.regmap.read_regmap` for the numeric formats).
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods};
-use pyo3::exceptions::{PyIOError, PyValueError};
+use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::{PyFloat, PyInt};
+use std::borrow::Cow;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
+use std::path::PathBuf;
 
 const MISSING: i8 = -1;
+
+/// Read one logical line, as Python's text mode does for LF, CRLF and CR.
+/// Only the current line can grow beyond the buffered chunk.
+fn read_record(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<bool> {
+    line.clear();
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(!line.is_empty());
+        }
+        if let Some(end) = memchr::memchr2(b'\r', b'\n', buf) {
+            let cr = buf[end] == b'\r';
+            line.extend_from_slice(&buf[..end]);
+            reader.consume(end + 1);
+            if cr && reader.fill_buf()?.first() == Some(&b'\n') {
+                reader.consume(1);
+            }
+            return Ok(true);
+        }
+        line.extend_from_slice(buf);
+        let n = buf.len();
+        reader.consume(n);
+    }
+}
+
+fn text(cell: &[u8]) -> PyResult<&str> {
+    std::str::from_utf8(cell).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+// Comma-delimited RegMap removes literal spaces even within a cell. The
+// common padding at a cell's edges needs no allocation.
+fn unpad(cell: &[u8]) -> PyResult<Cow<'_, str>> {
+    let s = text(cell)?.trim_matches(' ');
+    Ok(if s.contains(' ') {
+        Cow::Owned(s.replace(' ', ""))
+    } else {
+        Cow::Borrowed(s)
+    })
+}
+
+fn integer(cell: &[u8]) -> PyResult<i64> {
+    let unpadded = unpad(cell)?;
+    let s = unpadded.trim();
+    // Python int also accepts Unicode decimal digits and digit separators.
+    match s.parse::<i64>() {
+        Ok(n) => Ok(n),
+        Err(_) => Python::attach(|py| py.get_type::<PyInt>().call1((s,))?.extract()),
+    }
+}
 
 /// One cell as a hard call, with the Python reader's rules: "NA", "N", "-"
 /// and blank are missing; anything else parses as a float that must be
 /// -1, 0, 1 or 2.
 #[inline]
-fn call(cell: &[u8]) -> Result<i8, String> {
+fn call(cell: &[u8]) -> PyResult<i8> {
     match cell {
-        b"" | b"NA" | b"N" | b"-" => return Ok(MISSING),
-        b"0" => return Ok(0),
-        b"1" => return Ok(1),
-        b"2" => return Ok(2),
-        b"-1" => return Ok(-1),
-        _ => {}
+        [digit @ b'0'..=b'2'] | [b' ', digit @ b'0'..=b'2'] => Ok((digit - b'0') as i8),
+        b"-1" | b" -1" | b"NA" | b" NA" => Ok(MISSING),
+        _ => numeric_call(cell),
     }
-    let s = std::str::from_utf8(cell).map_err(|_| "non-UTF-8 cell".to_string())?;
-    let v: f64 = s
-        .parse()
-        .map_err(|_| format!("could not convert string to float: {s:?}"))?;
+}
+
+fn numeric_call(cell: &[u8]) -> PyResult<i8> {
+    let unpadded = unpad(cell)?;
+    if matches!(&*unpadded, "" | "NA" | "N" | "-") {
+        return Ok(MISSING);
+    }
+    let s = unpadded.trim();
+    let v = match s.parse::<f64>() {
+        Ok(v) => v,
+        Err(_) => Python::attach(|py| py.get_type::<PyFloat>().call1((s,))?.extract::<f64>())?,
+    };
     if v.is_nan() {
         return Ok(MISSING);
     }
     if v.fract() != 0.0 || !(-1.0..=2.0).contains(&v) {
-        return Err("G must contain hard calls 0/1/2 and -1 for missing".to_string());
+        return Err(PyValueError::new_err(
+            "G must contain hard calls 0/1/2 and -1 for missing",
+        ));
     }
     Ok(v as i8)
+}
+
+/// For the usual full panel, decode cells straight into the output. An
+/// arbitrary selection needs random access only through its last column.
+fn parse_row<'a>(
+    mut cells: impl Iterator<Item = &'a [u8]>,
+    col_idx: &[usize],
+    file_order: bool,
+    need: usize,
+    calls: &mut Vec<i8>,
+    short: impl Fn() -> PyErr,
+) -> PyResult<(i32, i64)> {
+    let chrom = i32::try_from(integer(cells.next().ok_or_else(&short)?)?)
+        .map_err(|_| PyOverflowError::new_err("chromosome is outside the int32 range"))?;
+    let pos = integer(cells.next().ok_or_else(&short)?)?;
+    if file_order {
+        for _ in col_idx {
+            calls.push(call(cells.next().ok_or_else(&short)?)?);
+        }
+    } else {
+        let sample_cells: Vec<_> = cells.take(need).collect();
+        if sample_cells.len() != need {
+            return Err(short());
+        }
+        for &col in col_idx {
+            calls.push(call(sample_cells[col])?);
+        }
+    }
+    Ok((chrom, pos))
 }
 
 /// Rows after the header of one RegMap file: (chromosomes, positions,
@@ -45,7 +133,7 @@ fn call(cell: &[u8]) -> Result<i8, String> {
 #[allow(clippy::type_complexity)]
 pub fn read_regmap_numeric<'py>(
     py: Python<'py>,
-    path: &str,
+    path: PathBuf,
     comma: bool,
     col_idx: Vec<usize>,
     stride: usize,
@@ -59,83 +147,55 @@ pub fn read_regmap_numeric<'py>(
         return Err(PyValueError::new_err("stride must be positive"));
     }
     let k = col_idx.len();
-    let need = col_idx.iter().copied().max().map_or(0, |c| c + 1);
-    let (chroms, poss, calls, m) = py
-        .detach(|| -> Result<_, String> {
-            let file = File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
-            let mut reader = BufReader::with_capacity(1 << 22, file);
-            let mut line = Vec::with_capacity(1 << 16);
-            reader
-                .read_until(b'\n', &mut line)
-                .map_err(|e| e.to_string())?; // header
-            let (mut chroms, mut poss, mut calls) = (Vec::new(), Vec::new(), Vec::new());
-            let mut row = vec![0i8; need];
-            let mut squeezed = Vec::with_capacity(1 << 16);
-            let mut m = 0usize;
-            let mut i = 0usize;
-            loop {
-                if max_rows == Some(m) {
-                    break;
-                }
-                line.clear();
-                if reader
-                    .read_until(b'\n', &mut line)
-                    .map_err(|e| e.to_string())?
-                    == 0
-                {
-                    break;
-                }
-                i += 1;
-                if (i - 1) % stride != 0 {
-                    continue;
-                }
-                let mut text: &[u8] = &line;
-                while let [rest @ .., b'\n' | b'\r'] = text {
-                    text = rest;
-                }
-                // per-line cell slices borrow this line's buffer
-                let mut cells: Vec<&[u8]> = Vec::with_capacity(need + 2);
-                if comma {
-                    squeezed.clear();
-                    squeezed.extend(text.iter().copied().filter(|&b| b != b' '));
-                    cells.extend(squeezed.split(|&b| b == b','));
-                } else {
-                    cells.extend(
-                        text.split(|b| b.is_ascii_whitespace())
-                            .filter(|c| !c.is_empty()),
-                    );
-                }
-                if cells.len() < 2 + need {
-                    return Err(format!(
-                        "{path}: data row {} has {} cells, expected at least {}",
-                        i,
-                        cells.len(),
-                        2 + need
-                    ));
-                }
-                let parse_int = |c: &[u8]| -> Result<i64, String> {
-                    std::str::from_utf8(c)
-                        .ok()
-                        .and_then(|s| s.parse().ok())
-                        .ok_or_else(|| format!("invalid integer {:?}", String::from_utf8_lossy(c)))
-                };
-                chroms.push(parse_int(cells[0])? as i32);
-                poss.push(parse_int(cells[1])?);
-                for (j, cell) in cells[2..2 + need].iter().enumerate() {
-                    row[j] = call(cell)?;
-                }
-                calls.extend(col_idx.iter().map(|&c| row[c]));
-                m += 1;
+    let file_order = col_idx.iter().copied().eq(0..k);
+    let need = col_idx
+        .iter()
+        .copied()
+        .max()
+        .map_or(0, |c| c.saturating_add(1));
+    let (chroms, poss, calls) = py.detach(|| -> PyResult<_> {
+        let mut reader = BufReader::with_capacity(1 << 22, File::open(&path)?);
+        let mut line = Vec::with_capacity(1 << 16);
+        read_record(&mut reader, &mut line)?; // header
+        let (mut chroms, mut poss, mut calls) = (Vec::new(), Vec::new(), Vec::new());
+        let mut i = 0usize;
+        while max_rows != Some(chroms.len()) && read_record(&mut reader, &mut line)? {
+            i += 1;
+            if (i - 1) % stride != 0 {
+                continue;
             }
-            Ok((chroms, poss, calls, m))
-        })
-        .map_err(|e| {
-            if e.starts_with("cannot open ") {
-                PyIOError::new_err(e)
+            let short = || {
+                PyValueError::new_err(format!(
+                    "{}: data row {} has too few cells for the requested columns",
+                    path.display(),
+                    i
+                ))
+            };
+            let (chrom, pos) = if comma {
+                parse_row(
+                    line.split(|&b| b == b','),
+                    &col_idx,
+                    file_order,
+                    need,
+                    &mut calls,
+                    short,
+                )?
             } else {
-                PyValueError::new_err(e)
-            }
-        })?;
+                parse_row(
+                    text(&line)?.split_whitespace().map(str::as_bytes),
+                    &col_idx,
+                    file_order,
+                    need,
+                    &mut calls,
+                    short,
+                )?
+            };
+            chroms.push(chrom);
+            poss.push(pos);
+        }
+        Ok((chroms, poss, calls))
+    })?;
+    let m = chroms.len();
     let calls = PyArray1::from_vec(py, calls).reshape([m, k])?;
     Ok((
         PyArray1::from_vec(py, chroms),

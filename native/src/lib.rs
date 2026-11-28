@@ -6,14 +6,16 @@
 //! - `packed_forward` / `packed_backward`: experimental genotype products
 //!   from two-bit codes (`packed`); nothing in mixmogam calls them yet.
 //!
-//! The module is compiled for x86-64-v3 (AVX2 + FMA); `cpu_supported()`
-//! reports whether this CPU can run it.
+//! The dispatcher uses baseline x86-64. SIMD kernels require AVX2 and FMA.
+
+#[cfg(any(target_feature = "avx", target_feature = "fma"))]
+compile_error!("build mixmogam-rust for baseline x86-64; remove global AVX/FMA target flags");
 
 use numpy::{
     PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray2,
     PyUntypedArrayMethods,
 };
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyImportError, PyValueError};
 use pyo3::prelude::*;
 
 mod packed;
@@ -24,7 +26,7 @@ use sweep::{Block, Enet, GramElem, Mixture, Out, Prior, PRIOR_ENET, PRIOR_MIXTUR
 use vmath::{L, V, erfc, exp, ln};
 
 /// Bumped whenever a Python-visible signature or result changes.
-const API_VERSION: u32 = 3;
+const API_VERSION: u32 = 4;
 
 fn bad(msg: &str) -> PyErr {
     PyValueError::new_err(msg.to_string())
@@ -54,10 +56,10 @@ fn sweep_typed<G: GramElem + numpy::Element>(
     if prior.shape() != [n_cols, 3] {
         return Err(bad("prior must be (P, 3)"));
     }
-    let grams = grams.as_slice().map_err(|_| bad("grams must be C-contiguous"))?;
+    let grams = c_slice(grams, "grams")?;
     let slot = slot.as_slice().map_err(|_| bad("slot must be contiguous"))?;
     let skip = skip.as_slice().map_err(|_| bad("skip must be contiguous"))?;
-    let prior = prior.as_slice().map_err(|_| bad("prior must be C-contiguous"))?;
+    let prior = c_slice(prior, "prior")?;
     let scale = scale.as_slice().map_err(|_| bad("scale must be contiguous"))?;
     let s2e = s2e.as_slice().map_err(|_| bad("s2e must be contiguous"))?;
     let slots = gshape[0] as i64;
@@ -68,6 +70,9 @@ fn sweep_typed<G: GramElem + numpy::Element>(
         || s2e.len() != n_cols
     {
         return Err(bad("inconsistent column arguments"));
+    }
+    if !beta.is_c_contiguous() {
+        return Err(bad("beta must be C-contiguous"));
     }
     let beta_ptr = beta.as_slice_mut().map_err(|_| bad("beta must be C-contiguous"))?.as_mut_ptr();
     let mut u_view = u.as_array_mut();
@@ -97,8 +102,8 @@ fn sweep_typed<G: GramElem + numpy::Element>(
 /// One Gauss-Seidel sweep over a block of SNPs for every model column:
 /// the arguments of `mixmogam._vb._sweep_block` (Gram matrices as packed
 /// upper triangles, `slot` selecting each column's) plus `n_threads`. U
-/// and D (nb, P) need contiguous columns, beta (nb, P) C order; grams
-/// float32 or float64. Results do not depend on `n_threads`.
+/// and D (nb, P) need contiguous columns. Beta (nb, P), grams (float32
+/// or float64) and prior use C order. Results do not depend on `n_threads`.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn sweep_block<'py>(
@@ -115,6 +120,7 @@ fn sweep_block<'py>(
     mut d: PyReadwriteArray2<'py, f64>,
     n_threads: usize,
 ) -> PyResult<()> {
+    require_cpu()?;
     if prior_type != PRIOR_ENET && prior_type != PRIOR_MIXTURE {
         return Err(bad("prior_type must be 0 (mixture) or 1 (elastic net)"));
     }
@@ -128,6 +134,10 @@ fn sweep_block<'py>(
 }
 
 fn c_slice<'a, T: numpy::Element>(a: &'a PyReadonlyArray2<T>, what: &str) -> PyResult<&'a [T]> {
+    // as_slice() alone accepts both NumPy memory orders.
+    if !a.is_c_contiguous() {
+        return Err(bad(&format!("{what} must be C-contiguous")));
+    }
     a.as_slice().map_err(|_| bad(&format!("{what} must be C-contiguous")))
 }
 
@@ -145,6 +155,7 @@ fn packed_inputs<'a>(
 
 /// Experimental: T = z P from two-bit codes, (m, c) float64. `method` is
 /// "dense" (fused decode and FMA) or "class" (sums over genotype classes).
+/// All matrices passed to this kernel must be C-contiguous.
 #[pyfunction]
 fn packed_forward<'py>(
     py: Python<'py>,
@@ -155,23 +166,32 @@ fn packed_forward<'py>(
     method: &str,
     n_threads: usize,
 ) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
+    require_cpu()?;
     let g = packed_inputs(&data, n, &lut)?;
     let c = p.shape()[1];
     if p.shape()[0] != n {
         return Err(bad("P must be (n, c)"));
     }
-    let (pp, cp) = packed::pad(c_slice(&p, "P")?, n, c);
-    let threads = n_threads.max(1);
-    let t = py.detach(|| match method {
-        "dense" => Ok(packed::forward_dense(&g, &pp, cp, c, threads)),
-        "class" => Ok(packed::forward_class(&g, &pp, cp, c, threads)),
-        _ => Err(()),
-    }).map_err(|_| bad("method must be 'dense' or 'class'"))?;
+    let p = c_slice(&p, "P")?;
+    let kernel = match method {
+        "dense" => packed::forward_dense,
+        "class" => packed::forward_class,
+        _ => return Err(bad("method must be 'dense' or 'class'")),
+    };
+    let t = if c == 0 {
+        Vec::new()
+    } else {
+        py.detach(|| {
+            let (pp, cp) = packed::pad(p, n, c);
+            // SAFETY: require_cpu checked the kernel features.
+            unsafe { kernel(&g, &pp, cp, c, n_threads.max(1)) }
+        })
+    };
     Ok(numpy::PyArray1::from_vec(py, t).reshape([g.m(), c])?)
 }
 
 /// Experimental: out = z' T from two-bit codes, (n, c) float64, with T
-/// (m, c) float32.
+/// (m, c) float32. All input matrices must be C-contiguous.
 #[pyfunction]
 fn packed_backward<'py>(
     py: Python<'py>,
@@ -182,18 +202,24 @@ fn packed_backward<'py>(
     method: &str,
     n_threads: usize,
 ) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
+    require_cpu()?;
     let g = packed_inputs(&data, n, &lut)?;
     if t.shape()[0] != g.m() {
         return Err(bad("T must be (m, c)"));
     }
     let c = t.shape()[1];
     let tt = c_slice(&t, "T")?;
-    let threads = n_threads.max(1);
-    let out = py.detach(|| match method {
-        "dense" => Ok(packed::backward_dense(&g, tt, c, threads)),
-        "class" => Ok(packed::backward_class(&g, tt, c, threads)),
-        _ => Err(()),
-    }).map_err(|_| bad("method must be 'dense' or 'class'"))?;
+    let kernel = match method {
+        "dense" => packed::backward_dense,
+        "class" => packed::backward_class,
+        _ => return Err(bad("method must be 'dense' or 'class'")),
+    };
+    let out = if c == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: require_cpu checked the kernel features.
+        py.detach(|| unsafe { kernel(&g, tt, c, n_threads.max(1)) })
+    };
     Ok(numpy::PyArray1::from_vec(py, out).reshape([n, c])?)
 }
 
@@ -208,12 +234,27 @@ fn posterior_batch<'py>(
     s2e: PyReadonlyArray1<'py, f64>,
     prior: PyReadonlyArray2<'py, f64>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    require_cpu()?;
     let (u, gjj, s2e) = (u.as_slice()?, gjj.as_slice()?, s2e.as_slice()?);
     let n = u.len();
     if gjj.len() != n || s2e.len() != n || prior.shape() != [n, 3] {
         return Err(bad("inputs must describe the same elements"));
     }
-    let prior = prior.as_slice().map_err(|_| bad("prior must be C-contiguous"))?;
+    let prior = c_slice(&prior, "prior")?;
+    // SAFETY: require_cpu checked the kernel features.
+    let out = unsafe {
+        match prior_type {
+            PRIOR_ENET => posterior_kernel::<Enet>(u, gjj, s2e, prior),
+            PRIOR_MIXTURE => posterior_kernel::<Mixture>(u, gjj, s2e, prior),
+            _ => return Err(bad("prior_type must be 0 or 1")),
+        }
+    };
+    Ok(PyArray1::from_vec(py, out))
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn posterior_kernel<P: Prior>(u: &[f64], gjj: &[f64], s2e: &[f64], prior: &[f64]) -> Vec<f64> {
+    let n = u.len();
     let mut out = vec![0.0; n];
     for start in (0..n).step_by(L) {
         let cols = start..(start + L).min(n);
@@ -222,27 +263,32 @@ fn posterior_batch<'py>(
             uu[j] = u[i];
             gg[j] = gjj[i];
         }
-        let m = match prior_type {
-            PRIOR_ENET => Enet::new(prior, s2e, cols.clone()).mean(V::load(&uu), V::load(&gg), 1.0),
-            PRIOR_MIXTURE => Mixture::new(prior, s2e, cols.clone()).mean(V::load(&uu), V::load(&gg), 1.0),
-            _ => return Err(bad("prior_type must be 0 or 1")),
-        };
+        let m = P::new(prior, s2e, cols.clone()).mean(V::load(&uu), V::load(&gg), 1.0);
         m.store(&mut o);
         out[cols.clone()].copy_from_slice(&o[..cols.len()]);
     }
-    Ok(PyArray1::from_vec(py, out))
+    out
 }
 
 /// Element-wise lane exp, ln or erfc; for accuracy checks.
 #[pyfunction]
 fn math_batch<'py>(py: Python<'py>, which: &str, x: PyReadonlyArray1<'py, f64>) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    require_cpu()?;
     let x = x.as_slice()?;
-    let f: fn(V) -> V = match which {
-        "exp" => exp,
-        "ln" => ln,
-        "erfc" => erfc,
-        _ => return Err(bad("which: exp, ln or erfc")),
+    // SAFETY: require_cpu checked the kernel features.
+    let out = unsafe {
+        match which {
+            "exp" => math_kernel(x, exp),
+            "ln" => math_kernel(x, ln),
+            "erfc" => math_kernel(x, erfc),
+            _ => return Err(bad("which: exp, ln or erfc")),
+        }
     };
+    Ok(PyArray1::from_vec(py, out))
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn math_kernel(x: &[f64], f: impl Fn(V) -> V) -> Vec<f64> {
     let mut out = vec![0.0; x.len()];
     for start in (0..x.len()).step_by(L) {
         let w = (x.len() - start).min(L);
@@ -252,13 +298,21 @@ fn math_batch<'py>(py: Python<'py>, which: &str, x: PyReadonlyArray1<'py, f64>) 
         f(V::load(&a)).store(&mut o);
         out[start..start + w].copy_from_slice(&o[..w]);
     }
-    Ok(PyArray1::from_vec(py, out))
+    out
 }
 
-/// True when this CPU has the AVX2 and FMA the module was compiled for.
+/// True when this CPU can run the SIMD kernels.
 #[pyfunction]
 fn cpu_supported() -> bool {
     std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
+}
+
+fn require_cpu() -> PyResult<()> {
+    if cpu_supported() {
+        Ok(())
+    } else {
+        Err(PyImportError::new_err("the Rust backend needs an x86-64 CPU with AVX2 and FMA"))
+    }
 }
 
 #[pymodule]
