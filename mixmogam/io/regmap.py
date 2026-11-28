@@ -37,7 +37,10 @@ def read_regmap(
     max_variants: Optional[int] = None,
     rust: bool = False,
 ) -> Genotypes:
-    """Merge per-chromosome CSV files into one Genotypes container.
+    """Merge per-chromosome genotype files into one Genotypes container.
+
+    Files are UTF-8 (an optional BOM is accepted) and comma- or
+    whitespace-delimited.
 
     ``reference`` (an accession column name) is required for the
     ``nucleotides`` format; genotypes are coded as the number of alleles
@@ -69,11 +72,12 @@ def read_regmap(
         budget = None if max_variants is None else max_variants - sum(b.shape[0] for b in blocks)
         if budget is not None and budget <= 0:
             continue
-        with open(path) as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             first_line = fh.readline().rstrip("\n")
-            delim = "," if first_line.count(",") >= first_line.count(" ") - 1 else None
-            first = first_line.split(delim) if delim else first_line.split()
-            if not first[0].strip().lower().startswith("chrom"):
+            heading, comma, _ = first_line.partition(",")
+            delim = "," if comma and len(heading.split()) == 1 else None
+            first = first_line.split(delim)
+            if not first or not first[0].strip().lower().startswith("chrom"):
                 raise ValueError(f"{path}: missing header row (first cell 'Chromosome')")
             header = [h.strip() for h in first[2:]]
             if len(set(header)) != len(header):

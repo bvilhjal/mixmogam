@@ -48,7 +48,18 @@ def test_chromosome_overflow_is_rejected(tmp_path, rust, chrom):
 
 def test_numeric_spellings_and_whitespace(tmp_path, rust):
     path = tmp_path / "numeric.txt"
-    path.write_text("Chromosome Position a b\n1\u00a010_000\u00a0０\u00a0２\n")
+    path.write_text("Chromosome Position a b\n1\u00a010_000\u00a0０\u00a0２\n", encoding="utf-8")
     gt = read_regmap([path], rust=rust)
     np.testing.assert_array_equal(gt.position, [10_000])
     np.testing.assert_array_equal(gt.G, [[0], [2]])
+
+
+@pytest.mark.parametrize("sep", [",", "\t"])
+def test_utf8_sample_ids(tmp_path, rust, sep):
+    path = tmp_path / "calls.txt"
+    sample = "\u00e6\u03b2"
+    path.write_text(sep.join(["Chromosome", "Position", sample, "b"]) + "\n"
+                    + sep.join(["1", "10", "2", "0"]) + "\n", encoding="utf-8-sig")
+    gt = read_regmap([path], sample_ids=[sample], rust=rust)
+    assert list(gt.sample_ids) == [sample]
+    np.testing.assert_array_equal(gt.G, [[2]])
