@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The external CI job pins ldpred3 dd763c5e (0.10.16) and installs allelign
   at the commit ldpred3's CI pins.
+- Decoded genotype slices keep their 256-row floor only while it costs at
+  most 64 MiB: above 65,536 samples the floor yields to that byte cap
+  (205 instead of 64 MiB at 200,000 samples). Smaller panels are unchanged.
 
 ## [2.3.0.dev6] - 2026-11-20
 

@@ -29,6 +29,10 @@ __all__ = ["loco_groups", "LocoGenotypes"]
 # n = 50,000), up to a 512 MiB slice.
 _SLICE_BYTES = 16 * 1024**2
 _MIN_SLICE_ROWS = 256
+# The 256-row floor keeps BLAS products efficient, but at biobank sample
+# sizes it would cost 256 x n x 4 bytes (410 MB at n = 400k); it yields to
+# this byte cap (binding only above n = 65,536 float32 samples).
+_MIN_SLICE_BYTES_CAP = 64 * 1024**2
 _MAX_SLICE_BYTES = 512 * 1024**2
 # float64 projection scratch when projected rows are materialized.
 _PROJECT_WORK_BYTES = 32 * 1024**2
@@ -318,7 +322,8 @@ class LocoGenotypes:
 
     def _slice_rows(self) -> int:
         row = max(self.n * self.dtype.itemsize, 1)
-        return max(1, min(max(_SLICE_BYTES // row, _MIN_SLICE_ROWS), _MAX_SLICE_BYTES // row))
+        floor = min(_MIN_SLICE_ROWS, max(1, _MIN_SLICE_BYTES_CAP // row))
+        return max(1, min(max(_SLICE_BYTES // row, floor), _MAX_SLICE_BYTES // row))
 
     def slices(self, rows: Optional[int] = None):
         """Yield ``(variant_indices, group)``, at most ``rows`` per slice
