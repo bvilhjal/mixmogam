@@ -620,6 +620,8 @@ def _cmd_plot(args) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _parser().parse_args(argv)
+    from mixmogam._cg import ConvergenceError
+
     try:
         if args.command == "pca":
             return _cmd_pca(args)
@@ -630,7 +632,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.command == "step2":
             return _cmd_step2(args)
         return _cmd_gwas(args)
-    except (ValueError, KeyError, OSError, TypeError, ImportError) as exc:
+    except (ValueError, KeyError, OSError, TypeError, ImportError, ConvergenceError) as exc:
         print(f"mixmogam: error: {exc}", file=sys.stderr)
         return 2
 

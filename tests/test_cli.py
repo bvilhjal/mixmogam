@@ -209,6 +209,17 @@ def test_cli_pca_budget_failure_is_actionable(dataset, tmp_path, capsys, command
     assert not out.exists()
 
 
+def test_cli_reports_loco_nonconvergence(dataset, tmp_path, monkeypatch, capsys):
+    from mixmogam import twostep
+
+    monkeypatch.setattr(twostep, "batched_pcg", lambda *a, **kw: (None, {"converged": False}))
+    out = tmp_path / "gwas.csv"
+    assert main(["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"],
+                 "--method", "bolt-inf", "--out", str(out)]) == 2
+    assert "mixmogam: error: LOCO conjugate-gradient solve did not converge" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_cli_errors_and_version(dataset, tmp_path):
     out = str(tmp_path / "x.csv")
     assert main(["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno2"], "--out", out]) == 2

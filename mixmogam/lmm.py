@@ -978,7 +978,7 @@ class LMM:
 
     def _gls_beta_cg(self, delta: float) -> np.ndarray:
         """GLS covariate effects (X'V^-1 X)^-1 X'V^-1 y with CG solves."""
-        from mixmogam._cg import SpectralPreconditioner, batched_pcg
+        from mixmogam._cg import ConvergenceError, SpectralPreconditioner, batched_pcg
 
         pre = SpectralPreconditioner(self._kdot, self.n, self._operator_trace(),
                                      k=min(64, self.n - 2),
@@ -988,7 +988,7 @@ class LMM:
         W, info = batched_pcg(lambda P, cols: self._kdot(P) + delta * P, rhs,
                            lambda R: pre(R, delta), tol=1e-8, max_iter=1000)
         if not info["converged"]:
-            raise RuntimeError("GLS conjugate-gradient solve did not converge")
+            raise ConvergenceError("GLS conjugate-gradient solve did not converge")
         WX, Wy = W[:, : self.q], W[:, self.q]
         return self._covariate_beta(linalg.solve(Q.T @ WX, Q.T @ Wy, assume_a="pos"))
 
@@ -1077,12 +1077,12 @@ class LMM:
     def _v_inv_vec(self, v: np.ndarray, delta: float) -> np.ndarray:
         """Apply (K + delta I)^-1 to a vector through the eigenbasis."""
         if self._kop is not None or not self.eigen()["full"]:
-            from mixmogam._cg import batched_pcg
+            from mixmogam._cg import ConvergenceError, batched_pcg
 
             out, info = batched_pcg(lambda P, cols: self._kdot(P) + delta * P,
                                     v, tol=1e-8, max_iter=2000)
             if not info["converged"]:
-                raise RuntimeError("prediction conjugate-gradient solve did not converge")
+                raise ConvergenceError("prediction conjugate-gradient solve did not converge")
             return out
         eig = self.eigen()
         lam = np.maximum(eig["values"], 0.0)

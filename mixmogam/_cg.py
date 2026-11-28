@@ -17,7 +17,11 @@ import numpy as np
 
 from mixmogam._slq import randomized_eigh_op
 
-__all__ = ["SpectralPreconditioner", "batched_pcg"]
+__all__ = ["ConvergenceError", "SpectralPreconditioner", "batched_pcg"]
+
+
+class ConvergenceError(RuntimeError):
+    """A conjugate-gradient solve exhausted its convergence budget."""
 
 
 class SpectralPreconditioner:

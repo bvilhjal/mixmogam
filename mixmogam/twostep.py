@@ -57,7 +57,7 @@ import numpy as np
 from scipy import linalg, stats
 
 from mixmogam._binary import null_logistic
-from mixmogam._cg import SpectralPreconditioner, batched_pcg
+from mixmogam._cg import ConvergenceError, SpectralPreconditioner, batched_pcg
 from mixmogam._fast import HAS_NUMBA
 from mixmogam._loco import LocoGenotypes, loco_groups
 from mixmogam._slq import randomized_eigh_op
@@ -264,7 +264,7 @@ def _loco_solve(st: _Setup, delta: float, rhs: np.ndarray, col_group: np.ndarray
 
     solution, info = batched_pcg(apply, rhs, lambda R: pre(R, delta), tol=tol, max_iter=2000)
     if not info["converged"]:
-        raise RuntimeError("LOCO conjugate-gradient solve did not converge; association statistics unavailable")
+        raise ConvergenceError("LOCO conjugate-gradient solve did not converge; association statistics unavailable")
     return solution, info
 
 
