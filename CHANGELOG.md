@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev8] - 2026-12-02
+
+### Fixed
+
+- Updated the evidence paths in the [16 November methods review](docs/review-2026-11-16.md) after the workspace reviews moved.
+
 ## [2.3.0.dev7] - 2026-11-28
 
 ### Added
