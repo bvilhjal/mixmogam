@@ -145,6 +145,8 @@ def mlmm(
     backward : run backward elimination from the last forward model
     dtype : arithmetic of the forward scans (float32 like :func:`gwas`;
         cofactor tests and likelihoods stay float64)
+    verbose : print each visited model to standard output (default False).
+        The same steps are available in the returned ``steps`` list.
     cache_bytes : budget for the SNPs rotated into eigen coordinates once
         (n * m * itemsize); above it every forward step rotates them again
     block : SNPs per scan block

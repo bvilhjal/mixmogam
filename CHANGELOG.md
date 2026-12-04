@@ -7,11 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev9] - 2026-12-04
+
+### Fixed
+
+- A zero centered saddlepoint score now gives p = 1 for both two-sided
+  tests, including when the null distribution is a point mass.
+- `gwas` reports which methods accept `n_threads` when a BOLT-style fit
+  receives the option, including when `method="auto"` selects BOLT-style inf.
+- The [report manifest](report/report_manifest.json) records the manuscript
+  revision and benchmark versions separately. It verifies the PDF and its
+  source inputs before refreshing release metadata.
+
+### Changed
+
+- Updated the [research report](report/README.md) and methods documentation
+  to tie family-fold and GLS calibration results to their simulation designs
+  and document the additional genotype pass for a reloaded HRATT fit.
+
 ## [2.3.0.dev8] - 2026-12-02
 
 ### Fixed
 
 - Updated the evidence paths in the [16 November methods review](docs/review-2026-11-16.md) after the workspace reviews moved.
+- The RegMap Python reader accepts UTF-8 (including a BOM) and
+  whitespace-delimited records, including tabs.
+- An unconverged saddlepoint Newton search retries with the bracketed solver.
+  An unresolved nonzero score with positive variance gives NaN and a warning.
+- CG solves that fail to converge raise `mixmogam._cg.ConvergenceError`
+  (a `RuntimeError`). The CLI reports the failure and exits with status 2.
+- Temporary PLINK selections map the backing file before closing it, so
+  mapped selections also work on Windows.
 
 ## [2.3.0.dev7] - 2026-11-28
 
@@ -22,10 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separately from `native/` (`python -m pip install ./native`; x86-64 with
   AVX2 and FMA). The variational coordinate sweeps evaluate 16 model
   columns per SNP in AVX2 lanes with vectorized exp, log, log1p and erfc;
-  each column keeps its SNP order, so fits agree with the Numba sweeps to
-  rounding. A Rust sweep gives bit-identical results across thread counts on
-  the same input. Threaded matrix products can round differently. On one
-  Windows thread (Ryzen 7 7730U) a 128-SNP block of 25 models took 173
+  each column keeps its SNP order. A scalar port agrees with Numba near
+  rounding in the bulk and differs by up to 2.3e-10 absolute in the
+  far-tail elastic-net mean. A Rust sweep gives bit-identical results across
+  thread counts on the same input. Threaded matrix products can round
+  differently. On one Windows thread (Ryzen 7 7730U; outputs not archived
+  here) a 128-SNP block of 25 models took 173
   instead of 469 us and `VBEngine.fit` ran 2.2 times faster; whole HRATT
   on Atwell traits (n = 87-163, m = 205k) ran 1.13 (FRI), 1.41 (avrPphB)
   and, binary, 1.58 (avrB) times faster, with p-values within 6e-6 on the
@@ -63,9 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The external CI job pins ldpred3 dd763c5e (0.10.16) and installs allelign
   at the commit ldpred3's CI pins.
+- CI builds cbgen from source with GCC 15 on Python 3.13 and caps the fast
+  test leg at five Numba workers.
 - Decoded genotype slices keep their 256-row floor only while it costs at
-  most 64 MiB: above 65,536 samples the floor yields to that byte cap
-  (205 instead of 64 MiB at 200,000 samples). Smaller panels are unchanged.
+  most 64 MiB. The cap applies above 65,536 samples for float32 and 32,768
+  for float64. At 200,000 samples a float32 slice falls from 195.3 to 63.3 MiB.
 
 ## [2.3.0.dev6] - 2026-11-20
 
@@ -97,6 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HRATT step 2 scores compressed rare PGEN hard calls, reads 8- and 16-bit
   BGEN dosage integers directly, and retains one binary score workspace per
   active trait. File output streams even when testing the original fitting panel.
+- Added a benchmark comparing a four-state Mailman Gram product with the
+  packed BLAS path (`benchmarks/mailman_products.py`).
 
 The [paired measurements](benchmarks/results/20261119-scalability/README.md)
 give the panel sizes, numerical agreement, wall times and peak memory.
@@ -138,13 +170,15 @@ results for analyses that pass `relatedness=`.
   Random folds put a sample's relatives in the folds its LOCO score is
   fitted on; their phenotypes carry the tested variant through the alleles
   they share, so subtracting the score shrank effects toward zero while
-  kappa_g kept p-values calibrated. In review simulations effects were
-  16-27% low in sibships of four, 28-36% low with both parents genotyped,
-  6% low with every sample in a sib pair and under 1% with a fifth of the
-  samples in sib pairs; with family folds and with the exact LMM they were
-  within noise of the truth. Family folds need no relatives refit (cheaper)
+  kappa_g kept p-values calibrated. In the review's sibship simulations,
+  effects were 16-27% low in sibships of four, 6% low with every sample in
+  a sib pair and under 1% low with a fifth of the samples in sib pairs.
+  In follow-up simulations with both parents genotyped (h² = 0.6, household
+  c² = 0.2), random-fold effects were 28-36% below the exact LMM's. In the
+  sibship simulations, family folds and the exact LMM recovered effects
+  within simulation error. Family folds need no relatives refit (cheaper)
   and give a lower QTL chi-square with kappa_g in family-rich panels
-  (0.72-0.90x in the same simulations). They follow the refit's evidence
+  (0.72-0.90x in the sibship simulations). They follow the refit's evidence
   rule (a supplied pair, or KING-auto's trigger), so unrelated panels keep
   their ordinary folds and results; with KING-auto they also link pairs
   above the trigger's uncapped n-aware cutoff that the noise floor drops

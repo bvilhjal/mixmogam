@@ -1613,12 +1613,15 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     effects shrink toward zero, the bias of GRAMMAR (Aulchenko et al. 2007);
     kappa_g corrects the variance, so p-values stay calibrated. In
     simulated sibships of four, random-fold effects were 0.80-0.84 of the
-    truth (0.73-0.80 with household c2 = 0.25) against 0.97-1.05 with
-    family folds and the exact LMM, and 0.64-0.72 of the exact LMM's with
-    both parents genotyped (h2 0.6, c2 0.2); with a fifth of the samples in
-    sib pairs they were 1% low; binary one-step effects were 8% lower than with
-    family folds (review simulations of 16 November, not archived in this
-    repo). ``extra["relatedness"]["crossfit_leak"]`` is the mean squared
+    truth (0.73-0.80 with household c2 = 0.25), against 0.97-1.05 with
+    family folds and the exact LMM. With a fifth of the samples in sib pairs
+    they were 1% low, and binary one-step effects were 8% lower than with
+    family folds. In follow-up simulations during the 16 November
+    remediation, with both parents genotyped (h2 = 0.6, c2 = 0.2),
+    random-fold effects were 0.64-0.72 of the exact LMM's. In an eight-seed
+    repeat the mean family-fold slope against the exact LMM was 0.976
+    (Monte Carlo standard error 0.016). The simulation outputs are outside
+    this repository. ``extra["relatedness"]["crossfit_leak"]`` is the mean squared
     relatedness r_ij^2 to relatives in other folds (about 0.6 for sibships
     of four in random folds, 0.9 with their parents, 0 in family folds), and
     random folds warn above 0.05. (b) A genome-wide fit's chromosome-g model SNPs absorb
@@ -1672,7 +1675,11 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     instead (before 2.3.0 the only variance): it read 0.90 in the same
     unascertained panels, conservative because sib correlations near 0.5
     hold s_f at its bound, and 1.017 under ascertainment with a household
-    effect in earlier review runs (kappa 0.998). GLS needs one dense
+    effect in earlier review runs (kappa 0.998). With both parents genotyped
+    (h2 = 0.6, household c2 = 0.2), the null mean chi-square was 1.047
+    (Monte Carlo standard error 0.014 over eight seeds) with the
+    prospective variance and 1.008 (0.009) with the retrospective
+    variance. The simulation outputs are outside this repository. GLS needs one dense
     inverse per related cluster (``"max_cluster"``, 5,000 samples), so
     kappa_g stays the default. ``"lambda"`` is the behaviour without
     ``relatedness``, ``"none"`` no correction.

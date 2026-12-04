@@ -100,12 +100,6 @@ __all__ = ["STAGE1_METHODS", "MarginalFits", "fold_marginals", "column_scale",
 
 STAGE1_METHODS = ("enet", "ldpred3-inf", "ldpred3-lassosum2", "auto")
 
-# stage1_kwargs keys this module consumes (the rest go to the fitter):
-# ``ld`` (see :mod:`mixmogam._ld8`), ``ld_cache`` (None, an LDCache or a
-# directory), ``ld_tile`` (samples per hard-call tile), ``ld_split`` and
-# ``ld_psd`` (module notes).
-_LD_KEYS = ("ld", "ld_cache", "ld_tile", "ld_split", "ld_psd")
-
 
 @dataclass
 class MarginalFits:

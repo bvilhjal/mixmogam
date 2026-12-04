@@ -216,6 +216,28 @@ def test_spa_reports_unresolved_tail():
     assert np.isnan(p).all() and np.isnan(log_p).all()
 
 
+@pytest.mark.parametrize("two_sided", ["distance", "doubled"])
+def test_zero_centered_score_has_unit_pvalue(two_sided):
+    # Pooled scores are already centered. Include a point mass as well as a
+    # nondegenerate null so zero does not depend on the root-search path.
+    p, log_p = spa_pvalue([0., 0.], [1.], [[0., 1.], [0., 1.]],
+                         [[.5, .5], [1., 0.]], two_sided=two_sided)
+    np.testing.assert_array_equal(p, [1., 1.])
+    np.testing.assert_array_equal(log_p, [0., 0.])
+
+
+@pytest.mark.parametrize("two_sided", ["distance", "doubled"])
+def test_conditional_binomial_fallback_centers_raw_score_once(two_sided):
+    from mixmogam._spa import _binomial_spa
+
+    # The raw score is 8 + G, G ~ Binomial(2, 1/2), so its mean is 9
+    # and its support runs from 8 to 10. Both scores use the fallback.
+    p, log_p = _binomial_spa([9., 10. + 1e-8], [1., 8.], [[.5, .5]] * 2,
+                            [[True, False]] * 2, [1., 1.], two_sided=two_sided)
+    np.testing.assert_array_equal(p, [1., 0.])
+    np.testing.assert_array_equal(log_p, [0., -np.inf])
+
+
 def test_individual_genotype_cgf_matches_independent_binomial_formula():
     a = np.array([3., -2., 1., -4.])
     af = np.array([.02, .1, .4, .8])

@@ -158,9 +158,16 @@ Where reported, `calibration_cv` is the spread of the ratio between the exact
 and retrospective test denominators over the calibration SNPs (30 by
 default); a large spread means the two-step methods' proportional-denominator
 approximation is poor. `bolt-inf` and `bolt` warn when it exceeds 5% with the
-constant denominator (0.5% without structure, 2% with K - 1 ancestry PCs,
-13-23% under strong structure without them). The spectral denominator is itself an approximation,
-heuristic with mixture or elastic-net statistics, so prefer the exact path
+constant denominator. It was 0.5% in simulations without structure, 23%
+in simulations with strong structure and 13% on the RegMap genotypes.
+In two other four-population simulations with three ancestry PCs it was
+1.40% and 0.23% for `bolt-inf`.
+[Structure calibration](../benchmarks/results/20261003T081812Z-structure-calibration/NOTES.md),
+[small panel](../benchmarks/results/20261025T201718Z-kvik-covariates-small/confounded-pc3/bolt-inf.diagnostics.json),
+[large panel](../benchmarks/results/20261025T201847Z-kvik-covariates-large/confounded-pc3/bolt-inf.diagnostics.json)
+
+The spectral denominator is itself an approximation. It is heuristic for
+mixture or elastic-net statistics, so prefer the exact path
 when it is feasible (see the [design notes](design.md)). For `method="bolt"`,
 effects and standard errors come from `bolt-inf` even when the mixture
 supplies the p-values, as `extra["effect_method"]` records.
@@ -235,10 +242,14 @@ whitened score against its variance given the phenotypes, as kappa_g does
 (`relatedness_options["gls_variance"]`: `"retrospective"`, or
 `"prospective"`, the only variance before 2.3.0). In simulated sibships with
 a household effect it gave 1.5-2 times kappa_g's QTL chi-square at the same
-null calibration, also with families ascertained on the trait; the
-prospective variance read conservative (null mean chi-square 0.90) there
-(review simulations, not archived in this repo). It needs one dense inverse
-per related cluster (`max_cluster`, 5,000 samples).
+null calibration, also with families ascertained on the trait. The
+prospective variance gave a null mean chi-square of 0.90 when the fitted
+family covariance hit its bound in unascertained sibships. In a separate
+design with both parents genotyped (h² = 0.6, household c² = 0.2), the null
+mean was 1.047 (Monte Carlo standard error 0.014 over eight seeds), and
+1.008 (0.009) with the retrospective variance. The simulation outputs are
+outside this repository. GLS needs one dense inverse per related cluster
+(`max_cluster`, 5,000 samples).
 
 This is the supported path for related samples, and it is required when
 `sample_weights` are also used. Without `relatedness=`, weighted tests in
@@ -518,11 +529,14 @@ hratt_step2(step1, dosages, n_threads=8, out="height_imputed.tsv.gz")
 maps each chromosome to step 1's LOCO group (variants on other chromosomes
 are an error) and tests every variant: hard calls give `hratt`'s statistics
 for the same variants. With `out=` the results are written as each block is
-tested (one path per step 1). This also works on the original fitting
-object, where the blocks reuse its prepared moments. Without `out=` the
-function returns the results in memory. A list of step
-1s is tested in one read of the files, sharing the standardized blocks of
-traits fitted on the same samples and covariates.
+tested (one path per step 1). Without `out=` the function returns the
+results in memory. A list of step 1s is tested in one read of the files,
+sharing the standardized blocks of traits fitted on the same samples and
+covariates.
+
+When retesting the fitting panel, pass the in-memory fit and the original
+`Genotypes` object to reuse the prepared genotype moments. A fit loaded
+from disk recomputes them in one extra pass over that panel.
 
 With PGEN hard calls, passing a path or prefix lets the reader score a rare
 record from its list of samples differing from the common homozygote.

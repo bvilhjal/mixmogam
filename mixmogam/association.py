@@ -183,8 +183,9 @@ def gwas(
     genome_build : optional declared coordinate assembly (e.g. GRCh38 or
         TAIR10), preserved in the result and CSV; no coordinate conversion
     kwargs : passed to the two-step method (see :mod:`mixmogam.twostep`);
-        ``"exact"`` accepts only ``n_threads`` (default 1), which decodes
-        genotype blocks in parallel (Numba) with unchanged values. Binary
+        ``n_threads`` is supported by ``"exact"`` and ``"hratt"``. For
+        ``"exact"`` it is the only option in ``kwargs`` and decodes genotype
+        blocks in parallel (Numba) with unchanged values (default 1). Binary
         (case-control) outcomes, ``trait="binary"``, sampling weights,
         ``sample_weights=w``, and the stage-1 predictor, ``stage1=``
         (see :mod:`mixmogam.stage1`), are HRATT options
@@ -231,6 +232,8 @@ def gwas(
         raise TypeError("rust must be True or False")
     if method == "auto":
         method = "exact" if gt.n_samples <= EXACT_N_AUTO else "bolt-inf"
+    if method in ("bolt-inf", "bolt") and "n_threads" in kwargs:
+        raise TypeError(f"n_threads applies to method='exact' and method='hratt'; got method={method!r}")
     if rust and method not in _RUST_METHODS:
         raise ValueError(f"rust=True runs the variational sweeps of method='hratt' and "
                          f"method='bolt'; method={method!r} has none")

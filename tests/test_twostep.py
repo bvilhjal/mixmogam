@@ -41,6 +41,16 @@ def _dense_Z(st):
     return Z
 
 
+@pytest.mark.parametrize("method", ["bolt-inf", "bolt", "auto"])
+def test_gwas_reports_which_methods_accept_n_threads(method):
+    from mixmogam.association import EXACT_N_AUTO
+
+    # Dispatch should reject the option before touching the genotype data.
+    gt = SimpleNamespace(n_samples=EXACT_N_AUTO + 1, n_variants=1)
+    with pytest.raises(TypeError, match="n_threads applies to method='exact' and method='hratt'"):
+        gwas(np.zeros(gt.n_samples), gt, method=method, n_threads=4)
+
+
 def test_loco_groups_merge_balanced():
     chrom = np.repeat(np.arange(1, 101), 50)
     g, labels = loco_groups(chrom, max_groups=25)

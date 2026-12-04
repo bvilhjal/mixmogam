@@ -7,6 +7,9 @@ line. Requesting it when it is not installed, or on a CPU without AVX2 and
 FMA, raises ImportError; nothing falls back silently. `mixmogam/_rust.py`
 loads it and checks `API_VERSION`.
 
+The measurements below were made during development. The scripts are in
+`explore/` and the raw outputs are unarchived.
+
 | Kernel | Replaces | Measured (Windows, Ryzen 7 7730U, one thread) |
 |---|---|---|
 | `sweep_block` | Numba `_vb._sweep_block` / `_sweep_block_parallel`, both priors | one 128-SNP x 25-model block 469 -> 173 us (2.7x); `VBEngine.fit` 2.2x; whole HRATT 1.13-1.58x on Atwell traits |
@@ -20,9 +23,13 @@ Needs a Rust toolchain (stable, 1.85+) and maturin, which pip fetches:
 python -m pip install ./native
 ```
 
-Build with the default x86-64 target flags. The module checks AVX2 and FMA
-at runtime before entering the specialized kernels. A wheel built this way
-can report an unsupported CPU through `cpu_supported()` at import time.
+Build with the default x86-64 target flags. The crate rejects global AVX
+or FMA flags, including `-C target-cpu=native` on hosts that enable them.
+The module checks AVX2 and FMA at runtime before entering the specialized
+kernels, so a baseline wheel can report an unsupported CPU through
+`cpu_supported()` at import time. A parallel sweep reuses a Rayon pool for
+its effective worker count. Each such pool stays alive for the life of the
+process.
 
 On the Windows development host the toolchain lives in the ldpred3
 benchmark workspace (`x86_64-pc-windows-gnu`); export its `CARGO_HOME`,
@@ -43,7 +50,9 @@ ln(lam / 2)) come from scalar libm once per sweep, as in Numba. At x ≤ −20
 both backends use the same nine-term normal-tail expansion. Gram matrices are read as
 the packed upper triangles `VBEngine` stores, and the priors follow
 `_pm_enet` / `_pm_mixture` exactly, including their point masses (a zero
-variance, an infinite Laplace rate).
+variance, an infinite Laplace rate). [fdlibm `e_log.c`](https://netlib.org/fdlibm/e_log.c),
+[Goldberg (1991), Theorem 4](https://doi.org/10.1145/103162.103163),
+[Press et al., Numerical Recipes, 3rd ed., §6.2](https://www.numerical.recipes/book.html)
 
 Every lane is computed independently, so a column's result depends neither
 on the columns sharing its chunk nor on the thread count: `n_threads`
@@ -56,8 +65,9 @@ end-to-end HRATT and BOLT tests check p-values within 1e-6 on the log10 scale.
 
 ## Where it helps and where it does not
 
-Whole HRATT on 2.3.0.dev6, one thread, default against `rust=True` in the
-same process (`explore/compare_total.py`):
+Whole HRATT on 2.3.0.dev6 on the Windows host, one thread, default against
+`rust=True` in the same process (`explore/compare_total.py`, raw outputs
+unarchived):
 
 | Trait | n | Default | Rust | Speedup | max dlog10 p | top 20 | converged |
 |---|---|---|---|---|---|---|---|

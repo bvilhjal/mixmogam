@@ -1,4 +1,5 @@
 \documentclass[11pt]{article}
+\usepackage{lmodern}
 \usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs,array,tabularx}
@@ -38,7 +39,7 @@
 numerical foundations, calibration diagnostics\\
 and research directions for mixmogam}
 \author{mixmogam contributors}
-\date{20 November 2026\\\small October reruns used 2.0.0.dev8.
+\date{4 December 2026\\\small October reruns used 2.0.0.dev8.
 The November scalability study used 2.3.0.dev4 and its rerun 2.3.0.dev5.}
 
 \begin{document}
@@ -923,12 +924,14 @@ measured.
 With relatives, folds that split families let a sample's score read its
 relatives' phenotypes, which carry the tested variant through the alleles
 they share. Subtracting the score then shrinks effects toward zero, the
-bias of GRAMMAR \citep{aulchenko2007}, while the relatedness correction
-keeps p-values calibrated. In simulations after this report's evidence
-(16 November review, not archived), effects were 6--36\% low in families
-with random folds, under 1\% low with a fifth of the samples in sib
-pairs, and within noise of the truth with whole families in each fold, now
-the default.
+bias of GRAMMAR \citep{aulchenko2007}. In the 16 November review's
+sibship simulations, the relatedness correction kept p-values calibrated
+while random folds attenuated effects. In follow-up simulations with both
+parents genotyped ($h^2=0.6$, household $c^2=0.2$), random-fold effects
+were 28--36\% smaller than the exact LMM's. The mean slope against the
+exact LMM was 0.976 (Monte Carlo standard error 0.016 over eight seeds)
+with whole families in each fold, now the default. The follow-up
+simulation outputs are outside the repository.
 
 \paragraph{Covariate-specific genotype distributions.}
 Equation~\eqref{eq:retro-variance} treats the genotypes as exchangeable
@@ -1544,7 +1547,7 @@ crossing arbitrary boundaries. With a polygenic background the remaining
 detections need not be errors, and other block definitions change the
 unit of discovery.
 Methods for constructing approximately independent LD blocks are useful
-here \citep{berisa2016,prive2022}, but evaluation must still define which
+here \citep{berisa2016,prive2021}, but evaluation must still define which
 biological or statistical null a ``false locus'' is meant to represent.
 
 \subsection{Correctness and computational evidence}
@@ -2663,9 +2666,11 @@ cross-validated in-cohort predictors for mixed-model association are the
 subject of \citet{mefford2020}. Adjusting association tests for a
 polygenic score as a covariate, which fits its coefficient, was studied by
 \citet{bennett2021} and \citet{campos2023}. The relatedness factor is the retrospective variance of MASTOR
-\citep{jakobsdottir2013}; BOLT-LMM-inf already reduces the
-retrospective/prospective ratio to one constant estimated on random markers
-\citep{loh2015}, and HRATT estimates it per LOCO group. Its optional variance
+\citep{jakobsdottir2013}. BOLT-LMM-inf estimates one calibration constant
+on random markers. Its Supplementary Note (Section~1.1.2) observes that the
+denominator formally depends on the chromosome through the LOCO
+covariance, and treats the denominators as approximately equal
+\citep{loh2015}. HRATT estimates the factor per LOCO group. Its optional variance
 component imitates fastGWA's sparse-relatedness model \citep{jiang2019},
 tested by default against MASTOR's retrospective variance,
 and pairs come from KING \citep{manichaikul2010} or a GCTA sparse GRM
@@ -2677,9 +2682,10 @@ stepwise selection uses EBIC \citep{chen2008}, the polygenic GxE option
 follows \citet{sul2016}, and BOLT-style calibration markers are screened with
 the GRAMMAR statistic \citep{aulchenko2007}, as in \citet{loh2015}.
 
-Plausibly new are: cross-fitting the LDAK-KVIK elastic-net predictor
-(LDAK-KVIK fits its final and LOCO predictors on all samples and corrects
-effects with one genome-wide factor in step~2); a per-group least-squares
+Plausibly new contributions include applying REGENIE's cross-fitting design
+to the LDAK-KVIK elastic-net predictor (LDAK-KVIK fits its final and LOCO
+predictors on all samples and corrects effects with one genome-wide factor
+in step~2); a per-group least-squares
 slope clipped to $[0,1]$; the retrospective factor estimated per LOCO group
 rather than once; and a structure-conditional switch between REGENIE's
 approximate LOCO and refitting the group.
@@ -2751,10 +2757,10 @@ evidence are these.
  covariates and, being retrospective, differs from SAIGE's model-based
  one \citep{zhou2018}. Rarer outcomes, relatedness and real participation
  weights are untested.
- \item The relatedness corrections have no archived benchmark. In
- simulations after this report's evidence, random cross-fit folds made
- effects 6--36\% too small in families, which the default family folds
- avoid.
+ \item Evidence for the relatedness corrections comes from review
+ simulations. With both parents genotyped ($h^2=0.6$, household
+ $c^2=0.2$), random-fold effects were 28--36\% smaller than the exact
+ LMM's, and family folds reduced the attenuation.
  \item Variational fits did not always converge: in the scale study's
  confounded cell, with or without two PCs; on five RegMap traits whose
  heritability estimate reached its upper bound; and in four of eight Atwell
@@ -2922,6 +2928,8 @@ synthetic inputs. The rerun (Section~\ref{sec:rerun-memory}) used
 keeps the timing and memory records, input hashes and repeatability
 checks. The figure and table can be rebuilt from that bundle with
 \code{make\_rerun\_displays.py}.
+Software changes since those measurements are recorded in the
+\href{https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md}{CHANGELOG}.
 Version 2.0.2.dev1
 (3 November) changed REML/SLQ fitting (the REML covariate basis and
 fixed-seed stochastic traces) and the mixture and elastic-net posterior
@@ -3332,7 +3340,7 @@ Priv\'e F, Arbel J, Vilhj\'almsson BJ (2020). LDpred2: better, faster,
 stronger. \emph{Bioinformatics} 36(22--23):5424--5431.
 \href{https://doi.org/10.1093/bioinformatics/btaa1029}{doi:10.1093/bioinformatics/btaa1029}
 
-\bibitem[Priv\'e(2021)]{prive2022}
+\bibitem[Priv\'e(2021)]{prive2021}
 Priv\'e F (2021). Optimal linkage disequilibrium splitting.
 \emph{Bioinformatics} 38(1):255--256.
 \href{https://doi.org/10.1093/bioinformatics/btab519}{doi:10.1093/bioinformatics/btab519}

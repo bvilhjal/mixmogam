@@ -42,10 +42,11 @@ RAM from cold storage remains unmeasured.
 ## Biobank scale (14 November review)
 
 A scalability review found the kernels flat in n but the layer around them
-limited to one trait, one fileset and one process. Done on the same day: HRATT runs as step 1 plus
-a streamed step 2 (`mixmogam.steps`, CLI `step2`) over files per chromosome,
-hard calls or BGEN dosages, several traits per read; a mapped panel stays
-mapped when samples are filtered; step-2 scores come from a fused kernel
+limited to one trait, one fileset and one process. The review and the
+timings in this section are outside the repository. HRATT gained a streamed
+step 2 (`mixmogam.steps`, CLI `step2`) on the same day. It scores several
+traits per read of hard-call or BGEN dosage files split by chromosome.
+A mapped panel stays mapped when samples are filtered. Step-2 scores come from a fused kernel
 (0.45 to 0.09 ns per call at eight threads on 200,000 x 2,560); the joint
 Gram preparation runs on up to four threads (2.1x at four on the M2 Pro,
 where concurrent float64 GEMMs saturate at about 2.2x). A streamed step 2
@@ -123,6 +124,9 @@ packing the decoded block); nibble-table and comparison two-bit decoders.
 
 ## Open
 
+Measurements here come from development reviews outside the repository,
+except where an archive is linked.
+
 - **REML with more samples than variants.** The guarded Lanczos stop saves
   little there (50k x 20k: 14-15 of 24 passes) because short quadrature rules
   keep h2 on the grid end for many steps. A cheaper stopping rule, or a dense
@@ -145,6 +149,7 @@ packing the decoded block); nibble-table and comparison two-bit decoders.
 - **`cv_tol` default.** `cv_tol=1e-4` halves the hold-out sweeps but flipped
   the chosen prior in 4 of 32 runs at n = 5,000, so it stays opt-in. Stopping
   at 1e-4 only when the hold-out winner leads clearly was not tested.
+  [Proposal synthesis](../benchmarks/results/20261026-hratt-speed-review/proposals/synthesis-report.md)
 - **Small measured items, not done** (each 0.1-0.7 s at 5,000 x 400,000):
   building each sub-block's Grams on first use in sweep 1 (halved by the joint
   build); a contiguous Krylov basis for Lanczos reorthogonalization; the
@@ -171,7 +176,8 @@ the measurements are in its remediation section.
   variance, `"gls"` gave 1.5-2 times kappa_g's QTL chi-square at the same
   null calibration in simulated sibships, also under ascertainment. It is
   kept opt-in because it needs one dense inverse per related cluster and
-  was validated only in those simulations; kappa_g remains the default.
+  the evidence comes from simulations. The quickstart also reports the
+  separate simulation with both parents genotyped. [Quickstart](quickstart.md#relatives)
 - **The GLS family covariance cannot reach sib correlations of 0.5.** s_e I +
   s_f R with R's 0.5 for sibs bounds the sib correlation below 0.5, so a
   strong household effect holds s_f at its clip. The retrospective variance
@@ -192,6 +198,9 @@ the measurements are in its remediation section.
 
 ## Settled
 
+Measurements here come from development reviews outside the repository,
+except where an archive is linked.
+
 - HRATT's REML builds its deflation basis only under strong structure (the
   basis kept nothing with ancestry covariates; undeflated REML was as close to
   exact REML with an unflagged inversion-like LD block).
@@ -199,7 +208,7 @@ the measurements are in its remediation section.
   factorizations, log10 p within 2.6e-6). Going to 1e-4 would save 4% more; a
   derivative costs a second O(n^3) per evaluation, so Hermite steps would not
   pay.
-- Measured and refuted (full list in the review archive, `proposals/`):
+- Measured and refuted in the review archive:
   64-variant sub-blocks (no net gain, worse after the joint Gram build); exact
   integer Grams in float32 (0.69x, breaks with missing calls); a float32 `syrk`
   with an exact diagonal (0.59-0.89x, ~100x less accurate off the diagonal);
@@ -209,3 +218,4 @@ the measurements are in its remediation section.
   fewer Lanczos probes or columns (a pass costs the same for 1 to 64 columns);
   a process-wide OpenMP blocktime (slows the BLAS-threaded Lanczos passes);
   prefetching without GIL-free sweeps (1.02-1.19x slower).
+  [Review archive](../benchmarks/results/20261026-hratt-speed-review/proposals/)

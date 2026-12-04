@@ -234,13 +234,14 @@ def _tail(cgf, cgf12, support, a, v, p, x, k2_0, newton):
     :func:`_rstar`'s bracket search if Newton fails or is disabled."""
     if math.isnan(x):
         return math.nan
+    if x == 0.0:
+        return 0.0  # Both two-sided tests give p = 1 at the null center.
     if not newton:
         return _rstar(cgf, support, a, v, p, x)
     t0 = x / k2_0 if k2_0 > 0 and math.isfinite(k2_0) else math.copysign(1.0, x)
     if math.isfinite(t0):
         rstar = _rstar_newton(cgf, cgf12, support, a, v, p, x, t0)
-        # At zero the tail formula is singular, so another root search cannot help.
-        if not math.isnan(rstar) or x == 0.0:
+        if not math.isnan(rstar):
             return rstar
     return _rstar(cgf, support, a, v, p, x)
 
@@ -440,6 +441,7 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
         count = int(np.count_nonzero(near))
         values = np.column_stack([np.zeros(count), np.ones(count), np.full(count, 2.),
                                   missing_mean[near]])
+        # Conditional frequencies tell spa_pvalue to center the raw score.
         p[near], log_p[near] = spa_pvalue(scores[near], a, values, freqs, var_ratio=ratio[near],
                                          two_sided=two_sided, n_threads=n_threads,
                                          _newton=False)
@@ -468,9 +470,9 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
     variants on up to that many Numba workers, with unchanged values.
     ``_newton=False`` keeps the earlier bracket search for the saddlepoint;
     :func:`_binomial_spa` uses it for scores near zero and support
-    boundaries, where the tail formula amplifies rounding. A finite, nonzero
-    score with positive variance whose tail cannot be computed gets a NaN
-    p-value and triggers a RuntimeWarning.
+    boundaries, where the tail formula amplifies rounding. A zero centered
+    score gives p = 1. A finite, nonzero score with positive variance whose
+    tail cannot be computed gets a NaN p-value and triggers a RuntimeWarning.
     """
     if two_sided not in ("distance", "doubled"):
         raise ValueError("two_sided must be 'distance' or 'doubled'")

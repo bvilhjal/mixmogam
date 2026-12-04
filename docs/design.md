@@ -86,7 +86,7 @@ deflation.
   without a back reference (`fit_result` binds it on access), so no reference
   cycle keeps K and its eigendecomposition alive until garbage collection.
 
-### Likelihood and prior identities (3 November 2026 review)
+### Likelihood and prior identities
 
 Let X = QR be a thin QR factorization, and write H = K + delta I.
 The REML determinant correction simplifies to equation (1):
@@ -144,6 +144,8 @@ power validation; defaults remain 48 probes and at most 24 steps. The check
 used `simulate_genotypes` with seed 21 and four populations, `simulate_traits`
 with seed 22, h2 = 0.5 and ten causal variants, SLQ seeds 0 through 11 and
 `slq_tol=0` (Python 3.14.6, NumPy 2.4.6, SciPy 1.18.0).
+The [3 November implementation change](https://github.com/bvilhjal/mixmogam/commit/3906246e95e4f007b865828acedbfb430f327e89)
+records this summary. The raw outputs are unarchived.
 
 Finally, a Gaussian prior component of variance v and prior probability pi
 has conditional mean m and log weight ell given by equation (3), with
@@ -290,6 +292,7 @@ fits hit it and returned the statistics of failed fits (quickstart).
 n = 5,000 it changed the chosen model in 4 of 32 runs, each time away from the
 converged choice, and where the hold-out fit does not converge at `vb_tol` it
 changed 37-48 calls at 0.05/m in 2 of 3 runs. It is therefore opt-in.
+[Proposal synthesis](../benchmarks/results/20261026-hratt-speed-review/proposals/synthesis-report.md)
 
 | iteration | stops when | cap | on failure |
 |---|---|---|---|
@@ -321,12 +324,20 @@ With relatives, folds that split families reopen the leak that cross-fitting
 closes. A sample's score is then fitted on folds that hold its relatives,
 whose phenotypes carry the tested variant through the alleles they share, so
 subtracting the score shrinks effects toward zero, the bias of GRAMMAR
-(Aulchenko et al. 2007); the preprint of Mefford et al. (2020) reports the
-same for cross-validated predictors in simulated pedigrees. kappa_g still
-calibrates the p-values. In simulated families, effects were 6-36% low with
-random folds and <1% low with a fifth of the samples in sib pairs; with
-family folds and with the exact LMM they were within noise of the truth
-(review simulations of 16 November, not archived in this repo). Since 2.3.0
+(Aulchenko et al. 2007). Mefford et al. also found attenuation with
+cvBLUP adjustment in simulated pedigrees.
+[Mefford et al. (2020), Tables 4 and 7](https://pmc.ncbi.nlm.nih.gov/articles/PMC7185352/)
+
+With random folds and kappa_g, null lambda_GC stayed near 1 in the
+16 November review. Effects were 16–27% below truth in sibships of four
+and under 1% low with a fifth of the samples in sib pairs.
+[16 November review](review-2026-11-16.md)
+
+In follow-up simulations with both parents genotyped (h² = 0.6, household
+c² = 0.2), random-fold effects were 28–36% smaller than the exact LMM's.
+With family folds the mean slope against the exact LMM was 0.976 (Monte
+Carlo standard error 0.016 over eight seeds). The follow-up simulation
+outputs are outside this repository. Since 2.3.0
 the folds keep each family whole whenever relatives are supplied or detected
 (`relatedness_options["crossfit_folds"] = "family"`): cross-fitting needs
 independent units, and with relatives those are families.
@@ -469,10 +480,10 @@ Plausibly new:
   its use with this predictor is new;
 - a per-group least-squares slope clipped to [0, 1] (fitted coefficients on
   a polygenic score have precedent; the clip does not);
-- the retrospective factor estimated per LOCO group rather than once. The
+- estimating the retrospective factor separately for each LOCO group. The
   BOLT-LMM preprint notes that the denominator formally differs by
-  chromosome and uses one because "all are approximately equal" (Loh et al.,
-  bioRxiv 007799);
+  chromosome and treats the denominators as approximately equal.
+  [Loh et al., bioRxiv 10.1101/007799](https://doi.org/10.1101/007799)
 - the structure-conditional switch between REGENIE's approximate LOCO
   (dropping a group's share of a genome-wide fit) and refitting each group.
   LDAK-KVIK switches other parts of its procedure on the same test.

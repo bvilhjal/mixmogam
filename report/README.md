@@ -6,6 +6,11 @@ behind mixmogam, the evidence for it and six research priorities; the
 [design notes](../docs/design.md) describe the methods and the
 [changelog](../CHANGELOG.md) the release history.
 
+The 4 December 2026 manuscript revision updates the scientific wording and
+citations. It uses the existing benchmark archives, with the most recent
+measurements from mixmogam 2.3.0.dev5. The changelog records later software
+changes.
+
 The evidence includes simulations in which every mixmogam method reads the same
 inputs, paired workloads at 50,000 samples, repeated 100,000-sample timings of
 HRATT-HE and BOLT-style inf, the
@@ -120,14 +125,15 @@ The manuscript and its generated displays cover mixmogam's own methods only.
 Historical benchmark archives are kept unchanged for provenance; external-program
 runs inside them are not used.
 
-From the repository root, regenerate the November table and figures with
-Matplotlib, then rebuild the PDF with the checked-in historical displays.
+From the repository root, rebuild the PDF and record its inputs with Tectonic
+and Poppler's `pdfinfo`. The PDF uses the checked-in tables and figures. To
+regenerate the November displays from the archived data, run the two
+Matplotlib generators first.
 
 ```sh
 python report/make_scalability_displays.py
 python report/make_rerun_displays.py
-(cd report && tectonic mixmogam_report.tex)
-python report/make_report_manifest.py
+python report/make_report_manifest.py --rebuild-pdf
 ```
 
 To regenerate earlier displays from their own archives, use the following
@@ -168,12 +174,15 @@ carried over from the earlier manifest, and the relabel did not change
 was regenerated independently and all mixmogam methods' p-values agreed
 exactly.
 
-`report_manifest.json` hashes the delivered PDF, its current inputs and the
-evidence manifest (pages are counted with `pdfinfo`). It does not update
-itself, so regenerate it whenever the PDF or any hashed input changes
-(README.md, CHANGELOG.md, CITATION.cff, `mixmogam/__init__.py`, the report and benchmark
-READMEs/DESIGN, the `make_*.py` generators, the sub-manifests, and the
-tables/figures the LaTeX inputs).
-`report_manifest_20261017.json` is the previous revision's manifest, kept
-as is; its hashes need not match the current tree. `references.json` holds
-the verified bibliography identities and lookup URLs.
+`report_manifest.json` records the date on the manuscript, the package
+version checked against the changelog, and the versions used for the
+archived benchmarks. It hashes the PDF, the LaTeX source and its displays,
+the benchmark manifests, and associated documentation and generators. Use
+`python report/make_report_manifest.py` to refresh those hashes after a
+metadata or documentation change. That command checks both the PDF and its
+LaTeX inputs against the recorded build. Use `--rebuild-pdf` after editing
+the manuscript or its displays.
+
+`report_manifest_20261017.json` preserves the hashes from the earlier
+manuscript. `references.json` holds the verified bibliography identities
+and lookup URLs.

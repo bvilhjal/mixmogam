@@ -176,6 +176,10 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     drop-behind), so memory is bounded by one block and the per-sample
     arrays, whatever the number of variants.
 
+    When testing the fitting panel again, pass the in-memory fit and the
+    original ``Genotypes`` object to reuse the prepared genotype moments.
+    A fit loaded from disk recomputes them in one extra pass over the panel.
+
     A PGEN path or prefix (also within an iterable) reads compressed rare
     hard calls directly for compatible quantitative fits. Other records
     use the ordinary hard-call scan. The ``packed`` option selects their storage.
