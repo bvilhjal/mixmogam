@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Research report
+
+- The report opens with a methods overview (Figure 1): the four association
+  methods, what they share, and how each forms a variant's test denominator.
+  A new Section 2.3 lists HRATT's steps, and the abstract is shorter. Later
+  figures and methods sections are renumbered by one.
+
 ## [2.3.0.dev9] - 2026-12-04
 
 ### Fixed

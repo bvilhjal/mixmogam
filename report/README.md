@@ -6,55 +6,49 @@ behind mixmogam, the evidence for it and six research priorities; the
 [design notes](../docs/design.md) describe the methods and the
 [changelog](../CHANGELOG.md) the release history.
 
-The 4 December 2026 manuscript revision updates the scientific wording and
-citations. It uses the existing benchmark archives, with the most recent
-measurements from mixmogam 2.3.0.dev5. The changelog records later software
-changes.
+Figure 1 of the manuscript shows the four association methods, what they
+share, and the one step where they differ: how each forms a variant's test
+denominator. The 4 December 2026 revision added that figure and a short
+description of HRATT's steps (Section 2.3) and shortened the abstract. It
+uses the existing benchmark archives, the most recent from mixmogam
+2.3.0.dev5; the changelog records later software changes.
 
 The evidence includes simulations in which every mixmogam method reads the same
 inputs, paired workloads at 50,000 samples, repeated 100,000-sample timings of
 HRATT-HE and BOLT-style inf, the
 prespecified validation of HRATT's case-control and weighted tests
-(Sections 2.12, 4.11) and of cross-fitted scores and covariate-specific
-genotype distributions (2.13, 4.12), and a positive-control check on the
+(Sections 2.13, 4.11) and of cross-fitted scores and covariate-specific
+genotype distributions (2.14, 4.12), and a positive-control check on the
 bundled RegMap panel (4.13), which found six of seven known major genes with
 every method and failed its criterion on MOT1. The abstract keeps the failed
 weighted-effect and runtime criteria. Section 4.14 reports the 29 October
-reruns with `2.0.0.dev8` at commit `d550c412`: in the synthetic panels HRATT-HE
-took 25.75 s at 100,000 samples against 102.20 s for BOLT-style inf (mixmogam)
-(single runs, one thread), the default-cache paired
-comparison did not establish an implementation speedup, and the confounded
-calibration fits and four Atwell HRATT scans had non-converged stages. The
+reruns with `2.0.0.dev8` at commit `d550c412`, in which the confounded
+calibration fits and four Atwell HRATT scans had non-converged stages. Their
 [evidence bundle](../benchmarks/results/20261029-report-evidence/README.md)
 holds the selected raw measurements, per-fit convergence diagnostics and
-source and input identities. The 2.0.0 and 2.0.1 releases did not change the
-estimators measured there; 2.0.2.dev1 changed REML/SLQ fitting (the REML
-covariate basis and fixed-seed stochastic traces) and the mixture and
-elastic-net posterior means (see the changelog).
+source and input identities.
 
 Section 4.15 reports the 19 November scalability study of 2.3.0.dev4.
 Starting from a saved HRATT fit, the scan of 1,024 variants in 500,000
 samples took 0.565 s with direct PGEN scoring and 1.650 s with the faster
-dense reader, including TSV output. Table 24 gives the synthetic panel
-sizes and paired timings for PGEN, multi-phenotype BOLT-style inf, Gram
-storage and BGEN. Figure 6 shows where direct PGEN scoring and Mailman
-products gain or lose time. Figure 7 shows BOLT operator passes, Gram
-rebuilds and binary peak memory.
+dense reader, including TSV output. Table 24 gives the panel sizes and
+paired timings, Figure 7 where direct PGEN scoring and Mailman products gain
+or lose time, and Figure 8 BOLT operator passes, Gram rebuilds and binary
+peak memory.
 [Repetition records and reproduction commands](../benchmarks/results/20261119-scalability/README.md)
 
-[![Figure 6. Measured speed ratios by PGEN sparsity and Mailman product width.](figures/scalability_products.png)](figures/scalability_products.pdf)
+[![Figure 7. Measured speed ratios by PGEN sparsity and Mailman product width.](figures/scalability_products.png)](figures/scalability_products.pdf)
 
-[![Figure 7. Genotype passes, Gram rebuilds and binary scan memory.](figures/scalability_work.png)](figures/scalability_work.pdf)
+[![Figure 8. Genotype passes, Gram rebuilds and binary scan memory.](figures/scalability_work.png)](figures/scalability_work.pdf)
 
 Section 4.16 reports the rerun with 2.3.0.dev5. At 100,000 samples and
 20,000 variants, three fresh fits gave median peaks of 2.52 GiB for
-HRATT-HE and 3.68 GiB for BOLT-style inf (mixmogam). The single HRATT-REML
+HRATT-HE and 3.68 GiB for BOLT-style inf (mixmogam); the single HRATT-REML
 fit peaked at 3.10 GiB. Table 25 compares peak RSS across three PGEN
-readers for the 500,000-sample scan from a saved fit. Direct scoring took
-0.564 s in the timing runs and peaked at a median 477 MiB in the separate
-memory runs. [Rerun evidence](../benchmarks/results/20261119-dev5-rerun/README.md)
+readers for the 500,000-sample scan from a saved fit.
+[Rerun evidence](../benchmarks/results/20261119-dev5-rerun/README.md)
 
-[![Figure 8. Peak resident memory for the 20,000-variant sample-size ladder.](figures/rerun_peak_rss.png)](figures/rerun_peak_rss.pdf)
+[![Figure 9. Peak resident memory for the 20,000-variant sample-size ladder.](figures/rerun_peak_rss.png)](figures/rerun_peak_rss.pdf)
 
 Each result keeps the package version it ran with. The earlier phensim,
 HE/REML and 20,000-variant results are 2.0.0.dev6 reruns on the archived

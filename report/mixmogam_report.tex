@@ -8,6 +8,13 @@
 \usepackage[font=small,labelfont=bf]{caption}
 \usepackage{microtype}
 \usepackage{placeins}
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc,arrows.meta}
+\definecolor{oiblue}{HTML}{0072B2}
+\definecolor{oigreen}{HTML}{009E73}
+\definecolor{oiorange}{HTML}{E69F00}
+\definecolor{oipink}{HTML}{CC79A7}
+\definecolor{oivermillion}{HTML}{D55E00}
 \usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
 \hypersetup{pdftitle={Mixed-model association under population structure},pdfauthor={mixmogam contributors}}
 \newcommand{\y}{\mathbf{y}}
@@ -39,52 +46,44 @@
 numerical foundations, calibration diagnostics\\
 and research directions for mixmogam}
 \author{mixmogam contributors}
-\date{4 December 2026\\\small October reruns used 2.0.0.dev8.
-The November scalability study used 2.3.0.dev4 and its rerun 2.3.0.dev5.}
+\date{4 December 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-We ask how population structure exposes errors in mixed-model
-association tests, using the mixmogam package: dense and streaming
-leave-one-chromosome-out (LOCO) scans and HRATT, a two-step test inspired
-by LDAK-KVIK. The association denominator depends on a variant's
-orientation in the kinship spectrum, so a scalar calibration that is right
-on average can be wrong in opposite directions for different variants. In a known-covariance
+Large-sample mixed-model association methods such as BOLT-LMM and
+LDAK-KVIK do not compute each variant's test denominator. They scale a
+cheaper statistic by one calibration constant. Using the mixmogam package,
+we show that under population structure such a constant can be right on
+average and wrong in opposite directions for different variants, because
+the exact denominator depends on how a variant loads on the eigenvectors of
+the background covariance (Figure~\ref{fig:overview}). In a known-covariance
 experiment with 256 samples and 970 held-out audit variants, scalar
 calibration under moderate frequency dispersion rejected 1.00\% at a
 nominal 1\%, but 1.19\% and 0.73\% in the lowest and highest
 structure-loading quintiles; a rank-four spectral correction gave 1.010\%
 and 1.005\%. In matched simulations at $n=800$ with LD, an omitted
-environmental effect of ancestry gave exact LOCO 1.34\% rejection under the
-genetic null at 1\% and HRATT 0.64\%; two genotype PCs brought these to
-0.94\% and 0.92\%. We extended HRATT to case-control outcomes and
-sampling weights. In prespecified simulations the weighted test stayed
-calibrated under selection on the outcome, where the sandwich variance
-rejected 12 times too often at $10^{-3}$ for minor allele frequency 1--5\%
-and 26 times at $10^{-4}$ for minor allele frequency $\ge1\%$; cross-fitted LOCO scores
-brought unweighted quantitative effect bias within 2\% without selection on
-the outcome (weighted: about 1\% at $F_{ST}=0$, 5.5\% low at $F_{ST}=0.05$
-without principal components), against 28--34\% attenuation with in-sample
-scores on the same cells; and covariate-specific genotype
-distributions with principal components removed inflation from
-ancestry-dependent weights. Two criteria failed: weighted effects under selection on the
-outcome were 5.4\% low (Monte Carlo standard error 2.1\%), and weighted fits
-took 1.55 times as long as HRATT-HE against a target of 1.3. On the
+environmental effect of ancestry mattered more than the choice of method:
+exact LOCO rejected 1.34\% under the genetic null at 1\%, and HRATT, our
+two-step test after LDAK-KVIK, 0.64\%. Two genotype PCs brought these to
+0.94\% and 0.92\%. We extended HRATT to case-control outcomes and sampling
+weights. In prespecified simulations the weighted test stayed calibrated
+under selection on the outcome, where the sandwich variance rejected 12
+times too often at $10^{-3}$ for minor allele frequency 1--5\%.
+Cross-fitted LOCO scores brought unweighted quantitative effect bias within
+2\% without selection on the outcome, against 28--34\% attenuation with
+in-sample scores. Two criteria failed: weighted effects under selection on
+the outcome were 5.4\% low (Monte Carlo standard error 2.1\%), and weighted
+fits took 1.55 times as long as HRATT-HE against a target of 1.3. On the
 \emph{Arabidopsis thaliana} RegMap panel every method found six of seven
-known major genes; none found MOT1 on the prespecified raw scale, so the
-check failed (an exploratory log-scale rerun ranked MOT1 first).
-At 100,000 samples and 20,000 markers, the 2.3.0.dev5 rerun gave median
-times of 25.88 seconds for HRATT-HE and 102.47 for mixmogam's BOLT-style
-infinitesimal path, with median process peaks of 2.52 and 3.68~GiB.
-Starting from a saved fit, direct PGEN scoring wrote results for 1,024
-mostly sparse variants in 500,000 samples in 0.564 seconds on warm storage.
-Its median process peak in separate runs was 477~MiB.
-Apart from the RegMap check all evidence is simulated, the
-timings come from one workstation, and some variational fits did not
-converge: in confounded simulations, with or without two PCs, and in the
-RegMap check on traits whose heritability estimate reached its upper bound.
+known major genes; none found MOT1 on the prespecified raw scale. At
+100,000 samples and 20,000 markers, HRATT-HE took a median 25.88 seconds
+and mixmogam's BOLT-style infinitesimal path 102.47, with process peaks of
+2.52 and 3.68~GiB. From a saved fit, scoring 1,024 variants in 500,000
+samples took 0.564 seconds. Apart from the RegMap check all evidence is
+simulated, the timings come from one workstation, and some variational fits
+did not converge.
 \end{abstract}
 
 \section{Introduction}
@@ -142,10 +141,97 @@ We set out the mathematical contracts needed to interpret its outputs,
 run a known-covariance experiment with a disjoint set of audit variants,
 compare complete scans of the package's methods on matched phensim
 simulations with and without population structure and LD, and reread
-archived simulations. Section~\ref{sec:weights-binary} extends HRATT
+archived simulations. Figure~\ref{fig:overview} shows the four methods,
+what they share, and the one step where they differ: how each forms a
+variant's test denominator. Section~\ref{sec:weights-binary} extends HRATT
 to case-control outcomes and sampling weights. We close with research
 questions that could tell a general method from an approximation that
 works only in favourable examples.
+
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=3.5pt]},
+  box/.style={draw=black!50, rounded corners=1.5pt, align=flush left, inner sep=2.5pt,
+    fill=white, execute at begin node={\hyphenpenalty=10000\setlength{\baselineskip}{8.4pt}}},
+  grey/.style={box, fill=black!4},
+  inbox/.style={grey, text width=25mm},
+  prep/.style={grey, text width=29mm},
+  meth/.style={box, text width=59mm},
+  outb/.style={grey, text width=19mm},
+  lab/.style={font=\footnotesize\bfseries, anchor=south west, inner sep=0pt},
+  flow/.style={->, draw=black!55, semithick},
+  line/.style={draw=black!55, semithick},
+]
+\newcommand{\secref}[1]{\hfill{\color{black!50}\S#1}}
+% ---------- panel (a): pipeline ----------
+\node[lab] at (0,1mm) {(a) One scan, four ways to form the test};
+\node[inbox, anchor=north west] (geno) at (0,-1mm) {\textbf{Genotypes} $\mathbf Z$\\ BED, PGEN, BGEN or VCF; hard calls 0, 1, 2};
+\node[inbox, below=2mm of geno] (pheno) {\textbf{Phenotype} $\y$\\ quantitative or case-control, optional sampling weights};
+\node[inbox, below=2mm of pheno] (cov) {\textbf{Covariates} $\X$\\ intercept and ancestry PCs};
+\node[prep, anchor=north west] (std) at (30mm,-1mm) {\textbf{Standardize markers}\\ mean-impute missing calls};
+\node[prep, below=3.5mm of std] (loco) {\textbf{LOCO background}\\ a candidate on chromosome group $g$ is tested against $\K_{-g}$, dense or as streamed products};
+\node[prep, below=3.5mm of loco] (null) {\textbf{Null variance fit}\\ $\delta=\sigma_e^2/\sigma_g^2$ by REML or HE};
+\draw[flow] (std) -- (loco);
+\draw[flow] (loco) -- (null);
+\node[meth, anchor=north west] (exact) at (66mm,-1mm) {\textbf{\code{exact}}\ \ dense\secref{\ref{sec:exact}}\\
+ REML refit per LOCO group by Cholesky; GLS $F$ test with the exact denominator $\z_j^\top\Pm_H\z_j$ for every variant. Default up to 5,000 samples.};
+\node[meth, below=1.5mm of exact] (inf) {\textbf{\code{bolt-inf}}\ \ BOLT-style inf\secref{\ref{sec:scalar}}\\
+ One variance fit and conjugate-gradient solves. The retrospective statistic is scaled by one constant fitted to 30 exact statistics, or by the spectral option. Default above 5,000 samples.};
+\node[meth, below=1.5mm of inf] (mix) {\textbf{\code{bolt}}\ \ BOLT-style mixture\secref{\ref{sec:spectral}}\\
+ Two-Gaussian prior fitted variationally, chosen by cross-validation; calibration carried over from \code{bolt-inf}.};
+\node[meth, below=1.5mm of mix] (hratt) {\textbf{\code{hratt}}\ \ two steps, after LDAK-KVIK\secref{\ref{sec:hratt}}\\
+ Step 1: elastic-net LOCO score with a frequency-weighted prior, cross-fitted by folds. Step 2: score test against that score, streamed per genotype file; calibration 1 unless structure is strong; saddlepoint tail for case-control.};
+\foreach \n/\c in {exact/oiblue, inf/oigreen, mix/oiorange, hratt/oipink}{
+  \fill[\c] ([xshift=0.3pt,yshift=-1.2pt]\n.north west) rectangle ([xshift=2.4pt,yshift=1.2pt]\n.south west);
+}
+\coordinate (gather) at ($(exact.east)+(2.5mm,0)$);
+\node[outb, anchor=west] (res) at ($(gather|-inf.north)+(2.5mm,0)$) {\textbf{Per variant}\\ effect, standard error, $p$ value};
+\node[outb, below=3mm of res] (diag) {\textbf{Per fit}\\ convergence, calibration spread, $\lambda_{\mathrm{GC}}$};
+\draw[flow] (geno.east) -- ++(1.2mm,0) |- (std.west);
+\draw[flow] (pheno.east) -- ++(1.2mm,0) |- ([yshift=0.8mm]null.west);
+\draw[flow] (cov.east) -- ++(1.2mm,0) |- ([yshift=-0.8mm]null.west);
+\coordinate (fan) at ($(null.east)+(1.8mm,0)$);
+\draw[line] (null.east) -- (fan);
+\draw[line] (fan|-exact.west) -- (fan|-hratt.west);
+\foreach \n in {exact,inf,mix,hratt}{ \draw[flow] (fan|-\n.west) -- (\n.west); \draw[line] (\n.east) -- (gather|-\n.east); }
+\draw[line] (gather|-exact.east) -- (gather|-hratt.east);
+\draw[flow] (gather|-res.west) -- (res.west);
+\draw[flow] (gather|-diag.west) -- (diag.west);
+
+% ---------- panel (b): why the denominator matters ----------
+\path (hratt.south) ++(0,-6mm) coordinate (btop);
+\begin{scope}[shift={(0,0|-btop)}]
+\node[lab] at (0,0) {(b) Equal norms, different denominators};
+\def\bw{2.2mm}
+\newcommand{\minibars}[4]{% x offset, colour, heights, title
+ \begin{scope}[xshift=#1, yshift=-23mm]
+  \draw[black!55] (0,0) -- (23mm,0); \draw[black!55] (0,0) -- (0,14mm);
+  \foreach \h [count=\i] in {#3}{\fill[#2] ({(\i-1)*\bw+0.35mm},0) rectangle ({\i*\bw},\h mm);}
+  \node[anchor=north, inner sep=1.5pt] at (11.5mm,0) {eigenvector $\ell$};
+  \node[anchor=south, inner sep=1pt, align=center] at (11.5mm,14.5mm) {#4};
+ \end{scope}}
+\minibars{0mm}{black!35}{13,8.5,5.6,3.9,3.0,2.5,2.2,2.0,1.9,1.8}{background variance\\$\lambda_\ell+\delta$}
+\minibars{30mm}{oivermillion}{11,6.5,3,1.5,1,.8,.6,.5,.4,.4}{variant A\\loads on structure}
+\minibars{60mm}{oiblue}{.6,.8,1.4,2.5,3.1,3.4,3.4,3.5,3.5,3.5}{variant B\\loads on the bulk}
+\node[anchor=north west, text width=66mm, align=flush left, inner sep=0pt,
+  execute at begin node={\setlength{\baselineskip}{8.6pt}}] at (93mm,-3.5mm) {%
+ Bars show $a_{\ell j}^2=(\U_\ell^\top\z_j)^2$ for eigenvectors $\U_\ell$ of $\K_{-g}$; the two variants have the same norm $\|\z_j\|^2$. The exact denominator $q_j=\sum_\ell a_{\ell j}^2/(\lambda_\ell+\delta)$ is small for A and large for B. One constant times $\|\z_j\|^2$ matches their average, so the test is deflated for A and inflated for B. Restoring the leading eigenvectors (\S\ref{sec:spectral}) removes most of the gap (Figure~\ref{fig:geometry}).};
+\end{scope}
+\end{tikzpicture}
+\caption{The four association methods in mixmogam share their inputs and
+background model and differ in how they form each variant's test
+denominator. (a) Every method tests a candidate variant against a
+polygenic background built without its chromosome group (LOCO), with the
+variance ratio $\delta$ fitted under the null. Only \code{exact} computes
+each variant's denominator; the other three scale a cheaper retrospective
+statistic by a calibration factor. Section numbers point to the methods.
+(b) A schematic, not data: two variants with the same norm load on
+different eigenvectors of the background covariance, so one constant cannot
+match both denominators. Figure~\ref{fig:geometry} measures the
+consequence.}
+\label{fig:overview}
+\end{figure}
 
 The evidence comes at several levels: software checks of numerical and
 data-handling contracts, the known-covariance experiment, the matched
@@ -311,6 +397,46 @@ actual grouping must accompany the results. Exclusion reduces direct
 overlap between the tested region and its background predictor; it does
 not imply statistical independence across groups or correct an omitted
 phenotype mean.
+
+\subsection{HRATT in brief}
+\label{sec:hratt}
+
+HRATT follows the two-step design of LDAK-KVIK \citep{hof2025};
+Section~\ref{sec:novelty} separates what it borrows from what it changes.
+Step~1 builds, for each LOCO group, a polygenic score from the other
+chromosomes. Step~2 tests each variant against the phenotype with its
+group's score removed. In order:
+\begin{enumerate}
+ \item Structure test. Up to 512 evenly spread variants on different
+ chromosomes are correlated with each other. Structure is called strong
+ when $n_{\mathrm{eff}}$ times their mean $r^2$, minus one, exceeds 0.1
+ with $z>3$.
+ \item Prior scale. Randomized HE over $a\in\{-1,-0.75,-0.5,-0.25,0\}$
+ chooses the exponent of the frequency weights
+ $w_j=\{f_j(1-f_j)\}^{1+a}$, and REML or HE gives the heritability $h^2$
+ (Section~\ref{sec:he-method}).
+ \item Predictor. Each variant's effect gets an elastic-net prior scaled
+ by $h^2_j=w_jh^2/\sum_kw_k$. Its two shape parameters are chosen from
+ LDAK-KVIK's ten-point grid by prediction error on a random 10\% of the
+ samples.
+ \item LOCO scores. The chosen model is fitted in $k$ folds (default 5),
+ and each sample is scored by the fit that did not see it. Without strong
+ structure, a group's score drops that group's share of the genome-wide
+ fit; with strong structure, each group is refitted without its variants
+ (Section~\ref{sec:crossfit}).
+ \item Tests. For a variant in group $g$, let $\w_g$ be the phenotype
+ residual after the covariates and the group's score, entered with its
+ least-squares coefficient clipped to $[0,1]$. The statistic
+ $n_{\mathrm{eff}}(\z_j^\top\w_g)^2/(\z_j^\top\z_j\,\|\w_g\|^2)$ is scaled
+ by a calibration factor that is one unless structure is strong, when it is
+ matched to GRAMMAR-Gamma-calibrated ridge statistics. With close relatives
+ a per-group factor replaces it. Case-control outcomes use a logistic score
+ with a saddlepoint tail (Section~\ref{sec:weights-binary}).
+\end{enumerate}
+The step-2 statistic is retrospective: its denominator uses
+$\z_j^\top\z_j$, not the variant's precision under the background
+covariance, which is why the analysis of Section~\ref{sec:scalar}
+applies to it.
 
 \subsection{An explicit moment-estimation option for HRATT}
 \label{sec:he-method}
