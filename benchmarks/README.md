@@ -13,6 +13,16 @@ samples, the 400,000-variant panel, the Atwell controls and the paired
 scalability cases. A fresh-process follow-up measured peak RSS for each of
 the three 500,000-sample PGEN scoring paths. [Rerun evidence](results/20261119-dev5-rerun/README.md)
 
+The full local run is archived on Extreme SSD. Restore it from the
+repository root to inspect its raw panels, fits or logs. The compact
+report inputs are in the linked rerun and scalability results directories.
+
+```sh
+data_root="${BENCHMARK_DATA_ROOT:-/Volumes/Extreme SSD/Datasets}"
+tar -xkpf "$data_root/mixmogam/benchmarks/results/20261119T210650Z-dev5-rerun.beVZVG.tar" \
+    -C benchmarks/results
+```
+
 The [19 November scalability measurements](results/20261119-scalability/README.md)
 compare sparse and dense PGEN scoring, shared and independent BOLT-style inf
 fits, Gram storage, binary scan memory and BGEN dosage readers.

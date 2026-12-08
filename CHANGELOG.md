@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A new Section 2.3 lists HRATT's steps, and the abstract is shorter. Later
   figures and methods sections are renumbered by one.
 
+## [2.3.0.dev10] - 2026-12-08
+
+- Add [instructions](benchmarks/README.md) for restoring the raw November
+  benchmark run from Extreme SSD.
+
 ## [2.3.0.dev9] - 2026-12-04
 
 ### Fixed
