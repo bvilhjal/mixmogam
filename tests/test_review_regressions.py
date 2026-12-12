@@ -381,3 +381,65 @@ def test_simulate_genotypes_clips_frequencies_at_the_maf_boundaries(maf):
     G = simulate_genotypes(n=50, m=300, maf=maf, seed=73)
     assert G.shape == (300, 50)
     assert set(np.unique(G)) <= {0, 1, 2}
+
+
+# --- review 2026-12-12 (kernels): one packed word per BED byte in variant QC --
+
+
+def _decoded_qc(raw, n):
+    x = np.arange(n)
+    calls = np.array([2, -1, 1, 0], dtype=np.int64)[(raw[:, x // 4] >> (2 * (x % 4))) & 3]
+    called = calls >= 0
+    return called.sum(axis=1), np.where(called, calls, 0).sum(axis=1)
+
+
+def _qc_panel(n):
+    rng = np.random.default_rng(n)
+    raw = rng.integers(0, 256, (256 if n <= 8 else 12, (n + 3) // 4), dtype=np.uint8)
+    if n <= 8:
+        raw[:, -1] = np.arange(256)  # every final byte, padding bits included
+    else:
+        raw[:4] = np.array([0, 85, 170, 255], dtype=np.uint8)[:, None]  # constant and all-missing rows
+    idx = rng.permutation(len(raw))
+    return raw, np.r_[idx, idx[[2, 1, 2]]].astype(np.int64)
+
+
+_QC_WIDTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 251, 4096, 32767, 50000, 50001]
+
+
+@pytest.mark.parametrize("n", _QC_WIDTHS)
+def test_packed_qc_counts_match_decoded_calls(n):
+    from mixmogam._packed import PackedCalls
+
+    raw, idx = _qc_panel(n)
+    called, twice_ac = _decoded_qc(raw, n)
+    got = PackedCalls(raw, n)._qc_columns(idx)
+    np.testing.assert_array_equal(got[0], called[idx])
+    np.testing.assert_array_equal(got[1], twice_ac[idx])
+    gt = Genotypes(PackedCalls(raw, n))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        np.testing.assert_array_equal(gt.allele_freqs(), np.where(called > 0, twice_ac / (2.0 * np.maximum(called, 1)), np.nan))
+    np.testing.assert_array_equal(gt.missing_rates(), 1.0 - called / n)
+
+
+@pytest.mark.parametrize("n", _QC_WIDTHS)
+@pytest.mark.parametrize("segment", [1, 2, 3, 7])
+def test_packed_qc_counts_survive_every_flush_boundary(n, segment):
+    from mixmogam._packed import _qc_compiled
+
+    raw, idx = _qc_panel(n)
+    called, twice_ac = _decoded_qc(raw, n)
+    out = [np.zeros(idx.size, dtype=np.int64) for _ in range(2)]
+    _qc_compiled(raw, idx, n, segment, *out)
+    np.testing.assert_array_equal(out[0], called[idx])
+    np.testing.assert_array_equal(out[1], twice_ac[idx])
+
+
+def test_packed_qc_segment_keeps_both_fields_in_range():
+    from mixmogam._packed import _BYTE_QC, _QC_SEGMENT_BYTES
+
+    calls_per_byte = int((_BYTE_QC[4] & 0xFFFFFFFF).max())
+    dosage_per_byte = int((_BYTE_QC[4] >> 32).max())
+    assert (calls_per_byte, dosage_per_byte) == (4, 8)
+    assert _QC_SEGMENT_BYTES * calls_per_byte < 2**32
+    assert _QC_SEGMENT_BYTES * dosage_per_byte < 2**31  # the shifted field stays below 2**63

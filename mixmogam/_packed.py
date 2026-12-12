@@ -28,17 +28,18 @@ __all__ = ["PackedCalls"]
 CODE_CALLS = np.array([2, -1, 1, 0], dtype=np.int8)
 CALL_CODES = np.array([3, 2, 0, 1], dtype=np.uint8)
 _SHIFTS = np.array([0, 2, 4, 6], dtype=np.uint8)
-# Called count and dosage sum of each byte, for 1..4 valid samples. The
-# explicit valid-slot row ignores arbitrary bits beyond n_samples.
-_BYTE_CALLED = np.zeros((5, 256), dtype=np.int64)
-_BYTE_SUM = np.zeros((5, 256), dtype=np.int64)
+# Called count plus dosage sum << 32 of each byte, for 1..4 valid samples.
+# The explicit valid-slot row ignores arbitrary bits beyond n_samples.
+_BYTE_QC = np.zeros((5, 256), dtype=np.int64)
 for _valid in range(1, 5):
     for _byte in range(256):
         for _slot in range(_valid):
             _call = CODE_CALLS[(_byte >> (2 * _slot)) & 3]
             if _call >= 0:
-                _BYTE_CALLED[_valid, _byte] += 1
-                _BYTE_SUM[_valid, _byte] += _call
+                _BYTE_QC[_valid, _byte] += 1 + (int(_call) << 32)
+# Bytes summed before the two fields of _BYTE_QC are split: at most 4 calls
+# and a dosage of 8 per byte keep both below 2**32, the shifted one below 2**63.
+_QC_SEGMENT_BYTES = 1 << 27
 # Decoded or packed calls per NumPy chunk.
 _CHUNK_CALLS = 1 << 24
 # Bytes of source rows per chunk when a mapped panel's samples are
@@ -113,16 +114,21 @@ def _take_samples_parallel(data, rows, out):
             out[j, b] = byte
 
 
-def _qc_compiled(data, idx, n_samples, called, twice_ac):
+def _qc_compiled(data, idx, n_samples, segment, called, twice_ac):
     """Called count and summed dosage from one lookup per packed byte."""
     valid = (n_samples - 1) % 4 + 1
     for r in range(idx.size):
         source = data[idx[r]]
-        for b in range(source.size - 1):
-            called[r] += _BYTE_CALLED[4, source[b]]
-            twice_ac[r] += _BYTE_SUM[4, source[b]]
-        called[r] += _BYTE_CALLED[valid, source[source.size - 1]]
-        twice_ac[r] += _BYTE_SUM[valid, source[source.size - 1]]
+        full = source.size - 1
+        for start in range(0, full, segment):
+            acc = 0
+            for b in range(start, min(start + segment, full)):
+                acc += _BYTE_QC[4, source[b]]
+            called[r] += acc & 0xFFFFFFFF
+            twice_ac[r] += acc >> 32
+        acc = _BYTE_QC[valid, source[full]]
+        called[r] += acc & 0xFFFFFFFF
+        twice_ac[r] += acc >> 32
 
 
 if HAS_NUMBA:
@@ -222,7 +228,7 @@ class PackedCalls:
         called = np.zeros(idx.size, dtype=np.int64)
         twice_ac = np.zeros(idx.size, dtype=np.int64)
         if HAS_NUMBA and idx.size and self.shape[0]:
-            _qc_compiled(self.data, idx, self.shape[0], called, twice_ac)
+            _qc_compiled(self.data, idx, self.shape[0], _QC_SEGMENT_BYTES, called, twice_ac)
         elif idx.size:
             calls = self._decode_columns(idx)
             called[:] = (calls != -1).sum(axis=0)

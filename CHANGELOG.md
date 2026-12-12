@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Packed allele frequencies, missing rates and `filter_variants` look up
+  each bed byte once, as one word holding its called count and dosage, as
+  LDpred3 does. Results are identical. The 2026-12-12 family kernel review
+  measured packed allele frequencies on 50,000 x 12,000 calls 4.99 times
+  faster.
+
 ### Research report
 
 - The report opens with a methods overview (Figure 1): the four association
