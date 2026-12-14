@@ -212,6 +212,36 @@ def test_gxe_main_effect_is_not_an_interaction(setup):
     assert stats.kstest(res["ps"][ok], "uniform").pvalue > 1e-4
 
 
+@pytest.mark.parametrize("joint", [False, True])
+def test_gxe_environment_offset_and_allele_flip_preserve_rank(joint):
+    rng = np.random.default_rng(42)
+    n = 200
+    E = rng.normal(size=n)
+    g = rng.binomial(2, .05, n).astype(np.int8)
+    y = E * g + rng.normal(size=n)
+    gt = Genotypes(np.column_stack([g, 2 - g]))
+    model = LMM(y, X=E)
+    null = [model.X] if joint else [model.X, g]
+    reference = _gls_f(model, model.fit(), [model.X, g, g * E], null)
+    for offset in (0., 2e4, 1e6):
+        shifted = E + offset
+        out = scan_gxe(LMM(y, X=shifted), gt, shifted, joint=joint)
+        np.testing.assert_allclose(out["ps"], reference, rtol=1e-8, atol=0)
+        assert out["betas"][0] == pytest.approx(-out["betas"][1], rel=1e-8)
+        assert out["ses"][0] == pytest.approx(out["ses"][1], rel=1e-8)
+
+    # g*E = E. After centering and projection, the interaction is either
+    # collinear with the main effect or zero (the mean-zero example).
+    for env in ((E > 0).astype(float), np.resize([-1., 0., 1., 0.], n)):
+        bad = np.where(env == 0, g, 1)
+        gt = Genotypes(np.column_stack([bad, 2 - bad]))
+        for offset in (0., 2e4):
+            shifted = env + offset
+            out = scan_gxe(LMM(y, X=shifted), gt, shifted, joint=joint)
+            for key in ("ps", "f_stats", "betas", "ses"):
+                assert np.isnan(out[key]).all()
+
+
 def test_gxe_adds_missing_environment_covariate(setup):
     gt, K, y = setup
     E = (np.random.default_rng(52).random(300) < 0.5).astype(float)

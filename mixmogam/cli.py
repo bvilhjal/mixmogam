@@ -81,7 +81,7 @@ def _parser() -> argparse.ArgumentParser:
                       help="binary needs --method hratt and 0/1 outcomes")
     gwas.add_argument("--binary-coding", choices=("0/1", "1/2"), default="0/1",
                       help="binary outcome coding; 1/2 means PLINK control/case, with 0/-9 missing")
-    gwas.add_argument("--stage1", default="enet",
+    gwas.add_argument("--stage1", default=None,
                       choices=("enet", "ldpred3-inf", "ldpred3-lassosum2", "auto"),
                       help="hratt stage-1 whole-genome predictor (default enet); "
                            "ldpred3-* and auto need the separate ldpred3 package, "
@@ -367,7 +367,7 @@ def _cmd_gwas(args) -> int:
         # and --kinship-variants are used only with a relatedness
         # source, so alone they do not switch.
         from mixmogam.association import EXACT_N_AUTO
-        if (args.trait is not None or w is not None or args.stage1 != "enet"
+        if (args.trait is not None or w is not None or args.stage1 is not None
                 or args.model_snps is not None or args.relatedness is not None
                 or args.save_step1 is not None):
             method = "hratt"
@@ -396,7 +396,7 @@ def _cmd_gwas(args) -> int:
             kwargs["gram_cache_bytes"] = args.gram_cache_mb * 1024**2
     if args.trait is not None:
         kwargs["trait"] = args.trait
-    if args.stage1 != "enet":
+    if args.stage1 is not None:
         kwargs["stage1"] = args.stage1
     if w is not None:
         kwargs["sample_weights"] = w
@@ -483,10 +483,12 @@ def _cmd_gwas(args) -> int:
             raise ValueError("--kinship-variants needs --relatedness")
         kwargs["relatedness_options"] = {"kinship_variants": args.kinship_variants}
     if args.save_step1 is not None:
-        from mixmogam.steps import CHUNK_BYTES, hratt_step1, hratt_step2
+        from mixmogam.steps import CHUNK_BYTES, _check_destinations, hratt_step1, hratt_step2
 
         import inspect
 
+        if args.out is not None:
+            _check_destinations([args.save_step1, args.out])
         panel = subset.variant_major()
         # gwas()'s own block size, so that both routes give the same values
         block = inspect.signature(gwas).parameters["block"].default
@@ -530,7 +532,7 @@ def _cmd_gwas(args) -> int:
 
 def _cmd_step2(args) -> int:
     from contextlib import closing
-    from mixmogam.steps import HrattStep1, hratt_step2
+    from mixmogam.steps import HrattStep1, _check_destinations, hratt_step2
 
     if len(args.out) != len(args.step1):
         raise ValueError("give one --out per --step1")
@@ -538,6 +540,7 @@ def _cmd_step2(args) -> int:
         raise ValueError("--dosage reads BGEN files")
     if args.dosage and args.hard_call_threshold is not None:
         raise ValueError("--dosage tests dosages; drop --hard-call-threshold")
+    _check_destinations(args.out, inputs=args.step1)
     fits = [HrattStep1.load(path) for path in args.step1]
 
     def sources():

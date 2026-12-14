@@ -1,8 +1,8 @@
 """Binary (case-control) HRATT against dense logistic oracles.
 
 Step 1 fits the logistic working response by weighted linear regression;
-step 2 refits the null logistic model per LOCO group with the polygenic
-score as offset and tests each logistic score retrospectively: against
+step 2 refits the null logistic model per LOCO group with a fitted or fixed
+polygenic score coefficient and tests each logistic score retrospectively against
 its variance when genotypes are exchangeable given the covariates, with
 the genotype saddlepoint in the tails, with or without sampling weights.
 """
@@ -413,6 +413,30 @@ def test_binary_outcomes_are_validated(binary_problem, recode, message):
     _, gt, y, X, _, _ = binary_problem
     with pytest.raises(ValueError, match=message):
         twostep.hratt(recode(y), gt, X, trait="binary")
+
+
+def test_null_logistic_accepts_finite_strata_despite_initial_newton_overshoot():
+    # The first Newton step crosses logit 30, though both strata have overlaps.
+    i = np.arange(1000)
+    X = np.column_stack([np.ones(i.size), i < 26])
+    y = ((i < 25) | (i == 26)).astype(float)
+    fit = null_logistic(y, X)
+    assert fit["converged"]
+    np.testing.assert_allclose(fit["mu"], np.where(i < 26, 25 / 26, 1 / 974), rtol=1e-10)
+
+
+@pytest.mark.parametrize("scale", [1e-8, 1e12])
+def test_null_logistic_rescaling_preserves_finite_fits_and_separation(scale):
+    x = np.repeat([-1., 0., 1.], 100)
+    X = np.column_stack([np.ones(x.size), x * scale])
+    i = np.arange(x.size) % 100
+    y = (i < 50 + 45 * x).astype(float)
+    fit = null_logistic(y, X)
+    assert fit["converged"]
+    np.testing.assert_allclose(fit["mu"], 0.5 + 0.45 * x, rtol=1e-10)
+    # The middle group is mixed, but both outer groups are now pure.
+    with pytest.raises(ValueError, match="separated"):
+        null_logistic((i < 50 + 50 * x).astype(float), X)
 
 
 def test_separating_covariates_are_rejected_and_extreme_fits_clipped(binary_problem):

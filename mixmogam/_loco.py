@@ -42,6 +42,22 @@ _PROJECT_WORK_BYTES = 32 * 1024**2
 _STANDARDIZE_WORK_BYTES = 64 * 1024**2
 
 
+def _chrom_key(c) -> str:
+    return str(c).removeprefix("chr").removeprefix("CHR")
+
+
+def _projected_norms(Z, Q, coefficients):
+    """Project standardized rows in place and measure their residuals directly."""
+    norm0 = np.einsum("ij,ij->i", Z, Z)
+    if not Q.shape[1]:
+        return norm0
+    Z -= coefficients @ Q.T
+    zz = np.einsum("ij,ij->i", Z, Z)
+    # As in a matrix rank test, allow for the length of the reductions.
+    rtol = max(32, Q.shape[0]) * np.finfo(float).eps
+    return np.where(zz > rtol**2 * norm0, zz, 0.0)
+
+
 def loco_groups(chromosome, max_groups: int = 25) -> tuple[np.ndarray, list]:
     """Group variants for LOCO; returns (group index per variant, labels).
 
@@ -57,6 +73,14 @@ def loco_groups(chromosome, max_groups: int = 25) -> tuple[np.ndarray, list]:
         raise ValueError("LOCO needs a non-empty chromosome vector and at least two allowed groups")
     chroms, inverse, counts = np.unique(chromosome, return_inverse=True,
                                         return_counts=True)
+    seen: dict[str, object] = {}
+    for c in chroms:
+        key = _chrom_key(c)
+        if key in seen:
+            raise ValueError(
+                f"ambiguous chromosome labels {seen[key]!r} and {c!r} normalize to "
+                f"{key!r}; harmonize chromosome names before LOCO grouping")
+        seen[key] = c
     if chroms.size <= max_groups:
         return inverse.astype(np.int64), [(c,) for c in chroms]
     target = np.cumsum(counts) / counts.sum() * max_groups
@@ -250,8 +274,8 @@ class LocoGenotypes:
         """Moments, covariate coefficients and projected norms of ``idx``.
 
         Called-sample moments and the projection stay float64, in bounded
-        variant tiles; no float block is formed. The compiled kernel sums each
-        variant sequentially, so every thread count prepares the same values.
+        variant tiles. The compiled kernel sums each variant sequentially,
+        so every thread count prepares the same values.
         """
         self._check_source()
         scaled = self.row_scale is not None
@@ -267,7 +291,13 @@ class LocoGenotypes:
                 (self.mean[take], self.sd[take], self._projection[take],
                  self.zz[take]) = prepare_moments(self.gt.G, take, Q, self.n_threads,
                                                   sq_weights=sq)
-            return
+            # The compiled kernel subtracts two squared norms. Only where
+            # cancellation threatens rank do we need the actual residuals.
+            if not self.Q.shape[1]:
+                return
+            idx = idx[(self.sd[idx] > 0) & (self.zz[idx] <= np.sqrt(np.finfo(float).eps) * self.n)]
+            if not idx.size:
+                return
         tile = self._tile_size()
         for start in range(0, idx.size, tile):
             take = idx[start : start + tile]
@@ -285,11 +315,9 @@ class LocoGenotypes:
             if scaled:
                 Z *= self.row_scale
             coefficients = Z @ self.Q
-            if self.Q.shape[1]:
-                Z -= coefficients @ self.Q.T
             self.mean[take], self.sd[take] = mean, sd
             self._projection[take] = coefficients
-            self.zz[take] = np.einsum("ij,ij->i", Z, Z)
+            self.zz[take] = _projected_norms(Z, self.Q, coefficients)
 
     def _decode(self, idx: np.ndarray, out: Optional[np.ndarray] = None,
                 scaled: bool = True, start: int = 0, stop: Optional[int] = None,

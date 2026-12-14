@@ -1,10 +1,8 @@
 """Cross-fitted LOCO scores in HRATT (``loco_folds``).
 
-Each sample's LOCO polygenic score comes from fits on the other folds, so,
-for the supplied model settings, no sample's phenotype enters its own
-score and effects are not attenuated by in-sample absorption; rare binary
-outcomes do not get offsets that nearly separate the cases. Whole-trait
-variance estimation and model selection still see every phenotype.
+Each sample's LOCO score comes from predictors trained on the other folds.
+Covariate projection, the initial binary null fit, variance estimation and
+model selection still use the full cohort.
 """
 
 import sys
@@ -164,8 +162,9 @@ def test_scores_are_out_of_fold_and_enter_with_their_least_squares_slope(panel):
     moved = ys.copy()
     moved[i] += 5.0
     second = scores(moved)
-    # Sample i's own phenotype never reaches its scores (up to the shared
-    # convergence tolerance); everyone in the other folds' training sets moves.
+    # Given the pre-projected response ys, sample i's entry never reaches its
+    # scores (up to shared solver tolerance); full-cohort covariate projection,
+    # variance components and prior selection remain outside this fold mask.
     scale = np.abs(first["prediction"]).max()
     assert np.abs(second["prediction"][i] - first["prediction"][i]).max() < 1e-6 * scale
     others = folds != 2
@@ -333,7 +332,7 @@ def test_rare_binary_outcomes_run_with_cross_fitted_scores(panel, monkeypatch):
     res = twostep.hratt(rare, gt, trait="binary", **FAST)
     assert res.extra["null_converged"] and res.extra["offsets_dropped"] == 0
     assert np.all(np.isfinite(res.p) & (res.p > 0) & (res.p <= 1))
-    # No sample's own outcome enters its offset: cases do not stand out.
+    # The cross-fitted scores do not nearly separate cases in this panel.
     offsets = np.column_stack(columns)
     o = offsets - offsets.mean(axis=0)
     assert np.abs(o[rare == 1].mean(axis=0)).max() < 3.0 * o.std(axis=0).max()

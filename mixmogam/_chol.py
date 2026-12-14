@@ -10,11 +10,11 @@ search over log delta replaces the spectrum. The EMMAX statistics of a
 scan do not depend on which square root of (K + delta I)^-1 whitens the
 data, so SNP blocks are whitened with triangular solves.
 
-The search reproduces the EMMA grid's answer, not its route: a coarse grid
-over the same limits locates the maximum for the first group, Brent's
-method refines it, and later groups, whose kinships share most variants,
-start from the previous optimum. A coarse profile with several interior
-maxima makes every group repeat the grid.
+Each LOCO group independently searches a coarse grid over the EMMA
+limits. Brent's method refines each grid-detected likelihood peak,
+including competing boundaries. The best of these fits is independent
+of traversal order for fixed group membership. A coarse grid can miss
+a peak between nodes, so a finer search can give a different optimum.
 """
 
 from __future__ import annotations
@@ -197,16 +197,29 @@ class CholeskyREML:
         lo, hi = LOG_DELTA_LIMITS
         grid = np.linspace(lo, hi, COARSE_POINTS)
         vals = np.array([f(x) for x in grid])
-        i = int(np.argmin(vals))
-        interior = (vals[1:-1] < vals[:-2]) & (vals[1:-1] < vals[2:])
-        multimodal = int(np.count_nonzero(interior)) > 1
-        if 0 < i < grid.size - 1:
-            x, fx = self._refine(f, grid[i - 1], grid[i], grid[i + 1], vals[i])
-            return x, fx, multimodal
-        # Optimum at a grid limit: an interior maximum next to it is found,
-        # as by the EMMA grid, and kept only if it beats the limit.
-        j = 1 if i == 0 else grid.size - 2
-        x, fx = self._refine(f, grid[i], float(grid[i]), grid[j], float(vals[i]))
+        # Pick the left end of a tied minimum, including either grid limit.
+        peaks = np.flatnonzero((vals < np.r_[np.inf, vals[:-1]]) &
+                               (vals <= np.r_[vals[1:], np.inf]))
+        if not peaks.size:  # no finite likelihood
+            return lo, math.inf, False
+        candidates = [
+            self._refine(f, grid[max(i - 1, 0)], grid[i], grid[min(i + 1, grid.size - 1)], vals[i])
+            for i in peaks
+        ]
+        # A second peak may lie on a shoulder, between two grid nodes
+        # outside every bracket. A four-point cubic predicts the midpoint
+        # cheaply. Only an actual likelihood evaluation can open a bracket.
+        for i in range(1, grid.size - 2):
+            a, b, c, d = vals[i - 1:i + 3]
+            if not (a < b < c < d or a > b > c > d):
+                continue
+            if (9 * (b + c) - a - d) / 16 < min(b, c):
+                mid = (grid[i] + grid[i + 1]) / 2
+                fm = f(mid)
+                if fm < min(b, c):
+                    candidates.append(self._refine(f, grid[i], mid, grid[i + 1], fm))
+        multimodal = len(candidates) > 1
+        x, fx = min(candidates, key=lambda t: t[1])
         return x, fx, multimodal
 
     def _local(self, f, x0: float) -> tuple[float, float]:
@@ -252,8 +265,8 @@ class CholeskyREML:
         coarse grid over the EMMA limits comes first. Returns ``delta``,
         ``log_delta``, the log-likelihood ``ll``, ``pseudo_heritability``
         (1 / (1 + delta)), the number of factorizations ``evaluations`` and
-        ``multimodal``, whether the coarse profile had several interior
-        maxima.
+        ``multimodal``, whether the grid detected multiple candidate peaks
+        (including boundaries). Local searches return False for this flag.
         """
         self.evaluations = 0
         cache: dict[float, float] = {}

@@ -104,8 +104,8 @@ class _Scores:
         # Let the same dense kernel decide its rank and finite-value mask.
         tol = np.sqrt(np.finfo(float).eps)
         keep = zz > tol * self.Q.shape[0]
-        # The historical standard error is |beta|/sqrt(chi2). Exactly
-        # zero and a dot product rounded just above zero have different masks.
+        # Near zero, use the dense summation order so cancellation does
+        # not change whether the reported score is exactly zero.
         for k, cache in enumerate(runner.caches):
             bound = np.sqrt(self.Q.shape[0] * cache["wn"][groups])
             keep &= np.abs(num[:, k]) > tol * bound
@@ -123,7 +123,7 @@ class _Scores:
             with np.errstate(divide="ignore", invalid="ignore"):
                 chi2 = fit._setup.n_eff * num[:, k] ** 2 / (zz * cache["wn"][groups])
             chi2[~(zz > 0)] = np.nan
-            stats = {"chi2": chi2, "num": num[:, k], "zz": zz}
+            stats = {"chi2": chi2, "num": num[:, k], "zz": zz, "wnorm2": cache["wn"][groups]}
             results.append(_hratt_test(fit._state, replace(fit._setup, lg=lg), data, rsU=stats))
         return indices, results
 

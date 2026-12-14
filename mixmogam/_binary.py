@@ -4,8 +4,10 @@ The null model of a binary phenotype, logit P(y = 1) = X gamma + offset, is
 fitted by Newton's method on the (sampling-weighted) log-likelihood
 sum_i w_i [y_i eta_i - log(1 + exp(eta_i))], with step halving. Step 1 of
 binary HRATT takes its working weights mu (1 - mu) from the covariate-only
-fit; step 2 refits it per LOCO group with the LOCO polygenic score as an
-offset.
+fit. Step 2 refits a logistic null per group. It estimates the coefficient
+of each cross-fitted LOCO score in [0, 1], trying the score as a fixed
+offset if the free fit diverges and dropping it if that fails too. In-sample
+scores always enter as fixed offsets (coefficient one).
 """
 
 from __future__ import annotations
@@ -27,11 +29,14 @@ def null_logistic(y, X, weights=None, offset=None, *, max_iter: int = 50,
     ``y`` holds 0/1 outcomes, ``X`` the full design (with intercept),
     ``weights`` optional sampling weights and ``offset`` an optional fixed
     linear predictor. Newton steps with step halving, at most ``max_iter``,
-    stop once the largest coefficient change is within ``tol`` relative to
-    the coefficients or the log-likelihood change within ``tol`` relative to
-    the log-likelihood. Returns ``gamma``, ``eta``, ``mu``, ``loglik``,
-    ``iterations`` and ``converged``. Raises ValueError when the outcome is
-    (quasi-)separated by the covariates, so the maximum does not exist.
+    stop once the largest change in the fitted logits is within ``tol``
+    relative to their scale (a log-likelihood plateau alone does not declare
+    convergence, because quasi-separated directions keep stepping toward
+    infinity while log-likelihood changes shrink exponentially). Returns
+    ``gamma``, ``eta``, ``mu``, ``loglik``, ``iterations`` and ``converged``.
+    A fitted covariate contribution above 30 in magnitude raises ValueError
+    as a numerical warning of possible (quasi-)separation. A finite but
+    extreme fit can also reach this limit.
     """
     y = np.asarray(y, dtype=np.float64)
     X = np.asarray(X, dtype=np.float64)
@@ -55,28 +60,37 @@ def null_logistic(y, X, weights=None, offset=None, *, max_iter: int = 50,
         W = w * mu * (1.0 - mu)
         score = X.T @ (w * (y - mu))
         H = (X * W[:, None]).T @ X
+        # Equilibrate this small system so a change of covariate units
+        # does not make an otherwise well-conditioned solve singular.
+        scale = np.sqrt(np.diag(H))
+        scale[scale == 0] = 1.0
+        H /= scale[:, None]
+        H /= scale
+        score /= scale
         try:
             step = linalg.solve(H, score, assume_a="pos")
         except (linalg.LinAlgError, ValueError):
             step = linalg.lstsq(H, score)[0]
+        step /= scale
         t = 1.0
         while True:
             new_gamma = gamma + t * step
             new_eta = off + X @ new_gamma
             new_ll = _loglik(y, new_eta, w)
-            if new_ll >= ll - 1e-12 * max(1.0, abs(ll)) or t < 1e-10:
+            # A rare stratum can overshoot to a saturated probability
+            # even on a likelihood-improving step. Halve those jumps too.
+            change = float(np.max(np.abs(new_eta - eta)))
+            if (change <= 10 and new_ll >= ll - 1e-12 * max(1.0, abs(ll))) or t < 1e-10:
                 break
             t *= 0.5
-        change = float(np.max(np.abs(new_gamma - gamma)))
-        gamma, eta, ll_old, ll = new_gamma, new_eta, ll, new_ll
-        if np.max(np.abs(gamma)) > 1e6 or not np.isfinite(ll):
-            raise ValueError("the binary outcome is separated by the covariates; the logistic fit diverges")
-        if change <= tol * (1.0 + float(np.max(np.abs(gamma)))) or abs(ll - ll_old) <= tol * max(1.0, abs(ll)):
+        gamma, eta, ll = new_gamma, new_eta, new_ll
+        if not np.isfinite(ll) or np.any(np.abs(eta - off) > 30):
+            raise ValueError("the binary outcome may be (quasi-)separated by the covariates "
+                             "or the logistic fit is numerically extreme")
+        if change <= tol * (1.0 + float(np.max(np.abs(eta)))):
             converged = True
             break
     mu = expit(eta)
-    if np.any(np.abs(eta - off) > 30):
-        raise ValueError("the binary outcome is (quasi-)separated by the covariates; the logistic fit diverges")
     return {"gamma": gamma, "eta": eta, "mu": mu, "loglik": ll,
             "iterations": iterations, "converged": converged}
 

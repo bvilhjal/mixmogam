@@ -80,9 +80,11 @@ Check `extra["cv_converged"]` and `extra["loco_converged"]` before reading any
 HRATT or BOLT-style mixture (mixmogam) statistic. `hratt` always reports both
 (with an LDpred3 stage 1 they are false when a lassosum2 fit stopped above 10x
 its KKT tolerance or a fast chain, refits included, has an h2 split R-hat above
-1.1); `bolt` reports them
-only when the mixture is used (`extra["use_mixture"]`); `exact` and `bolt-inf`
-have no flag because a failed solve raises. The accompanying `RuntimeWarning`
+1.1). `bolt` reports CV convergence on every fit and LOCO convergence
+whenever the mixture reached the LOCO fit. The mixture can still fail
+calibration. Check `extra["use_mixture"]` to see which test supplied the
+p-values and `extra.get("note")` for the reason for a fallback. With
+`exact` and `bolt-inf`, a failed solve raises. The accompanying `RuntimeWarning`
 is shown once per session by default, so test the flags yourself when looping
 over traits.
 
@@ -211,7 +213,8 @@ to pass `relatedness=` (`--relatedness`) when the samples include relatives. `gw
 `sample_weights`, `spa_threshold`, `spa_two_sided`, `loco_folds`, `stage1` and
 `stage1_kwargs` with any other method, `auto` included (pass `method="hratt"`;
 only the command line moves `auto` to HRATT when `--trait`, `--weights`, `--stage1`,
-`--model-snps` or `--relatedness` is given). Method-specific keywords raise the same way:
+`--model-snps`, `--relatedness` or `--save-step1` is given). This includes
+an explicit `--stage1 enet`. The same restriction applies to these options.
 
 | Keyword | Accepted by |
 |---|---|
@@ -229,10 +232,12 @@ KING / PLINK 2 `.kin0` path, a GCTA `.grm.sp` prefix, `(i, j, r)` arrays with
 `r = 2 phi`, or `"auto"` (KING-robust on common non-model SNPs). IDs in a file
 are aligned to `gt.sample_ids`. A supplied pedigree or pair file is assumed
 complete: every close relative of every sample is present. Relatives missing
-from it deflate kappa_g, so the elastic-net + kappa_g correction is
-over-conservative, and leftover residual sharing can trip the structure test
-and masquerade as strong structure (an explicit LDpred3 stage 1 then refuses
-the run). The default `relatedness_correction="auto"` means `"kappa"` when
+from it lower kappa_g when omitted pairs have positively correlated residuals,
+shrinking the test denominator and potentially inflating test statistics (the
+exact direction depends on pair signs and refits); leftover residual sharing
+can also trip the structure test and masquerade as strong structure (an
+explicit LDpred3 stage 1 then refuses the run). The default
+`relatedness_correction="auto"` means `"kappa"` when
 `relatedness=` is given: scores are divided by kappa_g and the covariate
 factor c_X, and lambda is 1. Without `relatedness=` it means `"lambda"` (the
 structure lambda when the structure test is strong, otherwise none).
@@ -529,10 +534,13 @@ hratt_step2(step1, dosages, n_threads=8, out="height_imputed.tsv.gz")
 maps each chromosome to step 1's LOCO group (variants on other chromosomes
 are an error) and tests every variant: hard calls give `hratt`'s statistics
 for the same variants. With `out=` the results are written as each block is
-tested (one path per step 1). Without `out=` the function returns the
+tested. Use distinct paths for the saved fits and each trait's output. All
+blocks for a trait must have the same columns. If a later block fails, the
+file contains only earlier blocks. Without `out=` the function returns the
 results in memory. A list of step 1s is tested in one read of the files,
 sharing the standardized blocks of traits fitted on the same samples and
-covariates.
+covariates. Chromosome names may differ by a `chr` or `CHR` prefix between
+files. Within the fitting panel, give each chromosome one name.
 
 When retesting the fitting panel, pass the in-memory fit and the original
 `Genotypes` object to reuse the prepared genotype moments. A fit loaded

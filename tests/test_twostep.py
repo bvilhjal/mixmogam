@@ -14,7 +14,7 @@ from mixmogam._cg import SpectralPreconditioner, batched_pcg
 from mixmogam._loco import LocoGenotypes, loco_groups
 from mixmogam._vb import PRIOR_MIXTURE, VBEngine, _pm_enet, _pm_mixture
 from mixmogam.genotypes import Genotypes
-from mixmogam.ldscore import ld_scores, ldsc_intercept
+from mixmogam.ldscore import ld_scores, ldsc_calibration_ratio, ldsc_intercept
 from mixmogam.simulate import simulate_genotypes, simulate_traits
 from mixmogam.twostep import _he_alpha, _setup, structure_test
 
@@ -219,6 +219,28 @@ def test_ldsc_intercept_recovers_simulated_truth():
     assert fit["slope"] == pytest.approx(n * h2 / M, rel=0.1)
 
 
+def test_ldsc_centers_nearly_constant_scores_and_excludes_nonfinite_values():
+    ell = np.tile([1., 1. + 3e-6], 100)
+    fit = ldsc_intercept(np.r_[1. + .1 * ell, 40.], np.r_[ell, -np.inf], 600)
+    assert fit["n_used"] == ell.size
+    assert fit["intercept"] == pytest.approx(1., abs=1e-8)
+    assert fit["slope"] == pytest.approx(.1, abs=1e-8)
+
+
+def test_ldsc_jackknife_counts_paired_rows_and_keeps_each_fits_filter():
+    ell = np.tile([1., 2., 3., 4.], 100)
+    a = 1. + .1 * ell
+    b = 1.25 * a
+    a[:100], b[-100:] = np.nan, 99.
+    fit = ldsc_calibration_ratio(a, b, ell, 600)
+    assert fit["usable"] and fit["n_blocks"] == 10
+    assert fit["n_used_inf"] == fit["n_used_mix"] == 300
+    assert fit["calibration"] == pytest.approx(1.25)
+    assert fit["calibration_se"] < 1e-12
+    b[101] = np.nan
+    assert not ldsc_calibration_ratio(a, b, ell, 600)["usable"]
+
+
 @pytest.fixture(scope="module")
 def medium():
     G = simulate_genotypes(n=1200, m=5000, n_pop=2, pop_fst=0.02, seed=21)
@@ -347,6 +369,39 @@ def test_loco_rows_of_a_sample_range_match_whole_rows(small):
         st.lg.rows(idx, start=10, stop=st.lg.n + 1)
 
 
+@pytest.mark.parametrize("denominator", ["constant", "spectral"])
+def test_bolt_masks_effects_of_variants_absorbed_by_covariates(denominator):
+    rng = np.random.default_rng(42)
+    G = rng.binomial(2, .3, (140, 360)).astype(np.int8)
+    gt = Genotypes(G, chromosome=np.repeat([1, 2, 3], 120))
+    result = gwas(rng.normal(size=140), gt, X=G[:, 0], method="bolt-inf", denominator=denominator)
+    for column in (result.p, result.f_stat, result.beta, result.se):
+        assert np.isnan(column[0])
+        assert np.isfinite(column[1:]).all()
+
+
+@pytest.mark.parametrize("m", [40, 800])
+def test_full_spectral_basis_preserves_null_directions_without_roundoff_tail(m):
+    rng = np.random.default_rng(16)
+    n = 80
+    G = rng.binomial(2, .3, (n, m)).astype(np.int8)
+    gt = Genotypes(G, chromosome=np.repeat([1, 2], m // 2))
+    X = rng.normal(size=(n, 10))
+    st = _setup(rng.normal(size=n), gt, X, 25, 4096)
+    bases = twostep._loco_eigh(st, n)
+    # With m=40 the LOCO kinship has a large null space. With m=800
+    # a spurious residual norm would dominate the error for small delta.
+    Z = st.lg.project(st.lg.rows(np.arange(m)).T)
+    test, background = np.hsplit(Z, 2)
+    K = background @ background.T / background.shape[1]
+    delta = 1e-4
+    exact = np.sum(test * np.linalg.solve(K + delta * np.eye(n), test), axis=0)
+    rows = np.arange(m // 2)
+    np.testing.assert_allclose(twostep._spectral_quadform(st, bases, delta)[rows], exact, rtol=2e-6)
+    cal = twostep._spectral_calibration_quadform(st, bases, delta, rows)
+    np.testing.assert_allclose(cal[rows], exact, rtol=2e-6)
+
+
 def test_loco_eigh_matches_dense_loco_spectrum():
     """Structure separates the leading eigenvalues; a flat Marchenko-Pastur
     top (no structure) would make subspace iteration converge slowly."""
@@ -361,7 +416,7 @@ def test_loco_eigh_matches_dense_loco_spectrum():
         Kg = Z[keep].T @ Z[keep] / keep.sum()
         vals = np.linalg.eigvalsh(Kg)[::-1]
         np.testing.assert_allclose(bases[g][0][:3], vals[:3], rtol=1e-3)
-        assert bases[g][2] == pytest.approx((np.trace(Kg) - vals[:5].sum()) / (st.lg.n - 5), rel=0.02)
+        assert bases[g][2] == pytest.approx((np.trace(Kg) - vals[:5].sum()) / (st.n_eff - 5), rel=0.02)
 
 
 @pytest.mark.parametrize("packed", [False, True])

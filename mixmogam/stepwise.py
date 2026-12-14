@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import Optional
 
 import numpy as np
-from scipy import special, stats
+from scipy import linalg, special, stats
 
 from mixmogam.genotypes import MISSING
 from mixmogam.lmm import LMM, _whitened_scan
@@ -104,14 +104,23 @@ class _Model:
         if n_cof == 0:
             return np.empty(0)
         lmm, fit = self.lmm, self.fit
-        Xw = lmm._apply_inv_sqrt(lmm.X, fit.delta, np.float64)
+        X = lmm.X
+        # Center non-intercept columns before whitening: shifting any column
+        # by a multiple of the intercept leaves slopes, residuals and variance
+        # diagonal entries unchanged while removing offset ill-conditioning.
+        if X.shape[1] > 1 and np.all(X[:, 0] == 1.0):
+            X = X.copy()
+            X[:, 1:] -= X[:, 1:].mean(axis=0)
+        Xw = lmm._apply_inv_sqrt(X, fit.delta, np.float64)
         yw = lmm._apply_inv_sqrt(lmm.y, fit.delta, np.float64)
-        XtX = Xw.T @ Xw
-        beta = np.linalg.solve(XtX, Xw.T @ yw)
-        resid = yw - Xw @ beta
+        Q, R = linalg.qr(Xw, mode="economic", check_finite=False)
+        Qty = Q.T @ yw
+        beta = linalg.solve_triangular(R, Qty, check_finite=False)
+        resid = yw - Q @ Qty
         df = lmm.n - lmm.q
         s2 = float(resid @ resid) / df
-        diag = np.diag(np.linalg.inv(XtX))[-n_cof:]
+        Rinv = linalg.solve_triangular(R, np.eye(R.shape[0]), check_finite=False)
+        diag = np.einsum("ij,ij->i", Rinv, Rinv)[-n_cof:]
         f = beta[-n_cof:] ** 2 / (s2 * diag)
         return stats.f.sf(f, 1, df)
 

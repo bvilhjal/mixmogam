@@ -425,9 +425,9 @@ class Dosages:
         values = np.asarray(values)
         if values.ndim != 2 or values.dtype.kind != "f":
             raise ValueError("dosages must be a two-dimensional float array (samples, variants)")
-        finite = values[np.isfinite(values)]
-        if np.isinf(values).any() or (finite.size and (finite.min() < -1e-6 or finite.max() > 2 + 1e-6)):
-            raise ValueError("dosages must lie in [0, 2], with NaN for a missing value")
+        for part in _bounded_blocks(values, 1024**2):
+            if np.any(part < -1e-6) or np.any(part > 2 + 1e-6):
+                raise ValueError("dosages must lie in [0, 2], with NaN for a missing value")
         self.values = values
         self._metadata(sample_ids, chromosome, position, variant_ids, allele1, allele2)
 

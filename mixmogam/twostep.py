@@ -63,7 +63,7 @@ from mixmogam._loco import LocoGenotypes, loco_groups
 from mixmogam._slq import randomized_eigh_op
 from mixmogam._vb import (PRIOR_ENET, PRIOR_MIXTURE, VBEngine, _prepare_crossfit_grams,
                            _numba_workers, _validate_n_threads)
-from mixmogam.ldscore import ld_scores, ldsc_intercept
+from mixmogam.ldscore import ld_scores, ldsc_calibration_ratio
 from mixmogam.lmm import LMM, _design_matrix
 from mixmogam.results import GwasResult
 from mixmogam.stage1 import STAGE1_METHODS, ldpred3_stage1_scores, residualize_score
@@ -529,7 +529,7 @@ def _calibration_draw(st: _Setup, n_cal: int, rng) -> np.ndarray:
     """
     if not isinstance(n_cal, (int, np.integer)) or n_cal < 1:
         raise ValueError("n_calibration must be a positive integer")
-    pool = np.nonzero(st.lg.sd > 0)[0]
+    pool = np.nonzero(st.lg.zz > 0)[0]
     if pool.size == 0:
         raise ValueError("calibration needs polymorphic SNPs outside the covariate span")
     size = min(pool.size, int(np.ceil(CALIBRATION_OVERSAMPLE * n_cal)) + 4)
@@ -610,39 +610,72 @@ def _loco_eigh(st: _Setup, k: int, n_iter: int = 4, oversampling: int = 12,
 
     Randomized subspace iteration (Halko et al. 2011) run for all groups at
     once: each pass over the genotypes applies every K_{-g} to its own
-    block of columns (:meth:`LocoGenotypes.matmul_loco`). Returns one
+    block of columns (:meth:`LocoGenotypes.matmul_loco`). When the search
+    spans the residual space one shared basis suffices. Returns one
     ``(values, vectors, lam_bar)`` per group; ``lam_bar`` is the mean of the
-    remaining eigenvalues, (trace K_{-g} - sum values) / (n - k).
+    remaining eigenvalues in the d-dimensional covariate-residual space,
+    (trace K_{-g} - sum values) / (d - k) for k < d, or 0 when k == d.
     """
     lg = st.lg
     n, G = lg.n, lg.n_groups
-    k = max(1, min(k, n - 2))
-    L = min(k + oversampling, n)
+    d = int(st.n_eff)
+    if d < 1:
+        raise ValueError("spectral approximation requires positive residual degrees of freedom")
+    k = max(1, min(k, d))
+    L = min(k + oversampling, d)
     col_group = np.repeat(np.arange(G), L)
     rng = np.random.default_rng(random_state)
+    w = np.ones(lg.m) if weights is None else np.asarray(weights, dtype=np.float64)
+    sq = np.bincount(lg.groups, weights=w * lg.zz, minlength=G)
+    wsum = np.bincount(lg.groups, weights=w, minlength=G)
 
     def orth(Y):
         return np.concatenate(
             [np.linalg.qr(Y[:, g * L : (g + 1) * L], mode="reduced")[0] for g in range(G)],
             axis=1)
 
-    Q = orth(lg.matmul_loco(rng.standard_normal((n, G * L)), col_group, weights))
-    for _ in range(n_iter - 1):
-        Q = orth(lg.matmul_loco(Q, col_group, weights))
-    KQ = lg.matmul_loco(Q, col_group, weights)
-    w = np.ones(lg.m) if weights is None else np.asarray(weights, dtype=np.float64)
-    sq = np.bincount(lg.groups, weights=w * lg.zz, minlength=G)
-    wsum = np.bincount(lg.groups, weights=w, minlength=G)
+    if L == d:
+        # A basis of the entire residual space works for every group.
+        # Iterating K on it could lose null directions of a low-rank K.
+        basis = np.linalg.qr(lg.project(rng.standard_normal((n, d))), mode="reduced")[0]
+        # Accumulate in float64. Float32 noise on zero eigenvalues is
+        # amplified when the residual variance is small.
+        own = np.zeros((G, d, d))
+        for idx, g, Z in lg.wide_slices((16 * 1024**2) // (8 * n)):
+            A = Z @ basis
+            own[g] += A.T @ (A if weights is None else A * w[idx, None])
+        total = own.sum(axis=0)
+    else:
+        Q = orth(lg.matmul_loco(rng.standard_normal((n, G * L)), col_group, weights))
+        for _ in range(n_iter - 1):
+            Q = orth(lg.matmul_loco(Q, col_group, weights))
+        KQ = lg.matmul_loco(Q, col_group, weights)
     out = []
     for g in range(G):
-        Qg, KQg = Q[:, g * L : (g + 1) * L], KQ[:, g * L : (g + 1) * L]
-        B = Qg.T @ KQg
+        if L == d:
+            Qg = basis
+            B = (total - own[g]) / (wsum.sum() - wsum[g])
+        else:
+            Qg = Q[:, g * L : (g + 1) * L]
+            B = Qg.T @ KQ[:, g * L : (g + 1) * L]
         vals, vecs = np.linalg.eigh(0.5 * (B + B.T))
         order = np.argsort(vals)[::-1][:k]
         vals = np.maximum(vals[order], 0.0)
         trace_g = (sq.sum() - sq[g]) / (wsum.sum() - wsum[g])
-        out.append((vals, Qg @ vecs[:, order], max((trace_g - vals.sum()) / (n - k), 0.0)))
+        lam_bar = max((trace_g - vals.sum()) / (d - k), 0.0) if d > k else 0.0
+        out.append((vals, Qg @ vecs[:, order], lam_bar))
     return out
+
+
+def _spectral_values(st, rows, P, vals, lam_bar, delta):
+    np.square(P, out=P)
+    values = P @ (1.0 / (vals + delta))
+    # At full width the tail is exactly empty. Subtracting rounded
+    # norms would amplify storage error by 1/delta.
+    if vals.size < st.n_eff:
+        tail = np.maximum(st.lg.zz[rows] - P.sum(axis=1), 0.0)
+        values += tail / (lam_bar + delta)
+    return values
 
 
 def _spectral_quadform(st: _Setup, bases: list, delta: float) -> np.ndarray:
@@ -669,8 +702,7 @@ def _spectral_quadform(st: _Setup, bases: list, delta: float) -> np.ndarray:
         for start in range(0, idx.size, tile):
             rows = idx[start : start + tile]
             P = Z[start : start + tile].astype(np.float64) @ U
-            top = np.einsum("ij,ij->i", P, P)
-            out[rows] = (P * P) @ (1.0 / (vals + delta)) + (st.lg.zz[rows] - top) / (lam_bar + delta)
+            out[rows] = _spectral_values(st, rows, P, vals, lam_bar, delta)
     return out
 
 
@@ -694,8 +726,7 @@ def _spectral_calibration_quadform(st: _Setup, bases: list, delta: float, snps: 
         for start in range(0, rows.size, tile):
             take = rows[start:start + tile]
             P = st.lg._decode(take).astype(np.float64) @ U
-            top = np.einsum("ij,ij->i", P, P)
-            out[take] = (P * P) @ (1.0 / (vals + delta)) + (st.lg.zz[take] - top) / (lam_bar + delta)
+            out[take] = _spectral_values(st, take, P, vals, lam_bar, delta)
     return out
 
 
@@ -785,7 +816,7 @@ def _spectral_denominator(st: _Setup, vg: float, delta: float, cal: dict,
     widths = (SPECTRAL_WIDTHS if n_spectral == "auto" else (int(n_spectral),))
     if min(widths) < 1:
         raise ValueError("n_spectral must be a positive integer or 'auto'")
-    widths = tuple(dict.fromkeys(min(k, st.lg.n - 2) for k in widths))
+    widths = tuple(dict.fromkeys(min(k, max(1, int(st.n_eff))) for k in widths))
     best = None
     for width_index, k in enumerate(widths):
         bases = _loco_eigh(st, k, weights=weights)
@@ -847,13 +878,15 @@ def _inf_core(st: _Setup, fit, n_cal: int, rng, tol: float,
         cal = {**cal, "c_constant": cal["c"], "cv_constant": cal["cv"],
                "c": sp["c"], "cv": sp["cv"], "ratios": sp["ratios"], "k": sp["k"]}
         D = sp["D"]
+    # A polymorphic variant absorbed by the covariates has no estimable
+    # effect. Mask the denominator before deriving any of the outputs.
+    D[~(rs["zz"] > 0)] = np.nan
     with np.errstate(divide="ignore", invalid="ignore"):
         chi2 = rs["num"] ** 2 / D
         # prospective-equivalent effect sizes: D approximates vg z'V^-1 z
         beta_z = rs["num"] * fit.vg / D
         se_z = fit.vg / np.sqrt(D)
         kappa = D_const / D
-    chi2[~(rs["zz"] > 0)] = np.nan
     return {"U": U, "rs": rs, "cal": cal, "chi2": chi2, "beta_z": beta_z,
             "se_z": se_z, "kappa": kappa, "cg_iterations": info["iterations"]}
 
@@ -881,9 +914,10 @@ def _warn_calibration_spread(cv, denominator: str, method: str) -> None:
         warnings.warn(
             f"{method}: the prospective/retrospective ratio varies over the calibration SNPs "
             f"(calibration_cv {cv:.3f} > {_CALIBRATION_CV_WARN}), so one constant cannot calibrate "
-            "every variant: under structure, variants aligned with the leading kinship "
-            "eigenvectors read inflated and the rest deflated (null lambda_GC 1.34 -> 0.64 "
-            "across loading quintiles at simulated F_ST 0.3), and effects carry the same error. "
+            "every variant: in the simulated F_ST 0.3 null panel, low-loading variants read "
+            "inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 "
+            "from lowest to highest loading quintile; direction depends on the covariance "
+            "structure), and effects carry the same error. "
             "Include ancestry principal components among the covariates, or use "
             "denominator='spectral'", RuntimeWarning, stacklevel=3)
 
@@ -975,8 +1009,11 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     Delta R^2 > 0.01 R^2_inf whenever R^2_inf < 0.5.
     LOCO residuals come from the same variational iteration, and the
     statistic is calibrated by matching LD Score regression intercepts to
-    BOLT-LMM-inf. Effects and standard errors come from that infinitesimal
-    fit even when the mixture supplies the p-values, as in BOLT-LMM.
+    BOLT-LMM-inf. With little LD-score variation (CV below 0.2) the two
+    medians are matched instead. A failed block jackknife for the intercept
+    ratio or an invalid median ratio triggers a warning and returns the
+    infinitesimal test (``extra["use_mixture"]`` is false). Effects and
+    standard errors always come from the infinitesimal fit.
     ``gram_cache_bytes`` budgets the blocks kept in RAM. Set ``gram_cache_dir``
     to an existing scratch directory to map overflow blocks for this fit.
     Otherwise sweeps recompute them. Each fitted stage reports ``ram_bytes``,
@@ -1052,28 +1089,55 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     if denominator == "spectral":
         rs["chi2"] = rs["chi2"] * inf["kappa"]
     ell = ld_scores(st.lg, window_bp=ld_window_bp)
-    ok = np.isfinite(ell)
-    ell_cv = float(np.std(ell[ok]) / max(np.mean(ell[ok]), 1e-12))
+    ok = np.isfinite(ell) & np.isfinite(inf["chi2"]) & np.isfinite(rs["chi2"])
+    ell_cv = float(np.std(ell[ok]) / max(np.mean(ell[ok]), 1e-12)) if ok.any() else 0.0
+    extra.update({"ld_score_cv": ell_cv, "loco_iterations": loco_iterations,
+                  "loco_converged": loco_converged})
+    fallback_reason = None
     if ell_cv >= 0.2:
-        a_inf = ldsc_intercept(inf["chi2"], ell, n)
-        a_raw = ldsc_intercept(rs["chi2"], ell, n)
-        c_mix = a_raw["intercept"] / a_inf["intercept"]
-        how = "ldsc"
-        extra.update({"ldsc_intercept_inf": a_inf["intercept"],
-                      "ldsc_intercept_mixture_raw": a_raw["intercept"]})
+        # A LOCO group can merge chromosomes whose positions start over.
+        cal_mix = ldsc_calibration_ratio(inf["chi2"], rs["chi2"], ell, n,
+                                         groups=gt.chromosome, position=gt.position)
+        extra.update({"ldsc_intercept_inf": cal_mix["intercept_inf"],
+                      "ldsc_intercept_inf_se": cal_mix["intercept_inf_se"],
+                      "ldsc_intercept_mixture_raw": cal_mix["intercept_mix"],
+                      "ldsc_intercept_mixture_raw_se": cal_mix["intercept_mix_se"],
+                      "ldsc_n_blocks": cal_mix["n_blocks"],
+                      "calibration_se": cal_mix["calibration_se"]})
+        if cal_mix["usable"]:
+            c_mix = cal_mix["calibration"]
+            how = "ldsc"
+        else:
+            fallback_reason = cal_mix["reason"]
     else:
         # without LD-score variation the LDSC intercept is not identified
         # (intercept and slope are collinear); match the bulk instead
-        fin = np.isfinite(rs["chi2"]) & np.isfinite(inf["chi2"])
-        c_mix = float(np.median(rs["chi2"][fin]) / np.median(inf["chi2"][fin]))
-        how = "median (LD scores uninformative)"
+        fin = (np.isfinite(rs["chi2"]) & np.isfinite(inf["chi2"])
+               & (rs["chi2"] >= 0.0) & (inf["chi2"] >= 0.0))
+        med_raw = float(np.median(rs["chi2"][fin])) if fin.any() else float("nan")
+        med_inf = float(np.median(inf["chi2"][fin])) if fin.any() else float("nan")
+        c_mix = med_raw / med_inf if med_inf > 0.0 else float("nan")
+        if np.isfinite(c_mix) and c_mix > 0.0:
+            how = "median (LD scores uninformative)"
+        else:
+            fallback_reason = "median calibration factor is non-positive or non-finite"
+    if fallback_reason is not None:
+        warnings.warn(
+            f"bolt: mixture calibration rejected ({fallback_reason}); "
+            "returning BOLT-style inf statistics instead",
+            RuntimeWarning, stacklevel=2)
+        extra.update({
+            "use_mixture": False,
+            "calibration": float("nan"),
+            "calibration_method": f"fallback ({fallback_reason})",
+            "note": f"mixture calibration rejected ({fallback_reason}); BOLT-style inf (mixmogam) statistics",
+        })
+        return _result(st, gt, inf["chi2"], inf["beta_z"], inf["se_z"], extra)
     chi2 = rs["chi2"] / c_mix
     # As in BOLT-LMM, report infinitesimal effect estimates alongside the
     # mixture test. In-sample mixture residuals give attenuated slopes;
     # calibrating their significance does not calibrate those slopes.
-    extra.update({"calibration": c_mix, "calibration_method": how,
-                  "ld_score_cv": ell_cv, "loco_iterations": loco_iterations,
-                  "loco_converged": loco_converged})
+    extra.update({"calibration": c_mix, "calibration_method": how})
     return _result(st, gt, chi2, inf["beta_z"], inf["se_z"], extra)
 
 
@@ -1343,7 +1407,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
           relatedness_options: Optional[dict] = None, rust: bool = False) -> GwasResult:
     """HRATT, the Heritability-weighted Residual Association Two-step Test.
 
-    Elastic-net LOCO polygenic scores as offsets, OLS score tests. Inspired
+    Elastic-net LOCO polygenic scores with retrospective tests. Inspired
     by LDAK-KVIK (Hof & Speed 2025) and following its technical
     documentation, but not LDAK-KVIK: variance fitting, the variational
     sweep and the calibration solves are this package's own (below), and
@@ -1362,7 +1426,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     variational Bayes: ``loco_folds`` (k, default 5) genome-wide fits, each
     on all but one fold of the samples, and a sample's score for group c is
     its fold's fit without group c's variants (REGENIE's level-0 design).
-    Variance components and prior selection still use the whole trait.
+    Covariate projection, the initial binary null fit, variance components
+    and prior selection still use the full cohort.
     With strong structure each
     group's model is refitted without its variants instead (k x groups fits,
     ``extra["loco_refit"]``), since dropping one chromosome's share of a
@@ -1538,10 +1603,12 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     inside each group only (pairs that cross the split are dropped); do not
     split relatives across groups. A supplied pedigree or pair list is
     assumed complete: every close relative of every sample is present.
-    Relatives missing from it deflate kappa_g, so the elastic-net +
-    kappa_g correction is over-conservative, and leftover residual sharing
-    can trip the unrelated-set structure test and masquerade as strong
-    structure (an explicit LDpred3 stage 1 then refuses the run).
+    Relatives missing from it lower kappa_g when omitted pairs have
+    positively correlated residuals, shrinking the test denominator and
+    potentially inflating test statistics (the exact direction depends on
+    pair signs and refits); leftover residual sharing can also trip the
+    unrelated-set structure test and masquerade as strong structure (an
+    explicit LDpred3 stage 1 then refuses the run).
     ``relatedness`` takes (i, j, r = 2
     phi) arrays or a :class:`mixmogam._relatedness.Relatedness` (e.g. a
     pedigree's, :func:`~mixmogam._relatedness.pedigree_relatedness`: no
@@ -1842,7 +1909,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     """
     state, cache = _hratt_stage1(**locals())
     st_test = cache["st_test"]
-    return _hratt_test(state, st_test, gt, st_test.lg.n_threads, rsU=cache["rsU"], U=cache["U"])
+    return _hratt_test(state, st_test, gt, st_test.lg.n_threads, rsU=cache["rsU"])
 
 
 def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
@@ -2421,7 +2488,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         if kap_g is not None:
             rel_info.update({"kappa": kap_g, "c_X": c_X})
         extra["relatedness"] = rel_info
-    lam, rsU, U = 1.0, None, None
+    lam, rsU = 1.0, None
     if struct["strong"] and h2 > 0 and relatedness_correction == "lambda":
         # At the HE residual-zero boundary, use the same declared noise
         # floor for ridge calibration as for VB. A zero ridge would leave
@@ -2431,9 +2498,11 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
             # The stage-1 panel is the tested panel: its statistics calibrate
             # lambda, and step 2 reuses them (spectral: multiplied by kappa_j).
             rsU = _retro_stats(st_test, resid, retrospective=weighted and not binary)
-            lam, U, lam_extra = _hratt_lambda(st, ys, rsU["chi2"], h2, residual_variance, w,
-                                              vc["basis"], n_calibration, denominator,
-                                              n_spectral, cg_tol, rng)
+            lam, kappa, lam_extra = _hratt_lambda(st, ys, rsU["chi2"], h2, residual_variance, w,
+                                                  vc["basis"], n_calibration, denominator,
+                                                  n_spectral, cg_tol, rng)
+            if kappa is not None:
+                rsU["spectral_kappa"] = kappa
         else:
             # lambda is a stage-1 quantity: calibrated on the model SNPs'
             # own statistics, then applied to every tested variant.
@@ -2452,19 +2521,18 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
              "spa_threshold": spa_threshold, "spa_two_sided": spa_two_sided,
              "random_state": random_state, "gls_gamma": None, "extra": extra}
     del resid
-    return state, {"st_test": st_test, "rsU": rsU,
-                   "U": U if denominator == "spectral" and rsU is not None else None}
+    return state, {"st_test": st_test, "rsU": rsU}
 
 
-def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None, U=None,
+def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
                 cache: Optional[dict] = None) -> GwasResult:
     """(2) HRATT's tests of the variants of ``st`` (genotypes ``gt``) against
     a step-1 ``state`` (:func:`_hratt_stage1`).
 
     Every statistic is per variant given the state, so any partition of the
-    variants gives the same values. ``rsU`` and ``U`` are the step-1 panel's
-    own statistics when they were computed for lambda (``U``: the spectral
-    denominator's). ``cache`` keeps what depends only on the samples (the
+    variants gives the same values. ``rsU`` holds the step-1 panel's own
+    statistics when computed for lambda, including any spectral factors.
+    ``cache`` keeps what depends only on the samples (the
     projected residuals, the binary null fits, the GLS covariance inverses)
     across calls on further variants.
     """
@@ -2498,11 +2566,8 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None, U=
                         s_f=extra["relatedness"]["s_f"], s_e=extra["relatedness"]["s_e"],
                         gamma=state["gls_gamma"], cache=cache)
         extra["relatedness"]["gamma"] = gls["gamma"]
-    else:
-        if rsU is None:
-            rsU = _retro_stats(st, state["resid"], retrospective=weighted, cache=cache)
-        if U is None:
-            U = rsU["chi2"]
+    elif rsU is None:
+        rsU = _retro_stats(st, state["resid"], retrospective=weighted, cache=cache)
     p = None
     if weighted:
         # lambda, a structure correction of the model-based statistic,
@@ -2517,11 +2582,13 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None, U=
                                          else lam, spa_threshold, n_threads, spa_two_sided)
         extra.update({"spa_threshold": float(spa_threshold), "spa_two_sided": spa_two_sided,
                       "n_spa": n_spa})
-        if kap_g is not None:
-            with np.errstate(divide="ignore", invalid="ignore"):
-                beta_z = rsU["num"] / rsU["zz"] * sy
-                se_z = np.sqrt(rsU["V"] / lam_j) / rsU["zz"] * sy
-            return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ok = (rsU["zz"] > 0) & (rsU["V"] > 0)
+            scale = lam if kap_g is None else 1.0
+            variance = lam * rsU["V"] if kap_g is None else rsU["V"] / lam_j
+            beta_z = np.where(ok, scale * rsU["num"] / rsU["zz"] * sy, np.nan)
+            se_z = np.where(ok, np.sqrt(variance) / rsU["zz"] * sy, np.nan)
+        return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
     elif gls is not None:
         if rel_opt.get("gls_variance", "prospective") == "retrospective":
             # MASTOR's construction (Jakobsdottir & McPeek 2013): the GLS
@@ -2535,26 +2602,34 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None, U=
                 V = st.lg.zz / st.n_eff * c_X * gls["bphib"][st.lg.groups]
                 ok = (V > 0) & (gls["den"] > 0)
                 chi2 = np.where(ok, lam * gls["num"] ** 2 / V, np.nan)
-                beta_z = gls["num"] / gls["den"] * sy
+                beta_z = np.where(ok, gls["num"] / gls["den"] * sy, np.nan)
                 se_z = np.where(ok, np.sqrt(V / lam) / gls["den"] * sy, np.nan)
             return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
-        chi2 = lam * gls["chi2"]
         with np.errstate(divide="ignore", invalid="ignore"):
-            beta_z = gls["num"] / gls["den"] * sy
-            se_z = np.abs(beta_z) / np.sqrt(chi2)
+            ok = (st.lg.zz > 0) & (gls["den"] > 0)
+            chi2 = np.where(ok, lam * gls["chi2"], np.nan)
+            beta_z = np.where(ok, gls["num"] / gls["den"] * sy, np.nan)
+            se_z = np.where(ok, sy / np.sqrt(lam * gls["den"]), np.nan)
         return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
     elif kap_g is not None:
-        chi2 = U / (kap_g[st.lg.groups] * c_X)
+        correction = kap_g[st.lg.groups] * c_X
+        chi2 = rsU["chi2"] / correction
         with np.errstate(divide="ignore", invalid="ignore"):
-            beta_z = rsU["num"] / rsU["zz"] * sy
-            se_z = np.abs(beta_z) / np.sqrt(chi2)
+            ok = rsU["zz"] > 0
+            beta_z = np.where(ok, rsU["num"] / rsU["zz"] * sy, np.nan)
+            se_z = np.where(ok, sy * np.sqrt(rsU["wnorm2"] * correction / (st.n_eff * rsU["zz"])), np.nan)
         return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
-    else:
-        chi2 = lam * U
+    # A spectral factor rescales the test but leaves the slope unchanged.
+    # Keep it explicitly so the standard error is defined at zero score.
+    kappa = rsU.get("spectral_kappa")
+    chi2 = lam * (rsU["chi2"] if kappa is None else rsU["chi2"] * kappa)
     with np.errstate(divide="ignore", invalid="ignore"):
-        beta_z = lam * rsU["num"] / rsU["zz"] * sy
-        se_z = (np.sqrt(lam * rsU["V"]) / rsU["zz"] * sy if weighted else
-                np.abs(beta_z) / np.sqrt(chi2))
+        ok = rsU["zz"] > 0
+        beta_z = np.where(ok, lam * rsU["num"] / rsU["zz"] * sy, np.nan)
+        variance = lam * rsU["wnorm2"] / (st.n_eff * rsU["zz"])
+        if kappa is not None:
+            variance /= kappa
+        se_z = np.where(ok, sy * np.sqrt(variance), np.nan)
     return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
 
 
@@ -3060,8 +3135,8 @@ def _hratt_lambda(st: _Setup, ys: np.ndarray, U: np.ndarray, h2: float, residual
 
     Ridge-prior LOCO scores: their OLS statistic is the BOLT-LMM-inf
     retrospective statistic, lambda' its prospective calibration. Returns
-    ``(lambda, U, extra)``; with the spectral denominator ``U`` comes back
-    multiplied by the structure-aware factors kappa.
+    ``(lambda, kappa, extra)`` where kappa holds the per-variant spectral
+    factors, or None for a constant denominator.
     """
     n, G = st.lg.n, st.lg.n_groups
     delta = residual_variance / h2
@@ -3081,9 +3156,11 @@ def _hratt_lambda(st: _Setup, ys: np.ndarray, U: np.ndarray, h2: float, residual
     lam_p = 1.0 / cal["c"]
     T = rsT["chi2"]
     extra = {}
+    kappa = None
     if denominator == "spectral":
         sp = _spectral_denominator(st, h2, delta, cal, n_spectral, weights=w)
-        kappa = (cal["c"] * rsT["zz"] / st.n_eff * rsT["wnorm2"]) / sp["D"]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            kappa = (cal["c"] * rsT["zz"] / st.n_eff * rsT["wnorm2"]) / sp["D"]
         T = T * kappa / cal["c"]  # = num_T^2 / D_spectral: calibrated
         U = U * kappa
         lam_p = 1.0
@@ -3122,18 +3199,18 @@ def _hratt_lambda(st: _Setup, ys: np.ndarray, U: np.ndarray, h2: float, residual
     extra.update({"lambda_prime": lam_p, "calibration_cv": cal["cv"],
                   "calibration_ratios": cal["ratios"], "lambda_converged": bool(converged),
                   "lambda_n_variants": n_sel})
-    return lam, U, extra
+    return lam, kappa, extra
 
 
 def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_threads,
                         extra, crossfit: bool = False, two_sided: str = "distance",
                         rel=None, kappa_floor=None, cache: Optional[dict] = None) -> GwasResult:
-    """Logistic score tests of a binary trait with the LOCO polygenic scores
-    as offsets (step 2 of binary HRATT).
+    """Logistic score tests of a binary trait with LOCO polygenic scores
+    (step 2 of binary HRATT).
 
     Per LOCO group the null logistic model is refitted with the group's
     score (sampling-weighted when there are weights): as a covariate with a
-    fitted coefficient when the scores are cross-fitted (``crossfit``), as
+    coefficient fitted in [0, 1] when the scores are cross-fitted (``crossfit``), as
     a fixed offset otherwise. The score z_j'a_g of the residual a_g = w (y -
     mu_g) is tested against its variance when genotypes are drawn given the
     covariates, zvar_j |a_g|^2 rho_j, as in the weighted quantitative test;

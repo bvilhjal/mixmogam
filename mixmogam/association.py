@@ -112,7 +112,6 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
     beta = np.full(m, np.nan)
     se = np.full(m, np.nan)
     h2, delta, evaluations = [], [], []
-    start, regrid = None, False
     for g in range(len(labels)):
         idx = np.nonzero(groups == g)[0]
         if loco:
@@ -121,13 +120,8 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
         else:
             K = S_all / m
         reml = CholeskyREML(_scale_k_inplace(K), y, X)
-        # The first group searches the whole grid; later groups, whose
-        # kinships share most variants, start from the previous optimum
-        # unless that coarse profile had several maxima.
-        fit = reml.fit(start=start, grid=regrid)
-        if start is None:
-            regrid = fit["multimodal"]
-        start = fit["log_delta"]
+        # Each fixed group gets the same search regardless of traversal order.
+        fit = reml.fit()
         h2.append(fit["pseudo_heritability"])
         delta.append(fit["delta"])
         evaluations.append(fit["evaluations"])
@@ -348,8 +342,10 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
     if X is not None:
         X = np.asarray(X, dtype=np.float64)
         X = X.reshape(-1, 1) if X.ndim == 1 else X
-        if X.shape[0] != y.size:
-            raise ValueError("X and y disagree on the sample count")
+        if X.ndim != 2 or X.shape[0] != y.size:
+            raise ValueError("X must be 1-D or 2-D with one row per sample")
+        if not np.isfinite(X).all():
+            raise ValueError("covariates X must be finite")
     members = [np.flatnonzero(groups == label) for label in labels]
     if method == "auto":
         method = "exact" if max(idx.size for idx in members) <= EXACT_N_AUTO else "bolt-inf"
@@ -377,10 +373,17 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
     with np.errstate(invalid="ignore", divide="ignore"):
         p = 2 * stats.norm.sf(np.abs(beta / se))
     n = r0.n + r1.n if r0.n is not None and r1.n is not None else None
+    diff_extra = {"groups": tuple(labels), "test": "wald, independent group effects"}
+    if any(r.extra.get("effect_method") == "one-step-logistic" for r in (r0, r1)):
+        diff_extra["effect_method"] = "one-step-logistic"
+    if any(r.extra.get("trait") == "binary" for r in (r0, r1)):
+        diff_extra["trait"] = "binary"
+    if weights is not None or any(not r._export_headcount() for r in (r0, r1)):
+        diff_extra["omit_headcount"] = True
     difference = GwasResult(
         chromosome=r0.chromosome, position=r0.position, p=p, variant_ids=r0.variant_ids,
         beta=beta, se=se, af=gt.allele_freqs(), effect_allele=r0.effect_allele,
         other_allele=r0.other_allele, n=n, genome_build=r0.genome_build,
-        extra={"groups": tuple(labels), "test": "wald, independent group effects"},
+        extra=diff_extra,
     )
     return {"groups": tuple(labels), "results": tuple(results), "difference": difference}

@@ -34,7 +34,7 @@ are merged into 25 contiguous groups of balanced size.
 |---|---|---|
 | `exact` | V_{-g}^{-1/2}-whitened phenotype, REML refit per group | plug-in F test |
 | `bolt-inf` | V_{-g}^{-1} y by batched CG | one constant from 30 exact prospective statistics |
-| `bolt` | y minus the mixture-prior LOCO prediction | LDSC intercept matched to `bolt-inf` |
+| `bolt` | y minus the mixture-prior LOCO prediction if selected | LDSC intercept or median matched to `bolt-inf`, with fallback to its test |
 | `hratt` | y minus the cross-fitted elastic-net LOCO score times its fitted coefficient (binary: the logistic score with it as a covariate) | lambda = 1, or LDAK-KVIK's rule under strong structure |
 
 The two-step methods fit their variance components once, on all variants,
@@ -70,18 +70,15 @@ deflation.
   blocks in parallel with unchanged values.
 - LOCO (`gwas(method="exact")`): K_{-g} by subtraction from one pass over all
   SNPs plus one pass over group g. Each group's REML fit uses Cholesky
-  factorizations of K_{-g} + delta I instead of an eigendecomposition: a
-  21-point grid over log delta for the first group, then a local search from
-  the previous group's optimum (Brent, started from the parabola through its
-  three known points), resolving log delta to an absolute 1e-5; the full grid
-  is used for every group if the first profile has several maxima. This takes
-  8-13 factorizations per group on the 3,000 x 44,000 benchmark panel (11-18
-  in the dev5 archive, before the bracket-started Brent search and its 1e-5
-  resolution). SNPs
-  are whitened by triangular solves. Cholesky is a parallel BLAS-3 kernel,
-  unlike LAPACK's symmetric eigensolvers (n = 4,000: 0.12 s against 6.4 s,
-  a development measurement, not archived),
-  and gives log10 p within 1.2e-7 of the eigendecomposition route.
+  factorizations of K_{-g} + delta I. Each group starts with the same
+  21-point grid over log delta. When cubic interpolation suggests a peak
+  between monotone grid values, the solver checks the actual likelihood at
+  the midpoint. Brent's method refines the detected peaks, including
+  competing boundaries, to an absolute tolerance of 1e-5 in log delta.
+  For fixed group membership the result is independent of traversal order.
+  This finite search can still miss a peak between evaluations. SNPs are
+  whitened by triangular solves. On one development panel, log10 p agreed
+  with the eigendecomposition route within 1.2e-7.
 - `LMM.fit()` returns an `LMFit` that holds its model. The model caches the fit
   without a back reference (`fit_result` binds it on access), so no reference
   cycle keeps K and its eigendecomposition alive until garbage collection.
@@ -364,10 +361,11 @@ df/n of each sample's own phenotype into its score.
 - Heritability on the Pearson scale was overestimated there (REML median 0.10
   on null traits, up to 1.0).
 
-Each fold's predictor excludes that fold's outcomes, but variance components
-and prior selection still use the whole trait, so the procedure as a whole is
-not independent of the held-out outcomes. In the pilots, cross-fitting reduced
-effect attenuation and extreme null offsets.
+A fold's samples are excluded from the fit of marker effects. Their outcomes
+still enter the full-cohort covariate adjustment, the initial binary null fit,
+the variance components and prior selection. Cross-fitting therefore reduces
+self-prediction without making scores independent of held-out outcomes. In the
+pilots, it reduced effect attenuation and extreme null offsets.
 
 The attenuation and its removal by cross-fitting are archived
 (`benchmarks/results/20261005-hratt-weights-binary/`, -32% to -36% in-sample;
@@ -409,12 +407,26 @@ prediction MSE on the first CV fold (`predBoostMin = 0.01`,
 `src/BoltParEstCV.cpp:234`; `--lmmForceNonInf` overrides it), which neither
 Loh et al. 2015 ("by at least a specified amount") nor the manual states.
 BOLT-LMM's gate is Delta R^2 >= 0.01 (1 - R^2_inf), mixmogam's
-Delta R^2 > 0.01 R^2_inf, so mixmogam switches to the mixture more readily
-whenever R^2_inf < 0.5 (at R^2_inf = 0.1: 0.001 against 0.009); median matching instead of the LDSC intercept when LD scores do
-not vary (coefficient of variation < 0.2). As in BOLT-LMM, mixture p-values
-come with the infinitesimal model's effects and standard errors; slopes
-against in-sample mixture residuals were attenuated, and calibrating their
-p-values did not repair the effects.
+Delta R^2 > 0.01 R^2_inf. For positive R^2_inf below 0.5 the latter
+threshold is smaller (0.001 versus 0.009 at R^2_inf = 0.1).
+
+Passing the prediction threshold still leaves a calibration problem.
+When LD scores have little variation (CV below 0.2), `bolt` matches the
+median test statistic to that of `bolt-inf`. Otherwise it divides the raw
+mixture statistic by the ratio of the mixture and infinitesimal LDSC
+intercepts. Each regression applies the chi-square cutoff separately. To assess the
+ratio's stability, both fits omit the same stretch of genome at a time,
+ordered by chromosome and position. The jackknife uses up to 200 blocks,
+with at least 10 blocks and 20 jointly usable variants per block.
+
+Both intercepts must stay positive in every deletion and exceed twice
+their jackknife SE in the full fit. The ratio's SE must be at most 20%
+of the ratio. These are stability checks. They cannot establish that the
+intercept model fits a particular genetic architecture. If a check fails
+or the median ratio is invalid, `bolt` warns and returns the infinitesimal
+statistics. The infinitesimal fit always supplies effects and standard
+errors because the in-sample mixture slopes were attenuated even after
+the p-values were calibrated.
 
 ### What is new in HRATT, and what has precedent
 
@@ -596,10 +608,17 @@ yy' on `vg K + ve S D S` (D the weights) weights each diagonal moment by 1/D
 so that every moment is design-consistent; with unit weights it is the
 projected HE above. The structure test uses the Kish size of v.
 
-Step 2 tests a variant's score z'a, with a = s r~ for quantitative traits (the
-weighted LOCO residual) and a = w (y - mu) for binary ones (mu: the null
-logistic fit with the LOCO score as offset, refitted per group), against its
-variance when genotypes are drawn given the covariates, zvar |a|^2 rho_j.
+Step 2 tests a variant's score z'a against its variance zvar |a|^2 rho_j
+when genotypes are drawn given the covariates. For quantitative traits a is
+the weighted LOCO residual s r~. For binary traits a = w (y - mu), where mu
+comes from the group's logistic null. The cross-fitted LOCO score has a
+coefficient in [0, 1] as described above. An in-sample score has coefficient
+one. The logistic solver checks convergence on the fitted logits so changing
+covariate units does not change the stopping rule. It treats a fitted
+covariate contribution above 30 in absolute logit units as a warning sign
+of separation and rejects the fit. This conservative numerical check can
+also reject an extreme finite fit.
+
 zvar is the unweighted genotype variance after covariates, and rho_j the ratio
 of the a^2-weighted to the plain mean of the samples' binomial genotype
 variances p_ij (1 - p_ij). Each p_ij is half the genotype count fitted on the
@@ -757,6 +776,9 @@ analysed SNPs, as mixmogam does, is the analogue of its `--LDscoresUseChip` opti
 position order, compute each pair once and keep their working tiles within
 `max_memory_gib` (an `ld_scores` argument, default 1.0 GiB, that `bolt` does
 not expose). PLINK decoding and genotype validation also use bounded tiles.
+When a variant is nearly explained by covariates, subtracting two squared
+norms loses precision. HRATT checks the residual norm directly for these
+variants and reports missing statistics when no variation remains.
 Gram matrices, residuals and workspaces stay resident, so the analysis is not
 out of core.
 
@@ -792,11 +814,17 @@ archived). Without PCs at F_ST 0.15, `bolt-inf` effects were also 4.8% high
 
 \[
 c'v_g\left[\left\|(L_g+\delta I)^{-1/2}U_g'z\right\|^2
-+\frac{z'z-\|U_g'z\|^2}{\bar\lambda_g+\delta}\right],
++\frac{z'z-\|U_g'z\|^2}{\bar\lambda_g+\delta}\right], \tag{4}
 \]
 
-with c' calibrated on the same 30 SNPs. The width is adaptive: k doubles from
-64 to at most 512 until the calibration spread falls below 3%. Rejected widths
+with c' calibrated on the same 30 SNPs. Covariates leave d = n − rank(X)
+dimensions. The bulk mean is the remaining trace divided by d − k. At
+k = d the tail term is zero. When the search spans all d dimensions, a
+single residual basis serves every group, including the null directions of
+a rank-deficient kinship. At fixed lambda, the quantitative HRATT spectral
+factor multiplies the test statistic and divides the squared standard error,
+leaving the slope unchanged. The default width doubles from 64 up to 512,
+capped at d, until the calibration spread falls below 3%. Rejected widths
 are screened on the calibration SNPs alone; the whole-genome arithmetic is used
 for the accepted width and for decisions near 3% or flagged as
 ill-conditioned. The guard is conservative and does not prove bit-identical

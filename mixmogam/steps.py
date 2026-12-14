@@ -23,15 +23,18 @@ rounding of the stored calls (~1e-7 relative).
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import fields, replace
-from os import PathLike
 import json
+import os
 import warnings
+from os import PathLike
 from types import SimpleNamespace
 from typing import Optional
 
 import numpy as np
 
+from mixmogam._loco import _chrom_key, _projected_norms
 from mixmogam.genotypes import Dosages, Genotypes
 from mixmogam.results import GwasResult
 
@@ -161,6 +164,29 @@ def hratt_step1(y, gt, X=None, **options) -> HrattStep1:
                       cache={"gt": gt, "test": test_cache, **cache})
 
 
+def _check_destinations(paths, *, inputs=()):
+    """Catch hard links and filesystem aliases before truncating any output."""
+    seen = {(s.st_dev, s.st_ino) for s in map(os.stat, inputs)}
+    with ExitStack() as cleanup:
+        for path in paths:
+            path = os.path.realpath(os.fsdecode(path))
+            try:
+                info = os.stat(path)
+            except FileNotFoundError:
+                # The CLI's existing step-1 inputs cannot alias a missing
+                # file. The writer checks for collisions among new outputs.
+                if inputs:
+                    continue
+                # Only the filesystem knows whether two new names coincide.
+                with open(path, "xb") as fh:
+                    cleanup.callback(os.unlink, path)
+                    info = os.fstat(fh.fileno())
+            key = info.st_dev, info.st_ino
+            if key in seen:
+                raise ValueError("out paths must be distinct from each other and step-1 files")
+            seen.add(key)
+
+
 def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CHUNK_BYTES,
                 out=None, genome_build: Optional[str] = None, packed: bool = True):
     """Test variants against a fitted step 1 (HRATT's step 2).
@@ -208,28 +234,41 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
         paths = [out] if isinstance(out, (str, bytes)) or hasattr(out, "__fspath__") else list(out)
         if len(paths) != len(fits):
             raise ValueError("out needs one path per step 1")
+        resolved = [os.path.realpath(os.fsdecode(p)) for p in paths]
+        if len(set(resolved)) != len(resolved):
+            raise ValueError("out paths must be distinct")
     # The step-1 panel itself, in the fitting process: hratt()'s exact pass.
     if (paths is None and isinstance(genotypes, Genotypes)
             and all(f._cache is not None and f._cache["gt"] is genotypes for f in fits)):
         from mixmogam.twostep import _hratt_test
 
         results = [finish(_hratt_test(f._state, f._cache["st_test"], genotypes, n_threads,
-                                      rsU=f._cache["rsU"], U=f._cache["U"],
+                                      rsU=f._cache["rsU"],
                                       cache=dict(f._cache["test"]))) for f in fits]
         return results[0] if single else results
     sources = [genotypes] if isinstance(genotypes, (Genotypes, Dosages, str, PathLike)) else genotypes
     runner = _Runner(fits, n_threads, float(chunk_bytes))
     written = 0
     parts = [[] for _ in fits]
+    schemas = [None] * len(fits)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("once")
         for source in sources:
             for block in runner.blocks(source, packed=packed):
+                if not written and paths is not None and len(paths) > 1:
+                    _check_destinations(resolved)
                 for k, res in enumerate(block):
                     finish(res)
                     if paths is None:
                         parts[k].append(res)
                     else:
+                        cols = tuple(res._csv_columns())
+                        if schemas[k] is None:
+                            schemas[k] = cols
+                        elif cols != schemas[k]:
+                            raise ValueError(
+                                f"streamed result block columns {cols} do not match "
+                                f"the header {schemas[k]}")
                         res.write_csv(paths[k], append=written > 0)
                 written += len(block[0])
     seen = set()
@@ -275,8 +314,18 @@ class _Runner:
             else:
                 self.shared.append([k])
         self.ids = [np.asarray(fits[m[0]]._panel["sample_ids"]).astype(str) for m in self.shared]
-        self.group_of = [{_chrom_key(c): g for g, label in enumerate(fits[m[0]]._panel["labels"])
-                          for c in label} for m in self.shared]
+        self.group_of = []
+        for m in self.shared:
+            mapping = {}
+            for g, label in enumerate(fits[m[0]]._panel["labels"]):
+                for c in label:
+                    key = _chrom_key(c)
+                    if key in mapping and mapping[key] != g:
+                        raise ValueError(
+                            f"step-1 LOCO groups {mapping[key]} and {g} collide on normalized "
+                            f"chromosome key {key!r}; harmonize chromosome labels before step 1")
+                    mapping[key] = g
+            self.group_of.append(mapping)
         self._ids_ref, self._index = None, None
 
     def _sample_index(self, ids) -> list:
@@ -415,19 +464,38 @@ def _standardize_dosages(D: np.ndarray):
     """Standardize the (n, k) block in place as calls are: mean and SD over
     the observed values (population SD), missing values at the mean (0)."""
     missing = np.isnan(D)
-    count = np.maximum((~missing).sum(axis=0), 1)
+    obs = ~missing
+    n_obs = obs.sum(axis=0)
+    obs_min = np.min(D, axis=0, where=obs, initial=np.inf)
+    obs_max = np.max(D, axis=0, where=obs, initial=-np.inf)
+    # Detect empty, single-call and constant-observed columns before subtracting
+    # the mean so rounding residuals on constant dosages cannot test missingness.
+    flat = (n_obs < 2) | (obs_min >= obs_max)
+    count = np.maximum(n_obs, 1)
     D[missing] = 0.0
     mean = D.sum(axis=0) / count
+    mean[n_obs == 0] = np.nan
     D -= mean
     D[missing] = 0.0
     sd = np.sqrt(np.einsum("ij,ij->j", D, D) / count)
+    flat |= ~(sd > 0.0)
+    if flat.any():
+        D[:, flat] = 0.0
+        sd[flat] = 0.0
     D /= np.where(sd > 0, sd, 1.0)
     return mean, sd
 
 
 def _dosage_norms(Z: np.ndarray, Q: np.ndarray) -> np.ndarray:
+    """For nearly explained dosages, keep the residual in the scoring buffer."""
+    norm0 = np.einsum("ij,ij->j", Z, Z)
     C = Z.T @ Q
-    return np.einsum("ij,ij->j", Z, Z) - np.einsum("ij,ij->i", C, C)
+    zz = norm0 - np.einsum("ij,ij->i", C, C)
+    # Subtracting squared norms loses precision near the covariate span.
+    # A single column of scratch suffices even for a whole block of aliases.
+    for j in np.flatnonzero((norm0 > 0) & (zz <= np.sqrt(np.finfo(float).eps) * norm0)):
+        zz[j] = _projected_norms(Z[:, j:j+1].T, Q, C[j:j+1])[0]
+    return zz
 
 
 def _dosage_scores(Z: np.ndarray, Wp: np.ndarray, groups, bounds) -> np.ndarray:
@@ -466,14 +534,16 @@ def _dosage_test(fit: HrattStep1, Z: np.ndarray, mean, sd, zz, groups, bounds, m
         U = setup.n_eff * num * num / (zz * wn[groups])
     U[~(zz > 0)] = np.nan
     lam, sy, kap = state["lam"], state["sy"], state["kap_g"]
+    ok = zz > 0
     with np.errstate(divide="ignore", invalid="ignore"):
         if kap is not None:
             chi2 = U / (kap[groups] * state["c_X"])
-            beta_z = num / zz * sy
+            beta_z = np.where(ok, num / zz * sy, np.nan)
+            se_z = np.where(ok, sy * np.sqrt(wn[groups] * kap[groups] * state["c_X"] / (setup.n_eff * zz)), np.nan)
         else:
             chi2 = lam * U
-            beta_z = lam * num / zz * sy
-        se_z = np.abs(beta_z) / np.sqrt(chi2)
+            beta_z = np.where(ok, lam * num / zz * sy, np.nan)
+            se_z = np.where(ok, sy * np.sqrt(lam * wn[groups] / (setup.n_eff * zz)), np.nan)
     extra = dict(state["extra"])
     extra["dosage"] = True
     if state["rel"] is not None:  # carriers are not defined for dosages: the columns stay
@@ -489,10 +559,6 @@ def _dosage_test(fit: HrattStep1, Z: np.ndarray, mean, sd, zz, groups, bounds, m
 
 def _labels(fit) -> list:
     return [tuple(_chrom_key(c) for c in label) for label in fit._panel["labels"]]
-
-
-def _chrom_key(c) -> str:
-    return str(c).removeprefix("chr").removeprefix("CHR")
 
 
 def _same(a, b) -> bool:

@@ -160,12 +160,19 @@ def scan_gxe(
     Q, r, rss0, df0 = fac["Q"], fac["r"], fac["rss0"], lmm.n - lmm.q
     r64 = r.astype(np.float64)
     tiny = np.finfo(float).tiny
+    tol = (32 * np.finfo(float).eps) ** 2
+    # Subtracting mean(E) * g changes only the main-effect coefficient.
+    # Keep the original E for the null and the polygenic interaction kernel.
+    mean_E = E.mean()
+    centered_E = E - mean_E
     ps, fs, betas, ses = [], [], [], []
     for S in gt.iter_snp_blocks(block=block, dtype=np.float64, impute="mean"):
-        C = lmm._apply_inv_sqrt((S * E[None, :]).T, fac["delta"], np.float64)
+        C = lmm._apply_inv_sqrt((S * centered_E).T, fac["delta"], np.float64)
+        c_norm0 = np.einsum("ij,ij->j", C, C)
         C -= Q @ (Q.T @ C)
         C = C.T  # (k, n) transformed, residualized interaction columns
         G = lmm._apply_inv_sqrt(S.T, fac["delta"], np.float64)
+        g_norm0 = np.einsum("ij,ij->j", G, G)
         G -= Q @ (Q.T @ G)
         G = G.T  # (k, n) transformed, residualized main-effect columns
         b0 = G @ r64
@@ -174,9 +181,13 @@ def scan_gxe(
         c11 = np.einsum("ij,ij->i", C, C)
         c01 = np.einsum("ij,ij->i", G, C)
         det = c00 * c11 - c01 * c01
-        # g and g*E collinear (e.g. the SNP is monomorphic in one
-        # environment): the interaction is not identifiable
-        ok = (c00 > tiny) & (det > 1e-10 * np.maximum(c00 * c11, tiny))
+        # det / c00 is the interaction norm squared after adding g.
+        # Account for the removed mean(E) * g in the roundoff floor, since
+        # the null design can still contain E with its original offset.
+        # Test near-collinearity on the projected two-variable system.
+        ok_g = c00 > np.maximum(tiny, tol * g_norm0)
+        floor = tol * (c_norm0 + mean_E**2 * g_norm0)
+        ok = ok_g & (det > np.maximum(tiny, c00 * np.maximum(floor, 1e-10 * c11)))
         det = np.where(ok, det, np.nan)
         beta1 = (b1 * c00 - b0 * c01) / det
         main_red = np.where(c00 > tiny, b0 * b0 / np.maximum(c00, tiny), 0.0)
@@ -285,18 +296,31 @@ def permutation_min_p(
               else lmm._apply_inv_sqrt(lmm.y[perms], fac["delta"], dtype, sample_space=True))
         Rp -= Q @ (Q.T @ Rp)
     rss0_p = np.einsum("ij,ij->j", Rp, Rp)  # (B,)
+    tol = (32 * np.finfo(dtype).eps) ** 2
+    tested = False
     max_fs = np.zeros(n_perm)
     for S in gt.iter_snp_blocks(block=block, dtype=dtype, impute="mean"):
-        G = lmm._apply_inv_sqrt(S.T.astype(dtype), fac["delta"], dtype, sample_space=True)
+        G = lmm._apply_inv_sqrt(S.T, fac["delta"], dtype, sample_space=True)
+        norm0 = np.einsum("ij,ij->j", G, G)
         G -= Q @ (Q.T @ G)
         den = np.einsum("ij,ij->j", G, G)
-        den = np.maximum(den, tiny)
-        num = G.T @ Rp  # (k, B): all permutations at once
+        # Share the observed scan's covariate-span rank mask so untestable
+        # variants never inject roundoff F-statistics into the permutation max.
+        ok = den > np.maximum(tiny, tol * norm0)
+        if not ok.any():
+            continue
+        tested = True
+        if not ok.all():
+            G = G[:, ok]
+            den = den[ok]
+        num = G.T @ Rp  # (k_ok, B): all permutations at once
         t2 = (num * num) / den[:, None]
         rss = np.maximum(rss0_p[None, :] - t2, 0.0)
         with np.errstate(divide="ignore", invalid="ignore"):
             f = t2 / rss * df
         max_fs = np.maximum(max_fs, np.nanmax(f, axis=0))
+    if not tested:
+        raise ValueError("no testable variants outside the covariate span")
     # Every SNP has the same degrees of freedom: the smallest tail
     # probability is the tail of the largest F statistic. Evaluate one
     # tail per permutation, rather than one per SNP and permutation.
@@ -362,6 +386,7 @@ def fit_two_kinships(
     K1, K2 = kinships
     del kinships, K, values, row_mean
     Q = linalg.qr(Xd, mode="economic")[0]
+    raw_sq = [float(np.einsum("ij,ij->", K, K)) for K in (K1, K2)]
     projected = []
     for K in (K1, K2):
         P = K - Q @ (Q.T @ K)
@@ -372,7 +397,13 @@ def fit_two_kinships(
                      [np.sum(A * B), np.sum(B * B), np.trace(B)],
                      [np.trace(A), np.trace(B), y.size - Q.shape[1]]])
     norms = np.sqrt(np.diag(gram))
-    if np.any(norms == 0) or np.linalg.eigvalsh(gram / np.outer(norms, norms))[0] < 1e-10:
+    tiny = np.finfo(float).tiny
+    # Reject any component absorbed by fixed effects before normalizing gram,
+    # otherwise floating-point residue is scaled to unit norm.
+    if (norms[2] <= 0.0
+            or gram[0, 0] <= 1e-10 * max(raw_sq[0], tiny)
+            or gram[1, 1] <= 1e-10 * max(raw_sq[1], tiny)
+            or np.linalg.eigvalsh(gram / np.outer(norms, norms))[0] < 1e-10):
         raise ValueError("two-kinship variance components are not identifiable after covariate adjustment")
     del projected, A, B, P
     lower, upper = 0.0, 1.0

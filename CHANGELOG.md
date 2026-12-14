@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `bolt` checks the LD Score regression intercepts and their ratio by
+  deleting contiguous genomic blocks. If calibration fails, it warns and
+  returns the infinitesimal test. `ldsc_intercept` flags rank-deficient fits.
+- Exact LOCO searches for the best REML fit independently in each group.
+  Results no longer depend on which group is fitted first. The solver
+  checks for competing peaks and boundary optima.
+- HRATT masks constant dosages even with missing calls, and checks residual
+  variation directly for variants nearly explained by covariates. BOLT
+  masks effects and standard errors for untestable variants. Zero
+  scores on testable variants retain finite standard errors. Spectral
+  tests use the residual dimension for the bulk and include the spectral
+  correction in quantitative HRATT standard errors.
+- Binary logistic fits check changes in fitted logits, damp large Newton
+  steps and reject quasi-separation even on a likelihood plateau.
+- `gwas_by_group` rejects nonfinite covariates. Contrasts preserve binary
+  one-step effect labels, posterior-probability restrictions and the
+  headcount export rules for binary and weighted analyses.
+- G×E and two-kinship fits check identifiability after covariate adjustment.
+  Permutations exclude untestable variants. MLMM uses centered QR solves
+  for cofactor tests.
+- Explicit `--stage1 enet` selects HRATT. LOCO rejects ambiguous chromosome
+  aliases. Streamed step 2 checks output destinations and column names,
+  and the CLI protects saved fits from conflicting output paths. Dosage
+  validation uses bounded memory.
+- Clarified shared nuisance fits in cross-fitting, binary score coefficients,
+  incomplete pedigree risks and the direction of the structure warning.
+
 ### Changed
 
 - Packed allele frequencies, missing rates and `filter_variants` look up

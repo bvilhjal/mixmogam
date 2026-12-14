@@ -388,7 +388,28 @@ class GwasResult:
         # Readers often alias n to n_eff. A weighted or binary score does
         # not inherit the ordinary quantitative-trait sample-size contract.
         return (self.extra.get("effect_method") != "one-step-logistic"
-                and self.extra.get("trait") != "binary" and "kish_n" not in self.extra)
+                and self.extra.get("trait") != "binary"
+                and "kish_n" not in self.extra
+                and not self.extra.get("omit_headcount"))
+
+    def _csv_columns(self) -> dict:
+        columns = {"chromosome": self.chromosome, "position": self.position, "p": self.p}
+        if self.n is not None and self._export_headcount():
+            columns["n"] = np.full(len(self), self.n)
+        if self.n_eff is not None:
+            columns["n_eff"] = np.full(len(self), self.n_eff)
+        if self.genome_build is not None:
+            columns["genome_build"] = np.full(len(self), self.genome_build)
+        for header, name in _CSV_OPTIONAL.items():
+            arr = getattr(self, name)
+            if arr is not None:
+                if self.extra.get("effect_method") == "one-step-logistic":
+                    header = _SCORE_COLUMNS.get(header, header)
+                columns[header] = arr
+        for key in _EXTRA_COLUMNS:
+            if key in self.extra:
+                columns[key] = np.asarray(self.extra[key])
+        return columns
 
     def write_csv(self, path: str, delimiter: Optional[str] = None, *, append: bool = False) -> None:
         """Write variant columns with round-trip precision as CSV or TSV.
@@ -409,22 +430,7 @@ class GwasResult:
         ``carrier_families_p``) and ``few_carrier_families``. Other extra
         metadata is not serialized.
         """
-        columns = {"chromosome": self.chromosome, "position": self.position, "p": self.p}
-        if self.n is not None and self._export_headcount():
-            columns["n"] = np.full(len(self), self.n)
-        if self.n_eff is not None:
-            columns["n_eff"] = np.full(len(self), self.n_eff)
-        if self.genome_build is not None:
-            columns["genome_build"] = np.full(len(self), self.genome_build)
-        for header, name in _CSV_OPTIONAL.items():
-            arr = getattr(self, name)
-            if arr is not None:
-                if self.extra.get("effect_method") == "one-step-logistic":
-                    header = _SCORE_COLUMNS.get(header, header)
-                columns[header] = arr
-        for key in _EXTRA_COLUMNS:
-            if key in self.extra:
-                columns[key] = np.asarray(self.extra[key])
+        columns = self._csv_columns()
         opener = gzip.open if str(path).lower().endswith(".gz") else open
         with opener(path, "at" if append else "wt", newline="") as fh:
             writer = csv.writer(fh, delimiter=_delimiter(path, delimiter))

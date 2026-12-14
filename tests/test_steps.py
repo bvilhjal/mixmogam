@@ -239,6 +239,71 @@ def test_several_traits_with_their_own_samples_share_the_blocks(data, tmp_path):
         np.testing.assert_array_equal(back.variant_ids, res.variant_ids)
 
 
+def test_streamed_outputs_distinguish_files_before_truncating(data, tmp_path):
+    _, gt, y, X = data
+    fit = hratt_step1(y, gt, X, heritability_method="he")
+    dest, alias = tmp_path / "existing.tsv", tmp_path / "link.tsv"
+    dest.write_text("original")
+    os.link(dest, alias)
+    new = tmp_path / "new.tsv"
+    with pytest.raises(ValueError, match="distinct"):
+        hratt_step2([fit] * 3, gt, out=[new, dest, alias])
+    assert dest.read_text() == "original" and not new.exists()
+
+    upper = tmp_path / "NEW.tsv"
+    if (tmp_path / "EXISTING.tsv").exists():  # case-insensitive filesystem
+        with pytest.raises(ValueError, match="distinct"):
+            hratt_step2([fit, fit], gt, out=[new, upper])
+        assert not new.exists()
+    else:
+        hratt_step2([fit, fit], gt, out=[new, upper])
+        assert not os.path.samefile(new, upper)
+
+
+def test_step2_rejects_covariate_span_and_keeps_small_residuals(data, monkeypatch):
+    from mixmogam import _loco
+
+    _, gt, y, _ = data
+    rng = np.random.default_rng(3)
+    X = rng.binomial(2, 0.35, (N, 8)).astype(np.int8)
+    fit = hratt_step1(y, gt, X, heritability_method="he")
+    weighted = hratt_step1(y, gt, X, sample_weights=1 + np.abs(y), heritability_method="he")
+    chrom = np.ones(X.shape[1], dtype=int)
+    calls = [Genotypes(X, gt.sample_ids, chromosome=chrom, packed=p) for p in (False, True)]
+    for compiled in (_loco.HAS_NUMBA, False):
+        monkeypatch.setattr(_loco, "HAS_NUMBA", compiled)
+        for panel in calls:
+            for result in hratt_step2([fit, weighted], panel):
+                for col in _fields(result).values():
+                    assert np.isnan(col).all()
+
+    # Adjusting for X removes its contribution from the last dosage.
+    # Its remaining signal must match the independent column on its own.
+    x = rng.uniform(-0.2, 0.2, N)
+    tiny = 1e-7
+    D = np.column_stack([X, 1 + x, .5 + X[:, 0] / 2 + tiny * x])
+    result = hratt_step2(fit, Dosages(D, gt.sample_ids, np.ones(D.shape[1], dtype=int)))
+    for key, col in _fields(result).items():
+        assert np.isnan(col[:-2]).all()
+        scale = tiny if key in ("beta", "se") else 1.0
+        assert scale * col[-1] == pytest.approx(col[-2], rel=1e-6, abs=1e-8)
+
+
+def test_long_covariate_reductions_do_not_resurrect_aliases():
+    from mixmogam.steps import _dosage_norms, _standardize_dosages
+
+    n = 4096
+    X = np.random.default_rng(7).binomial(2, .35, (n, 7)).astype(np.int8)
+    X[:, 0] = 0
+    X[-2:, 0] = 1
+    Q = np.linalg.qr(np.column_stack([np.ones(n), X]))[0]
+    lg = LocoGenotypes(Genotypes(X), np.zeros(X.shape[1], dtype=int), Q)
+    assert not lg.zz.any()
+    D = X.astype(float)
+    _standardize_dosages(D)
+    assert not _dosage_norms(D, Q).any()
+
+
 def test_integer_dosages_give_the_hard_call_statistics(data):
     G, gt, y, X = data
     step1 = hratt_step1(y, gt, X, relatedness=(np.arange(0, 60, 2), np.arange(1, 61, 2),
@@ -359,6 +424,16 @@ def test_cli_save_step1_and_step2_match_gwas(data, tmp_path, monkeypatch):
     assert len(GwasResult.read_csv(tmp_path / "s2.tsv.gz")) == M
     assert main(["step2", "--step1", str(tmp_path / "t1.npz"), "--geno", str(tmp_path / "panel"),
                  "--out", str(tmp_path / "a.tsv"), str(tmp_path / "b.tsv")]) == 2
+    # Neither a new scan nor a later step 2 may overwrite a saved fit with CSV.
+    fit, alias = tmp_path / "t1.npz", tmp_path / "alias.tsv"
+    original = fit.read_bytes()
+    os.link(fit, alias)
+    assert main(["gwas", *common, "--pheno-name", "t2", "--save-step1", str(fit),
+                 "--out", str(alias)]) == 2
+    assert fit.read_bytes() == original
+    assert main(["step2", "--step1", str(tmp_path / "t2.npz"), str(fit), "--geno",
+                 str(tmp_path / "panel"), "--out", str(alias), str(tmp_path / "a.tsv")]) == 2
+    assert fit.read_bytes() == original and not (tmp_path / "a.tsv").exists()
 
 
 # ----------------------------------------------------------------------

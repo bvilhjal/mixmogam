@@ -45,7 +45,8 @@ two-step design of LDAK-KVIK (Hof & Speed 2025, *Nat Genet*) but is not
 LDAK-KVIK. Step 1 fits an elastic-net LOCO predictor whose prior scales with
 frequency as [f(1 - f)]^(1 + alpha) (Speed et al. 2017; no LD weights, as in LDAK-KVIK); step 2 runs retrospective score tests with a structure-dependent
 calibration. The LOCO scores are cross-fitted as in REGENIE, so each fold's
-predictor is trained on the other samples, while variance components and
+predictor is trained on the other samples, while full-cohort covariate
+projection (and the initial binary covariate null), variance components and
 model selection still use the whole trait.
 
 Heritability is fitted by REML (restricted maximum likelihood) by default, or by
@@ -59,9 +60,11 @@ gwas(y01, gt, X, method="hratt", trait="binary")      # case-control
 gwas(y, gt, X, method="hratt", sample_weights=w)      # e.g. 1 / P(participation)
 ```
 
-For binary traits step 2 tests the logistic score with the LOCO score as
-offset. With covariates, the saddlepoint tail uses sample-specific allele
-frequencies and assumes conditional Hardy-Weinberg equilibrium, so include
+For binary traits, step 2 fits a logistic null for each LOCO group. By
+default the cross-fitted score enters with a coefficient in [0, 1]. Zero
+drops the score and one uses the score as a fixed offset. In-sample scores
+always enter as fixed offsets. With covariates, the saddlepoint tail uses
+sample-specific allele frequencies and assumes conditional Hardy-Weinberg equilibrium, so include
 ancestry covariates when weights or case fractions vary with ancestry. Binary
 effects are one-step approximations, not fitted logistic effects. The weighted
 and binary paths are experimental: the
@@ -210,13 +213,15 @@ mixmogam step2 --step1 height.npz --geno chr{1..22}.bgen --dosage --out height.t
 ```python
 from mixmogam.steps import HrattStep1, hratt_step1, hratt_step2
 
-hratt_step1(y, hm3, X, n_threads=4).save("height.npz")  # takes any hratt option
+hratt_step1(y, hm3, X, n_threads=4).save("height.npz")  # fit the step-1 panel
 files = (Genotypes.load_plink(f"chr{c}", mmap=True) for c in range(1, 23))
 hratt_step2(HrattStep1.load("height.npz"), files, n_threads=8, out="height.tsv.gz")
 ```
 
 - Step 2 selects step 1's samples in every block (any order; other samples are ignored)
-  and writes results as it goes. The CLI streams BED, PGEN, VCF/BCF and BGEN input;
+  and writes results as it goes. Give each trait a distinct output file and
+  keep the same variant columns across input blocks. If a later block fails,
+  discard the incomplete output. The CLI streams BED, PGEN, VCF/BCF and BGEN input;
   Python exposes these readers as `mixmogam.io.iter_genotypes`. `--chunk-mb`
   budgets input and testing buffers (default 256 MiB), with one variant as the minimum.
   It also controls writes from `gwas --save-step1 --out` on the fitting panel.

@@ -100,6 +100,18 @@ def test_hratt_without_strong_structure_skips_the_reml_basis(monkeypatch, count_
     np.testing.assert_array_equal(deflated.p, skipped.p)
 
 
+def test_hratt_spectral_standard_errors_follow_the_calibrated_statistics():
+    from mixmogam.simulate import simulate_genotypes, simulate_traits
+
+    G = simulate_genotypes(n=200, m=600, n_pop=4, pop_fst=0.3, seed=51)
+    gt = Genotypes(G.T, chromosome=np.repeat([1, 2, 3], 200))
+    y = simulate_traits(G, h2=0.5, n_causal=20, seed=52)["y"]
+    with pytest.warns(RuntimeWarning, match="strong population structure"):
+        res = twostep.hratt(y, gt, denominator="spectral", heritability_method="he")
+    assert res.extra["spectral_k"] > 0
+    np.testing.assert_allclose((res.beta / res.se)**2, res.f_stat, rtol=1e-12)
+
+
 def test_bolt_inf_computes_one_basis(count_bases):
     gt, y = _data(seed=3)
     res = twostep.bolt_inf(y, gt, n_calibration=8, random_state=2, block=64)

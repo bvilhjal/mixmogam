@@ -91,6 +91,21 @@ def test_search_flags_profiles_with_several_maxima():
     assert not _Profile(lambda x: -(x - 1) ** 2).fit()["multimodal"]
 
 
+def test_search_refines_interior_peak_that_loses_to_boundary_on_grid():
+    # The boundary wins at the sampled nodes. The interior peak wins by
+    # 0.01 once the bracket around 3 is refined.
+    fit = _Profile(lambda x: max(1 - (x + 10) ** 2, 1.01 - (x - 3.4) ** 2)).fit()
+    assert fit["multimodal"]
+    assert fit["log_delta"] == pytest.approx(3.4, abs=1e-5)
+
+
+def test_search_checks_for_a_second_peak_between_monotone_grid_points():
+    # Values rise at 0, 1, 2, 3. The global maximum is at 1.4.
+    fit = _Profile(lambda x: -(x - 1.4)**2 * ((x - 3)**2 + .02)).fit()
+    assert fit["multimodal"]
+    assert fit["log_delta"] == pytest.approx(1.4, abs=1e-5)
+
+
 def test_factor_whitens_k_plus_delta(structured):
     G, _, K = structured
     y = simulate_traits(G, h2=0.5, n_causal=20, seed=3)["y"]
@@ -117,7 +132,7 @@ def test_exact_gwas_matches_eigen_reference_tightly(structured, dtype, tol):
         np.testing.assert_allclose(res.se[on], ref["ses"], rtol=tol)
 
 
-def test_multimodal_first_profile_regrids_every_group(structured, monkeypatch):
+def test_each_group_starts_an_independent_search(structured, monkeypatch):
     import mixmogam.association as association
 
     G, gt, _ = structured
@@ -126,10 +141,9 @@ def test_multimodal_first_profile_regrids_every_group(structured, monkeypatch):
 
     class Recording(CholeskyREML):
         def fit(self, start=None, grid=False):
-            out = super().fit(start=start, grid=grid)
             calls.append((start is None, grid))
-            return {**out, "multimodal": True}
+            return super().fit(start=start, grid=grid)
 
     monkeypatch.setattr(association, "CholeskyREML", Recording)
     gwas(y, gt, method="exact")
-    assert calls == [(True, False), (False, True), (False, True)]
+    assert calls == [(True, False), (True, False), (True, False)]

@@ -320,7 +320,7 @@ def test_small_spectral_scan_and_forwarded_block(problem, monkeypatch):
     gt, _, y = problem
     res = twostep.bolt_inf(y, gt, denominator="spectral")
     assert np.isfinite(res.p).all()
-    assert 0 < res.extra["spectral_k"] <= y.size - 2
+    assert 0 < res.extra["spectral_k"] <= y.size - 1
     called = {}
 
     def fake(*args, **kwargs):
