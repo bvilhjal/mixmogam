@@ -46,9 +46,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/test_stage1_ldpred3_int8.py` marks only its ldpred3 tests
   `external`. The 20 D8, split-cover and gate tests that do not need
   ldpred3 now run in the fast CI leg.
+- Full-width packed decoding splits parallel tasks into 32-variant tiles
+  (sharing a 128-row sweep block across four workers) and builds the
+  float32 table-of-bytes decoder from 16 two-call pairs starting at 2,048
+  samples. Intercept-only four-point saddlepoint evaluation uses a
+  specialized CGF kernel, and binary and weighted step-2 scans reuse
+  writable `wide_slices` scratch tiles in place. Results are unchanged.
 
 ### Research report
 
+- Distinguish paired QTL discoveries from mean signal, report rare-allele
+  tail imbalance and count RegMap controls by trait–gene pair. Clarify
+  HRATT cross-fitting, BOLT mixture selection and the scope of calibration.
+- Validate the follow-up table inputs and record all 90 mixed-case hashes.
+  The report builder can record unreleased development versions separately
+  from the latest dated release with `--unreleased`.
 - The report opens with a methods overview (Figure 1): the four association
   methods, what they share, and how each forms a variant's test denominator.
   A new Section 2.3 lists HRATT's steps, and the abstract is shorter. Later

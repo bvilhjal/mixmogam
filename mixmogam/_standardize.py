@@ -18,10 +18,10 @@ Every later pass decodes through a per-variant table: hard calls 0/1/2 can
 only standardize to three values, computed once in float64, so decoding
 selects them (no-calls are 0) without arithmetic. One M2 Pro thread decodes
 about 0.16 ns per genotype from variant-major int8 (PLINK order), 0.1-0.14
-ns from two-bit codes of 4,096 samples or more (a per-variant table of each
-byte's four values, copied 8 or 16 bytes at a time; 0.2 ns below) and 1 ns
-from sample-major int8. Covariates are removed by the consumers, never per
-variant.
+ns from two-bit codes of 2,048 float32 (4,096 float64) samples or more (a
+per-variant table of each byte's four values, copied 8 or 16 bytes at a
+time; 0.2 ns below) and 1 ns from sample-major int8. Covariates are removed
+by the consumers, never per variant.
 """
 
 from __future__ import annotations
@@ -43,12 +43,17 @@ else:  # the NumPy fallbacks below never invoke these kernels
 # intp index per element.
 _NUMPY_DECODE_CELLS = 1 << 22
 # Two-bit rows of at least this many samples decode through a per-variant
-# table of each byte's four values (its 1,024 entries cost more than they
-# save on shorter rows; the values are the same either way).
-_WIDE_DECODE_SAMPLES = 4096
+# table of each byte's four values (float32 builds the table from 16 pairs,
+# so it wins from 2,048 samples; float64 keeps the 4,096-sample threshold;
+# the decoded values are the same either way).
+_WIDE_DECODE_SAMPLES = 2048
+_WIDE_DECODE_SAMPLES_F64 = 4096
 # Variants per preparation tile; samples and variants per tile of
 # sample-major decoding.
 _TILE = 64
+# Variants per parallel task of full-width two-bit decoding: lets four
+# workers share a typical 128-row sweep block without altering sweep order.
+_PACKED_DECODE_ROWS = 32
 # Samples per centered row of preparation (eight rows per pass).
 _SPAN = 256
 # Two-bit codes 0-3 of each byte value, counted in 16-bit fields: summed
@@ -481,28 +486,38 @@ def _decode_packed_wide_rows(data, idx, lut, out, r0, r1, quad):
     code_lut = np.empty(4, dtype=out.dtype)
     for r in range(r0, r1):
         code_lut[0], code_lut[1], code_lut[2], code_lut[3] = lut[r, 2], lut[r, 3], lut[r, 1], lut[r, 0]
-        for v in range(256):
-            table[v, 0] = code_lut[v & 3]
-            table[v, 1] = code_lut[(v >> 2) & 3]
-            table[v, 2] = code_lut[(v >> 4) & 3]
-            table[v, 3] = code_lut[v >> 6]
         row = data[idx[r]]
         if out.itemsize == 8:  # float64: two 16-byte elements per byte
+            for v in range(256):
+                table[v, 0] = code_lut[v & 3]
+                table[v, 1] = code_lut[(v >> 2) & 3]
+                table[v, 2] = code_lut[(v >> 4) & 3]
+                table[v, 3] = code_lut[v >> 6]
             dest = out[r, : 4 * full].view(np.complex128)
             for b in range(full):
                 j = 2 * np.int64(row[b])
                 dest[2 * b] = wide16[j]
                 dest[2 * b + 1] = wide16[j + 1]
-        elif quad:  # float32, 8-byte aligned rows: one 16-byte element per byte
-            dest = out[r, : 4 * full].view(np.complex128)
-            for b in range(full):
-                dest[b] = wide16[row[b]]
-        else:  # float32: two 8-byte elements per byte
-            dest = out[r, : 4 * full].view(np.complex64)
-            for b in range(full):
-                j = 2 * np.int64(row[b])
-                dest[2 * b] = wide8[j]
-                dest[2 * b + 1] = wide8[j + 1]
+        else:
+            # Build all 256 four-call float32 entries from 16 two-call pairs.
+            for j in range(16):
+                table[j, 0] = code_lut[j & 3]
+                table[j, 1] = code_lut[j >> 2]
+            for j in range(16):
+                last = wide8[2 * j]
+                for i in range(16):
+                    wide8[32 * j + 2 * i] = wide8[2 * i]
+                    wide8[32 * j + 2 * i + 1] = last
+            if quad:  # float32, 8-byte aligned rows: one 16-byte element per byte
+                dest = out[r, : 4 * full].view(np.complex128)
+                for b in range(full):
+                    dest[b] = wide16[row[b]]
+            else:  # float32: two 8-byte elements per byte
+                dest = out[r, : 4 * full].view(np.complex64)
+                for b in range(full):
+                    j = 2 * np.int64(row[b])
+                    dest[2 * b] = wide8[j]
+                    dest[2 * b + 1] = wide8[j + 1]
         for i in range(4 * full, n):
             out[r, i] = code_lut[(row[i >> 2] >> (2 * (i & 3))) & 3]
 
@@ -537,8 +552,9 @@ def _decode_packed(data, idx, lut, out):
 
 
 def _decode_packed_parallel(data, idx, lut, out):
-    for t in prange((idx.size + _TILE - 1) // _TILE):
-        _decode_packed_rows(data, idx, lut, out, t * _TILE, min(t * _TILE + _TILE, idx.size),
+    for t in prange((idx.size + _PACKED_DECODE_ROWS - 1) // _PACKED_DECODE_ROWS):
+        _decode_packed_rows(data, idx, lut, out, t * _PACKED_DECODE_ROWS,
+                            min(t * _PACKED_DECODE_ROWS + _PACKED_DECODE_ROWS, idx.size),
                             np.empty(4, dtype=out.dtype))
 
 
@@ -547,8 +563,9 @@ def _decode_packed_wide(data, idx, lut, out, quad):
 
 
 def _decode_packed_wide_parallel(data, idx, lut, out, quad):
-    for t in prange((idx.size + _TILE - 1) // _TILE):
-        _decode_packed_wide_rows(data, idx, lut, out, t * _TILE, min(t * _TILE + _TILE, idx.size),
+    for t in prange((idx.size + _PACKED_DECODE_ROWS - 1) // _PACKED_DECODE_ROWS):
+        _decode_packed_wide_rows(data, idx, lut, out, t * _PACKED_DECODE_ROWS,
+                                 min(t * _PACKED_DECODE_ROWS + _PACKED_DECODE_ROWS, idx.size),
                                  quad)
 
 
@@ -797,9 +814,13 @@ def prepare_moments(G, idx, Q, n_threads=1, sq_weights=None):
 def _wide_rows(out):
     """None, or whether float32 rows are 8-byte aligned (``quad``), when
     ``out`` takes the table-of-bytes two-bit decoder: aligned float rows of
-    at least :data:`_WIDE_DECODE_SAMPLES` samples, each contiguous."""
+    at least :data:`_WIDE_DECODE_SAMPLES` (float32) or
+    :data:`_WIDE_DECODE_SAMPLES_F64` (float64) samples, each contiguous."""
     if not (out.dtype in (np.float32, np.float64) and out.ndim == 2 and out.flags.aligned
-            and out.shape[1] >= _WIDE_DECODE_SAMPLES and out.strides[1] == out.itemsize):
+            and out.strides[1] == out.itemsize):
+        return None
+    min_samples = _WIDE_DECODE_SAMPLES if out.itemsize == 4 else _WIDE_DECODE_SAMPLES_F64
+    if out.shape[1] < min_samples:
         return None
     return bool(out.itemsize == 4 and out.strides[0] % 8 == 0 and out.ctypes.data % 8 == 0)
 

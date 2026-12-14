@@ -301,9 +301,9 @@ def test_relatedness_flags_move_auto_to_hratt(dataset, tmp_path, monkeypatch):
     assert seen["relatedness"] == "auto"
 
 
-def test_relatedness_threshold_alone_does_not_switch_auto(dataset, tmp_path, monkeypatch):
-    """The threshold is used only with a relatedness source, so alone it
-    must not move auto to hratt and must warn that it has no effect."""
+@pytest.mark.parametrize("option,value", [("threshold", 0.05), ("correction", "lambda")])
+def test_relatedness_option_requires_source(dataset, tmp_path, monkeypatch, option, value):
+    """Only a relatedness source can move auto to HRATT."""
     import mixmogam.association as association
     from mixmogam.results import GwasResult
 
@@ -314,39 +314,16 @@ def test_relatedness_threshold_alone_does_not_switch_auto(dataset, tmp_path, mon
     monkeypatch.setattr(association, "gwas", scan)
     base = ["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"],
             "--out", str(tmp_path / "out.csv")]
-    with pytest.warns(RuntimeWarning, match="relatedness-threshold has no effect"):
-        assert main([*base, "--relatedness-threshold", "0.05"]) == 0
+    flag = f"--relatedness-{option}"
+    with pytest.warns(RuntimeWarning, match=f"relatedness-{option} has no effect"):
+        assert main([*base, flag, str(value)]) == 0
     assert seen["method"] == "exact"
-    assert "relatedness_threshold" not in seen
+    assert f"relatedness_{option}" not in seen
     seen.clear()
-    assert main([*base, "--relatedness", "auto", "--relatedness-threshold", "0.05"]) == 0
+    assert main([*base, "--relatedness", "auto", flag, str(value)]) == 0
     assert seen["method"] == "hratt"
     assert seen["relatedness"] == "auto"
-    assert seen["relatedness_threshold"] == 0.05
-
-
-def test_relatedness_correction_alone_does_not_switch_auto(dataset, tmp_path, monkeypatch):
-    """The correction is used only with a relatedness source, so alone it
-    must not move auto to hratt and must warn that it has no effect."""
-    import mixmogam.association as association
-    from mixmogam.results import GwasResult
-
-    seen = {}
-    def scan(y, subset, **kwargs):
-        seen.update(kwargs)
-        return GwasResult(subset.chromosome, subset.position, np.ones(subset.n_variants), n=len(y))
-    monkeypatch.setattr(association, "gwas", scan)
-    base = ["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"],
-            "--out", str(tmp_path / "out.csv")]
-    with pytest.warns(RuntimeWarning, match="relatedness-correction has no effect"):
-        assert main([*base, "--relatedness-correction", "lambda"]) == 0
-    assert seen["method"] == "exact"
-    assert "relatedness_correction" not in seen
-    seen.clear()
-    assert main([*base, "--relatedness", "auto", "--relatedness-correction", "lambda"]) == 0
-    assert seen["method"] == "hratt"
-    assert seen["relatedness"] == "auto"
-    assert seen["relatedness_correction"] == "lambda"
+    assert seen[f"relatedness_{option}"] == value
 
 
 def test_relatedness_correction_none_without_source_warns(dataset, tmp_path, monkeypatch):

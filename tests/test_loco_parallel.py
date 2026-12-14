@@ -357,15 +357,15 @@ def test_sample_ranges_decode_the_same_values_in_float64(order, n_threads, weigh
     np.testing.assert_array_equal(unscaled, full[:, 3:10])
 
 
-@pytest.mark.parametrize("n", [4095, 4096, 4097, 4098, 4099, 8195])
+@pytest.mark.parametrize("n", [2047, 2048, 2049, 2050, 2051, 4095, 4096, 4097, 4098, 4099, 8195])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("n_threads", [1, 2])
 def test_wide_two_bit_decoder_matches_int8_decoding(monkeypatch, n, dtype, n_threads):
-    """The table-of-bytes decoder of two-bit rows (4,096 samples or more)
-    writes the values the int8 decoder writes, for every row width,
-    precision and thread count, whether float32 rows are 8-byte aligned
-    (16-byte copies) or not (8-byte copies); a strided output takes the
-    per-sample kernel with the same values."""
+    """The table-of-bytes decoder of two-bit rows (2,048 float32 or 4,096
+    float64 samples or more) writes the values the int8 decoder writes, for
+    every row width, precision and thread count, whether float32 rows are
+    8-byte aligned (16-byte copies) or not (8-byte copies); a strided output
+    takes the per-sample kernel with the same values."""
     if n_threads > 1:
         require_threads(n_threads)
     from mixmogam import _standardize
@@ -379,6 +379,8 @@ def test_wide_two_bit_decoder_matches_int8_decoding(monkeypatch, n, dtype, n_thr
     lut = rng.normal(size=(idx.size, 4)).astype(np.float32)
     lut[:, 3] = rng.normal(size=idx.size).astype(np.float32)  # the no-call value is used as given
     expected = _standardize.decode_table(G, idx, lut, np.empty((idx.size, n), dtype=dtype), n_threads)
+    min_samples = (_standardize._WIDE_DECODE_SAMPLES if dtype == np.float32
+                   else _standardize._WIDE_DECODE_SAMPLES_F64)
     calls = []
     for name in ("_decode_packed_wide", "_decode_packed_wide_parallel"):
         kernel = getattr(_standardize, name)
@@ -386,16 +388,47 @@ def test_wide_two_bit_decoder_matches_int8_decoding(monkeypatch, n, dtype, n_thr
                             lambda *args, kernel=kernel, name=name: calls.append(name) or kernel(*args))
     out = _standardize.decode_table(packed, idx, lut, np.empty((idx.size, n), dtype=dtype), n_threads)
     np.testing.assert_array_equal(out, expected)
-    assert len(calls) == (n >= _standardize._WIDE_DECODE_SAMPLES)
+    assert len(calls) == (n >= min_samples)
     # A float32 buffer offset by one value is not 8-byte aligned.
     flat = np.empty(idx.size * n + 1, dtype=dtype)
     shifted = flat[1:].reshape(idx.size, n)
     calls.clear()
     _standardize.decode_table(packed, idx, lut, shifted, n_threads)
     np.testing.assert_array_equal(shifted, expected)
-    assert len(calls) == (n >= _standardize._WIDE_DECODE_SAMPLES)
+    assert len(calls) == (n >= min_samples)
     strided = np.empty((idx.size, 2 * n), dtype=dtype)[:, ::2]
     calls.clear()
     _standardize.decode_table(packed, idx, lut, strided, n_threads)
     np.testing.assert_array_equal(strided, expected)
     assert not calls
+
+
+def test_wide_two_bit_decoder_all_bytes_signed_zero_and_parallel_tasks():
+    """Every byte value (0..255), remainder, float32 alignment, signed zero
+    and multi-task parallel decode matches the reference bit-for-bit."""
+    from mixmogam import _standardize
+    from mixmogam._packed import PackedCalls
+
+    pytest.importorskip("numba")
+    codes = np.tile(np.arange(256, dtype=np.uint8), 3)[None, :]
+    lut = np.array([[1.25, -2.5, 3.0, -0.0]], dtype=np.float32)
+    idx = np.array([0], dtype=np.int64)
+    for n in (2048, 2049, 2050, 2051):
+        packed = PackedCalls(codes[:, : (n + 3) // 4], n)
+        want = lut[0, [2, 3, 1, 0]][((codes[:, : (n + 3) // 4].T >> (2 * np.arange(4))) & 3).ravel()[:n]]
+        for off in (0, 1):
+            out = np.empty(n + 1, dtype=np.float32)[off : off + n].reshape(1, n)
+            _standardize.decode_table(packed, idx, lut, out, n_threads=1)
+            assert out.tobytes() == want.tobytes()
+
+    require_threads(4)
+    rng = np.random.default_rng(1214)
+    m = _standardize._PACKED_DECODE_ROWS * 4 + 1  # spans 5 parallel tasks
+    for n in (257, 2051):
+        data = rng.integers(0, 256, size=(m, (n + 3) // 4), dtype=np.uint8)
+        packed = PackedCalls(data, n)
+        rows = rng.permutation(m).astype(np.int64)
+        luts = rng.normal(size=(m, 4)).astype(np.float32)
+        serial = _standardize.decode_table(packed, rows, luts, np.empty((m, n), dtype=np.float32), n_threads=1)
+        parallel = _standardize.decode_table(packed, rows, luts, np.empty((m, n), dtype=np.float32), n_threads=4)
+        assert parallel.tobytes() == serial.tobytes()

@@ -403,7 +403,14 @@ def _retro_stats(st: _Setup, W: np.ndarray, retrospective: bool = False,
     for idx, g, Z64 in (() if fused is not None else st.lg.wide_slices(tile)):
         num[idx] = Z64 @ Wp[:, g]
         if retrospective:
-            z = Z64 if inv_s is None else Z64 * inv_s
+            # Z64 is wide_slices()'s scratch tile and is not used scaled again.
+            if inv_s is None:
+                z = Z64
+            elif Z64.flags.writeable:
+                Z64 *= inv_s
+                z = Z64
+            else:
+                z = Z64 * inv_s
             cu = z @ st.Q_raw
             zsq = np.einsum("ij,ij->i", z, z)
             zvar[idx] = (zsq - np.einsum("ij,ij->i", cu, cu)) / st.n_eff
@@ -1427,22 +1434,25 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     on all but one fold of the samples, and a sample's score for group c is
     its fold's fit without group c's variants (REGENIE's level-0 design).
     Covariate projection, the initial binary null fit, variance components
-    and prior selection still use the full cohort.
+    and model selection are shared across folds. The tuning holdout
+    samples individuals independently of the fold assignments.
     With strong structure each
     group's model is refitted without its variants instead (k x groups fits,
     ``extra["loco_refit"]``), since dropping one chromosome's share of a
-    genome-wide fit leaves ancestry in the residual; (2) U_j = (z'(y - b_c
-    P_c))^2 / (z'z s^2) scaled by lambda, with b_c the score's
-    least-squares coefficient kept in [0, 1] (its out-of-fold calibration
-    slope: an over-dispersed score is shrunk, none inflated). lambda = 1
+    genome-wide fit leaves ancestry in the residual. (2) For unweighted
+    quantitative traits, U_j = (z'(y - b_c P_c))^2 / (z'z s^2) scaled by
+    lambda. Here z is the genotype residual after covariate projection.
+    The least-squares slope b_c is fitted to out-of-fold scores over the
+    full cohort and kept in [0, 1]. Binary traits use a logistic slope
+    as described below. lambda = 1
     without strong structure; otherwise lambda = lambda' sum T / sum U over
     SNPs with lambda U < 6 and lambda' T < 6, where T are the ridge-score
     statistics and lambda' their GRAMMAR-Gamma calibration (the BOLT-LMM-inf
     constant). The phenotype is analysed on the unit-variance scale; effect
     sizes are returned in phenotype units. In-sample LOCO fits
     (``loco_folds=1``: this package's earlier default) absorb part of each effect into the score, which attenuates
-    effect estimates (by about a third in simulations, with unchanged
-    p-values there), and can give rare binary outcomes offsets that nearly
+    effect estimates (by about a third in simulations)
+    and can give rare binary outcomes offsets that nearly
     separate the cases.
 
     ``stage1`` selects the whole-genome predictor of (1e); see
@@ -1856,8 +1866,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     (conditional Hardy-Weinberg equilibrium); an intercept-only design
     uses empirical genotype frequencies. It gives both tails
     beyond +-|u| (``spa_two_sided="distance"``, as in SAIGE and REGENIE) or
-    twice the tail beyond u (``"doubled"``, LDAK's default: half the level
-    in each tail of a skewed null). lambda multiplies the statistic.
+    twice the tail beyond u (``"doubled"``, LDAK's default). The latter
+    targets half the level per tail. lambda multiplies the statistic.
     Effects are weighted least-squares slopes, multiplied by lambda under
     strong structure without ``relatedness`` (as LDAK-KVIK's step 2 reports
     lambda beta-hat; the per-dataset lambda is not in the standard errors).
@@ -1877,11 +1887,14 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     is "based on weighted linear regression". Step 2 refits the null
     logistic model per LOCO group with the logit-scale LOCO polygenic score
     as a covariate, its coefficient kept in [0, 1] as above
-    (``extra["offset_slope"]``; scores that anti-predict, or whose fit
-    fails, are dropped and counted in ``offsets_dropped``; in-sample scores
-    are fixed offsets) and tests the logistic score
-    z'a, a = w (y - mu) (w = 1 without weights), retrospectively as above,
-    with the genotype saddlepoint approximation above |z| =
+    (``extra["offset_slope"]``). A slope above one or a divergent fit
+    triggers a retry with a fixed offset. If that also fails, or the
+    score is collinear or has a nonpositive slope, the score is dropped
+    (counted in ``offsets_dropped``). In-sample scores are fixed offsets.
+    At convergence the adjusted score reduces to
+    z'a, a = w (y - mu) (w = 1 without weights). Check
+    ``extra["null_converged"]`` before interpreting the retrospective test.
+    The genotype saddlepoint approximation applies above |z| =
     ``spa_threshold`` (default 2; ``np.inf`` disables it). This variance
     does not trust the fitted probabilities, as the model-based variance
     sum mu (1 - mu) g~^2 does (design notes). Effects are one-step log odds
@@ -2312,7 +2325,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                 f"folds carry the tested variant into its LOCO score, which biases effects "
                 f"toward zero (mean squared relatedness to relatives in other folds "
                 f"{leak:.3f}; effects were 6-36% low at 0.2-0.9 in simulated families, <1% "
-                f"at 0.04). p-values are not affected. Family folds "
+                f"at 0.04). Family folds "
                 f"(relatedness_options['crossfit_folds'] = 'family', the default) avoid it",
                 RuntimeWarning, stacklevel=2)
     elif rel is not None and int(loco_folds) == 1 and rel_info.get("relatives_evidence"):
@@ -2994,9 +3007,8 @@ def _hratt_fit_scores(st: _Setup, ys: np.ndarray, h2j: np.ndarray, s2e: float, g
     residual (null lambda_GC 1.5-4.4 at Fst 0.15 without principal
     components, against 0.9-1.1 refitted). Each group's residual is then
     the projected phenotype less its score times the score's least-squares
-    coefficient kept in [0, 1] (``offset_slope``: its out-of-fold
-    calibration slope, which shrinks an over-dispersed score but never
-    undoes the prior's shrinkage). Without polygenic variance (all ``h2j``
+    coefficient fitted over all samples and kept in [0, 1]
+    (``offset_slope``). Without polygenic variance (all ``h2j``
     zero) every cross-fitted score and every hold-out prediction is zero.
     """
     n, G = st.lg.n, st.lg.n_groups

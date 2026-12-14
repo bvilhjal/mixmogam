@@ -430,3 +430,64 @@ def test_parallel_rows_are_exact_on_the_requested_workers(monkeypatch):
     assert requested == [2] and numba.get_num_threads() == before
     np.testing.assert_array_equal(parallel[0], serial[0])
     np.testing.assert_array_equal(parallel[1], serial[1])
+
+
+def test_empirical_four_point_cgf_matches_exact_enumeration_and_generic_oracle(monkeypatch, numpy_fallback):
+    from mixmogam import _spa
+
+    # Exact 64-state enumeration for three independent four-point draws.
+    a = np.array([0.5, -1.25, 0.875])
+    v = np.array([2.0, -1.0, 0.0, 0.5])
+    p = np.array([0.125, 0.5, 0.125, 0.25])
+    v = v - v @ p
+    idx = np.array(list(itertools.product(range(4), repeat=len(a))))
+    vals = v[idx] @ a
+    mass = p[idx].prod(axis=1)
+    for t in (-1.6, -0.125, 0.0, 0.55, 2.4):
+        weighted = np.exp(t * vals) * mass
+        norm = weighted.sum()
+        mean = weighted @ vals / norm
+        exact = np.array([np.log(norm), mean, weighted @ ((vals - mean) ** 2) / norm])
+        observed = np.array(_spa._cgf_empirical4(t, a, v, p))
+        np.testing.assert_allclose(observed, exact, atol=1e-13, rtol=1e-13)
+        np.testing.assert_array_equal(observed[1:], _spa._cgf12_empirical4(t, a, v, p))
+
+    # Direct bit-identity with generic _cgf/_cgf12 across zero slots, ties and zero weights.
+    rng = np.random.default_rng(116)
+    for k in range(100):
+        pk = rng.dirichlet(np.ones(4))
+        if k % 3:
+            pk[k % 4] = 0.0
+        pk /= pk.sum()
+        vk = rng.normal(size=4)
+        if k % 4 == 0:
+            vk[0] = vk[1]
+        vk -= pk @ vk
+        ak = rng.standard_normal(53)
+        ak[1] = 0.0
+        tk = float(rng.uniform(-20.0, 20.0))
+        assert np.array_equal(_spa._cgf_empirical4(tk, ak, vk, pk), _spa._cgf(tk, ak, vk, pk))
+        assert np.array_equal(_spa._cgf12_empirical4(tk, ak, vk, pk), _spa._cgf12(tk, ak, vk, pk))
+
+    # End-to-end spa_pvalue bit-identity across modes, solvers, threads and NumPy fallback.
+    a_big = rng.normal(size=83)
+    v_big = rng.normal(size=(32, 4))
+    f_big = rng.dirichlet([0.25, 0.25, 0.25, 0.25], size=32)
+    f_big[::2, 2] = 0.0
+    v_big[2::3, 2] = v_big[2::3, 0]
+    f_big /= f_big.sum(axis=1)[:, None]
+    u = rng.normal(0.0, 2.0 * np.sqrt(a_big.size), 32)
+    u[:4] = [0.0, 1e10, -1e10, 1e-4]
+    for mode in ("distance", "doubled"):
+        for newton in (False, True):
+            got = spa_pvalue(u, a_big, v_big, f_big, two_sided=mode, _newton=newton)
+            with monkeypatch.context() as patch:
+                patch.setattr(_spa, "_cgf_empirical4", _spa._cgf)
+                patch.setattr(_spa, "_cgf12_empirical4", _spa._cgf12)
+                want = spa_pvalue(u, a_big, v_big, f_big, two_sided=mode, _newton=newton)
+            assert got[0].tobytes() == want[0].tobytes() and got[1].tobytes() == want[1].tobytes()
+    fallback = numpy_fallback(_spa)
+    fb = fallback.spa_pvalue(u[:8], a_big, v_big[:8], f_big[:8])
+    ref = spa_pvalue(u[:8], a_big, v_big[:8], f_big[:8])
+    np.testing.assert_allclose(fb[0], ref[0], rtol=1e-13, atol=1e-13, equal_nan=True)
+    np.testing.assert_allclose(fb[1], ref[1], rtol=1e-13, atol=1e-13, equal_nan=True)

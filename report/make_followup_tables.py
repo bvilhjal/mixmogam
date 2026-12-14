@@ -26,33 +26,36 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def load(archive):
-    with open(archive / "aggregate.csv") as fh:
-        rows = list(csv.DictReader(fh))
+def load(rows):
     index = {}
     for r in rows:
         prev = None if r["prevalence"] in ("", "None") else float(r["prevalence"])
         key = (float(r["fst"]), r["architecture"], r["trait"], prev, r["scenario"], r["covariates"],
                r["method"], r["variant"], r["stratum"])
+        if key in index:
+            raise ValueError(f"Duplicate aggregate row for {key}")
         index[key] = r
     return index
 
 
 def get(index, cell, method, variant="p", stratum="maf>=0.01"):
-    return index.get((*cell, method, variant, stratum))
+    key = (*cell, method, variant, stratum)
+    if key not in index or int(index[key]["replicates"]) != 30:
+        raise ValueError(f"Expected 30 null replicates for {key}")
+    return index[key]
 
 
-def qtl_entries(archive):
-    """Per cell and method, the replicates' QTL records."""
-    out = {}
-    for path in sorted(archive.glob("fst*_rep*/*/summary.json")):
-        s = json.loads(path.read_text())
+def qtl_entries(summaries):
+    """Index the mixed cases once. Replicate identities come from the records."""
+    cases = {}
+    for s in summaries:
         c = s["config"]
         key = (c["fst"], c["architecture"], c["trait"], c["prevalence"], c["scenario"], c["covariates"])
-        for method, entry in s["methods"].items():
-            if "qtl" in entry:
-                out.setdefault(key, {}).setdefault(method, []).append(entry["qtl"])
-    return out
+        reps = cases.setdefault(key, {})
+        if c["rep"] in reps:
+            raise ValueError(f"Duplicate replicate {c['rep']} for {key}")
+        reps[c["rep"]] = s["methods"]
+    return cases
 
 
 def ratio(value):
@@ -67,7 +70,7 @@ def cell_label(cell):
             + (", PCs" if covariates == "c+PCs" else ""))
 
 
-def effect_rows(qtl):
+def effect_rows(qtl, biases):
     """Relative bias (MCSE) against the cell's estimand, and mean QTL chi2."""
     lines = []
     q, b = "quantitative", "binary"
@@ -78,26 +81,34 @@ def effect_rows(qtl):
     names = {"hratt": "HRATT", "hratt-insample": "in-sample scores", "hratt-w": "weighted HRATT",
              "wls-w": "weighted LS", "hratt-bin": "HRATT", "hratt-bin-insample": "in-sample scores",
              "hratt-bin-w": "weighted HRATT", "logistic": "logistic", "logistic-w": "weighted logistic"}
+    bias = {}
+    for row in biases:
+        key = (tuple(row["cell"]), row["method"], row["estimand"])
+        if key in bias or row["replicates"] != 10:
+            raise ValueError(f"Expected one F1 result with 10 replicates for {key}")
+        bias[key] = row
+    if set(qtl) != set(cells):
+        raise ValueError(f"Unexpected or missing mixed cells: {set(qtl) ^ set(cells)}")
     for cell in cells:
-        methods = qtl.get(cell, {})
-        if not methods:
-            continue
+        reps = qtl[cell]
+        if set(reps) != set(range(1, 11)):
+            raise ValueError(f"Expected replicates 1 to 10 for {cell}, got {sorted(reps)}")
         estimand = ("population_log_or" if cell[2] == b else
                     "within_slopes" if cell[0] > 0 else "population_slopes")
-        order = ([m for m in ("hratt", "hratt-insample", "hratt-w", "wls-w") if m in methods]
-                 if cell[2] == q else
-                 [m for m in ("hratt-bin", "hratt-bin-insample", "hratt-bin-w", "logistic", "logistic-w")
-                  if m in methods])
+        order = (("hratt", "hratt-insample", "hratt-w", "wls-w") if cell[2] == q else
+                 ("hratt-bin", "hratt-bin-insample", "hratt-bin-w", "logistic" if cell[4] == "S0" else "logistic-w"))
         for i, method in enumerate(order):
-            rel, chi2 = [], []
-            for e in methods[method]:
-                beta, truth = np.array(e["beta"]), np.array(e[estimand])
-                rel.append(float(beta @ truth / (truth @ truth)) - 1.0)
-                chi2.append(float(np.mean(e["chi2"])))
-            mcse = np.std(rel, ddof=1) / np.sqrt(len(rel)) if len(rel) > 1 else float("nan")
+            row = bias[cell, method, estimand]
+            chi2 = []
+            for rep, methods in reps.items():
+                entry = methods.get(method, {})
+                values = entry.get("qtl", {}).get("chi2", [])
+                if entry.get("rep") != rep or len(values) != 10 or not np.isfinite(values).all():
+                    raise ValueError(f"Expected 10 QTL for {cell}, {method}, replicate {rep}")
+                chi2.append(values)
             first = cell_label(cell) if i == 0 else ""
-            lines.append(f"{first} & {names[method]} & ${100 * np.mean(rel):+.1f}$ ({100 * mcse:.1f}) & "
-                         f"{np.mean(chi2):.1f} \\\\")
+            lines.append(f"{first} & {names[method]} & ${100 * row['relative_bias']:+.1f}$ "
+                         f"({100 * row['mcse']:.1f}) & {np.mean(chi2):.1f} \\\\")
         lines.append("\\addlinespace")
     return lines[:-1]
 
@@ -130,8 +141,6 @@ def calibration_rows(index):
                 common = get(index, cell, method, variant, "maf>=0.05")
                 low = get(index, cell, method, variant, "maf<0.05")
                 pooled = get(index, cell, method, variant)
-                if common is None:
-                    continue
                 first = cell_label(cell) if i == 0 else ""
                 lines.append(f"{first} & {label} & {float(common['lambda_gc']):.3f} & "
                              f"{ratio(float(low['rate_0.001']) / 1e-3)} & "
@@ -142,18 +151,26 @@ def calibration_rows(index):
 
 
 def main(archive=ARCHIVE):
-    index = load(archive)
-    outputs = {"followup_effects.tex": effect_rows(qtl_entries(archive)),
+    inputs = {}
+
+    def read(path):
+        data = path.read_bytes()
+        inputs[str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)] = hashlib.sha256(data).hexdigest()
+        return data
+
+    index = load(csv.DictReader(read(archive / "aggregate.csv").decode().splitlines()))
+    criteria = json.loads(read(archive / "criteria.json"))
+    paths = sorted(archive.glob("fst*_rep*/mixed_*/summary.json"))
+    qtl = qtl_entries(json.loads(read(path)) for path in paths)
+    outputs = {"followup_effects.tex": effect_rows(qtl, criteria["F1"]["all_methods"]),
                "followup_calibration.tex": calibration_rows(index)}
     for name, lines in outputs.items():
         (OUT / "tables" / name).write_text("\n".join(lines) + "\n")
-    criteria = json.loads((archive / "criteria.json").read_text())
     manifest = {"purpose": "Render measured evidence only; no simulation or fitting",
                 "generator_sha256": sha256(Path(__file__)),
                 "criteria_pass": {k: v.get("pass") for k, v in criteria.items()
                                   if isinstance(v, dict) and "pass" in v},
-                "inputs": {str(p.relative_to(ROOT) if p.is_relative_to(ROOT) else p): sha256(p)
-                           for p in (archive / "aggregate.csv", archive / "criteria.json")},
+                "inputs": inputs,
                 "outputs": {f"report/tables/{n}": sha256(OUT / "tables" / n) for n in outputs}}
     (OUT / "followup_table_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 

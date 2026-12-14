@@ -235,3 +235,73 @@ def test_he_products_stack_alphas_like_per_alpha_products(n, packed, weighted, t
         else:
             _assert_same(np.asarray(got["variance_fit"][key], dtype=float),
                          np.asarray(value, dtype=float))
+
+
+def test_step2_wide_slices_reuse_writable_scratch_and_guard_readonly(monkeypatch):
+    """Binary score_pass and weighted _retro_stats reuse writable wide_slices
+    buffers in place and fall back cleanly on read-only tiles."""
+    from mixmogam._binary import group_null_fits, score_pass
+
+    rng = np.random.default_rng(1214)
+    n, m = 96, 80
+    G = rng.binomial(2, rng.uniform(0.08, 0.5, m), size=(n, m)).astype(np.int8)
+    gt = Genotypes(G, chromosome=np.repeat([1, 2], m // 2), packed=True)
+    X = rng.normal(size=(n, 2))
+    y_q = G[:, :5].sum(axis=1) * 0.2 + rng.normal(size=n)
+    w = np.exp(rng.normal(0.0, 0.4, n))
+    st_w = twostep._setup(y_q, gt, X, 16, 64, trait="quantitative", sample_weights=w)
+    W = rng.normal(size=(n, st_w.lg.n_groups))
+
+    # Weighted _retro_stats: verify writable tile is overwritten in place and matches read-only tile.
+    seen_writable = []
+    orig_wide = st_w.lg.wide_slices
+
+    def spy_writable(rows):
+        for idx, g, z in orig_wide(rows):
+            before = z.copy()
+            seen_writable.append((z, before))
+            yield idx, g, z
+
+    def spy_readonly(rows):
+        for idx, g, z in orig_wide(rows):
+            ro = z.copy()
+            ro.flags.writeable = False
+            yield idx, g, ro
+
+    with monkeypatch.context() as patch:
+        patch.setattr(st_w.lg, "wide_slices", spy_writable)
+        got_w = _retro_stats(st_w, W, retrospective=True)
+    assert seen_writable and any(not np.array_equal(z, b) for z, b in seen_writable)
+    with monkeypatch.context() as patch:
+        patch.setattr(st_w.lg, "wide_slices", spy_readonly)
+        ref_w = _retro_stats(st_w, W, retrospective=True)
+    for key in ("chi2", "num", "V", "chi2_retro", "rho"):
+        np.testing.assert_array_equal(got_w[key], ref_w[key])
+
+    # Binary score_pass: verify writable tile is squared in place and matches read-only tile.
+    y_b = (y_q > np.median(y_q)).astype(float)
+    st_b = twostep._setup(y_b, gt, X, 16, 64, trait="binary")
+    fits = group_null_fits(y_b, st_b.X_raw, np.zeros((n, st_b.lg.n_groups)))
+    seen_bin = []
+    orig_bin_wide = st_b.lg.wide_slices
+
+    def spy_bin_writable(rows):
+        for idx, g, z in orig_bin_wide(rows):
+            seen_bin.append((z, z.copy()))
+            yield idx, g, z
+
+    def spy_bin_readonly(rows):
+        for idx, g, z in orig_bin_wide(rows):
+            ro = z.copy()
+            ro.flags.writeable = False
+            yield idx, g, ro
+
+    with monkeypatch.context() as patch:
+        patch.setattr(st_b.lg, "wide_slices", spy_bin_writable)
+        got_b = score_pass(st_b.lg, y_b, st_b.X_raw, fits, Q=st_b.Q_raw)
+    assert seen_bin and any(np.allclose(z, b * b) for z, b in seen_bin)
+    with monkeypatch.context() as patch:
+        patch.setattr(st_b.lg, "wide_slices", spy_bin_readonly)
+        ref_b = score_pass(st_b.lg, y_b, st_b.X_raw, fits, Q=st_b.Q_raw)
+    for key in ("U", "J", "zvar", "rho"):
+        np.testing.assert_array_equal(got_b[key], ref_b[key])

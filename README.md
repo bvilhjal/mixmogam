@@ -61,9 +61,11 @@ gwas(y, gt, X, method="hratt", sample_weights=w)      # e.g. 1 / P(participation
 ```
 
 For binary traits, step 2 fits a logistic null for each LOCO group. By
-default the cross-fitted score enters with a coefficient in [0, 1]. Zero
-drops the score and one uses the score as a fixed offset. In-sample scores
-always enter as fixed offsets. With covariates, the saddlepoint tail uses
+default the cross-fitted score enters with a coefficient in [0, 1]. A
+nonpositive slope drops the score. A slope above one or a divergent fit
+triggers a retry with a fixed offset. In-sample scores always enter as
+fixed offsets. Check `result.extra["null_converged"]` before interpreting
+the score tests. With covariates, the saddlepoint tail uses
 sample-specific allele frequencies and assumes conditional Hardy-Weinberg equilibrium, so include
 ancestry covariates when weights or case fractions vary with ancestry. Binary
 effects are one-step approximations, not fitted logistic effects. The weighted
@@ -75,12 +77,12 @@ re-scored the same panels, traits and samples (regenerated from the first run's 
 genotype hashes match), plus new Fst 0.05 and principal-component cells, with the revised
 2.0.0.dev6 code, and passed five of its own seven pre-registered criteria.
 With cross-fitted scores, unweighted quantitative effects in these unrelated samples were
-within 2% of the population slopes when there was no selection on the outcome (-2.0% to
+within about 2% of the target slopes when there was no selection on the outcome (-2.0% to
 +0.9%; in-sample scores were 28-34% low on the same cells and 36% low under selection on
 the outcome). Weighted effects were 5.4% low under selection on the outcome (Monte Carlo
 SE 2.1%; weighted least squares was 4.0% low on the same samples), the criterion's one
 failed cell, and 5.5% low at F_ST 0.05 without principal components (Monte Carlo SE
-2.6%, within-population slopes; not a prespecified cell). Binary one-step effects were within 3% in
+2.6%, within-population slopes; not a prespecified cell). Binary one-step effects were within about 3% in
 those cells, with Monte Carlo SEs of 4-9%. A one-step log odds ratio approaches e^beta - 1
 for a rare risk allele and a rare outcome, so it overstates larger effects: for a 5% allele
 at 5% prevalence it was 18% above the fitted logistic effect at odds ratio 1.5 and 31% above
@@ -153,8 +155,9 @@ samples without population structure; no archived benchmark tests it yet. Under 
 above 0.125, or even above full-sib kinship (0.25), and drop those relatives from Phi (the LOCO refit may
 still fire on pre-floor pairs). In that case supply a pedigree or pairs
 (e.g. KING run within ancestry groups) instead of `"auto"`.
-With relatives, the cross-fitted LOCO scores keep each family in one fold (since 2.3.0):
-folds that split families let each sample's score read its relatives' phenotypes, which
+With relatives, the default keeps each family in one fold. If the largest family
+exceeds n/(2k) for k folds, HRATT warns and falls back to random folds.
+Splitting families lets each sample's score read its relatives' phenotypes, which
 carry the tested variant. In review simulations random-fold effects were 16–27% below
 the true effects in sibships of four. In follow-up simulations with both parents
 genotyped (h² = 0.6, household c² = 0.2), they were 28–36% smaller than the exact

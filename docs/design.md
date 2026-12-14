@@ -335,13 +335,13 @@ c² = 0.2), random-fold effects were 28–36% smaller than the exact LMM's.
 With family folds the mean slope against the exact LMM was 0.976 (Monte
 Carlo standard error 0.016 over eight seeds). The follow-up simulation
 outputs are outside this repository. Since 2.3.0
-the folds keep each family whole whenever relatives are supplied or detected
-(`relatedness_options["crossfit_folds"] = "family"`): cross-fitting needs
-independent units, and with relatives those are families.
+the default keeps detected families together
+(`relatedness_options["crossfit_folds"] = "family"`). If the largest
+component exceeds n/(2k), HRATT warns and uses random folds.
 
 Each group's score enters with its own least-squares coefficient (logistic for
-binary traits), kept in [0, 1]. This out-of-fold slope shrinks an
-over-dispersed score but never undoes the prior's shrinkage; with h2 near zero
+binary traits), kept in [0, 1]. This slope is fitted over the full cohort
+to the out-of-fold predictions. With h2 near zero
 an unrestricted slope reached 1,000. Binary scores whose fitted coefficient
 exceeds one, or whose fit with the score as a covariate diverges, enter as
 fixed offsets (coefficient one). A group's score is dropped when it
@@ -350,9 +350,9 @@ fixed-offset fit also diverges.
 
 An in-sample fit (`loco_folds=1`) puts a fraction near
 df/n of each sample's own phenotype into its score.
-- It absorbs that fraction of every association. Effects were a third too
-  small in simulations; p-values were unaffected because the residual
-  variance shrinks with them.
+- Effects were about a third too small in simulations. A common residual
+  scale cancels from the standardized score. A fitted predictor can also
+  change the residual's direction and the resulting p-value.
 - For a rare binary outcome a case's working response is about 1/mu0, so the
   same absorption gives cases offsets of tens of logit units. At 1% prevalence
   2 of 30 null replicates stopped with a separation error, the per-group null
@@ -363,23 +363,22 @@ df/n of each sample's own phenotype into its score.
 
 A fold's samples are excluded from the fit of marker effects. Their outcomes
 still enter the full-cohort covariate adjustment, the initial binary null fit,
-the variance components and prior selection. Cross-fitting therefore reduces
+the variance components and model selection. The tuning holdout samples
+individuals and can split families. Cross-fitting therefore reduces
 self-prediction without making scores independent of held-out outcomes. In the
 pilots, it reduced effect attenuation and extreme null offsets.
 
-The attenuation and its removal by cross-fitting are archived
-(`benchmarks/results/20261005-hratt-weights-binary/`, -32% to -36% in-sample;
-`benchmarks/results/20261006-hratt-followups/`: unweighted HRATT -2.0% to
-+0.9% cross-fitted; weighted HRATT -5.4% (MCSE 2.1) under selection on the
-outcome, S3, where criterion F1 failed, and -5.5% at Fst 0.05 without PCs).
+The [paired comparison](../report/mixmogam_report.pdf) gives the effects
+with and without outcome selection in Table 19. Under outcome selection
+(S3) unweighted HRATT was 8.2% low and weighted HRATT was 5.4% low
+(MCSE 2.1), failing criterion F1.
 The REML median of 0.10 (up to 1.0) is archived in
 `20261005-hratt-weights-binary` (`null_binary0.01_S0`, `hratt-bin.extra.h2`,
 28 replicates, in-sample scores), as are the 2 separation failures.
 
 Dropping a group's share of a genome-wide fit (REGENIE's approximate LOCO)
-costs five fits rather than five per group. Without structure it matched
-per-group refits (null lambda_GC 0.975-1.023 against 0.975-1.018, with the
-same QTL effects and power; mixmogam's internal simulations, not archived).
+costs five fits in total. Without structure, unarchived simulations gave
+null lambda_GC 0.975–1.023 against 0.975–1.018 for per-group refits.
 REGENIE validated it with the top principal component among the covariates.
 Under strong structure without PCs it fails: a genome-wide fit spreads the ancestry signal over every
 chromosome, so dropping one chromosome's share leaves ancestry in its
@@ -507,12 +506,13 @@ relatives only when the folds keep families whole, above):
 1. Done (`benchmarks/results/20261006-hratt-followups/`, replicated in
    `20261008-hratt-followups-builtin-pcs/`): against in-sample scores
    (`loco_folds=1`, which is HRATT without LDAK-KVIK's effect calibration,
-   not LDAK-KVIK) on identical samples, cross-fitting removed the
+   not LDAK-KVIK) on identical samples, cross-fitting reduced the
    attenuation of unweighted HRATT (in-sample -28% to -34%, cross-fitted
    -2.0% to +0.9% without selection on the outcome; -36% and -8.2% with it;
-   -31.8% and -0.6% on 8 October), left power unchanged
-   (ratio 0.999-1.009; 1.003, MCSE 0.004 on 8 October) and cost 1.08-1.11
-   times the time. Weighted HRATT stayed 5.4% low under selection on the
+   -31.8% and -0.6% on 8 October). The mean paired QTL χ² ratio was
+   0.999–1.009 (1.003, MCSE 0.004 on 8 October). Some threshold decisions
+   changed. Cross-fitting took 1.08–1.11 times as long as in-sample fitting.
+   Weighted HRATT stayed 5.4% low under selection on the
    outcome. No improvement over LDAK-KVIK, which adds its own effect
    calibration, is claimed or tested here.
 
@@ -617,7 +617,10 @@ one. The logistic solver checks convergence on the fitted logits so changing
 covariate units does not change the stopping rule. It treats a fitted
 covariate contribution above 30 in absolute logit units as a warning sign
 of separation and rejects the fit. This conservative numerical check can
-also reject an extreme finite fit.
+also reject an extreme finite fit. The identity U = z'a assumes the
+logistic score equations hold. If `null_converged` is false, the
+adjustment in U can persist and the saddlepoint reconstruction can differ
+from the raw genotype sum.
 
 zvar is the unweighted genotype variance after covariates, and rho_j the ratio
 of the a^2-weighted to the plain mean of the samples' binomial genotype
@@ -661,7 +664,8 @@ epsilon_1 = lambda beta-hat (the per-dataset lambda is not in their standard
 errors); with `relatedness=` they are not lambda-scaled, and under `"gls"`
 they are GLS slopes. Binary ones are one-step log-odds approximations U / J,
 with null-score standard errors sqrt(V / lambda) / J that do not depend on the
-tail rule. They are not fitted logistic MLEs: for a rare risk allele and a rare
+tail rule. J profiles out the covariates and, when its slope is freely
+fitted, the LOCO score. For a rare risk allele and a rare
 outcome U / J tends to e^beta - 1, so larger effects are overstated (for a 5%
 allele at 5% prevalence, 18% above the same model's MLE at odds ratio 1.5 and
 31% at 2; 2-14% at 20% prevalence; 0-3% low at 50%; review simulations
@@ -673,8 +677,8 @@ traits, as are `alpha_method="reml"` and `heritability_method="reml"` with
 weights; `heritability_method="he"` requires `alpha_method="he"`.
 
 `spa_two_sided="doubled"` doubles the tail beyond the score (LDAK's default)
-instead of adding both tails at +-|u| (SPAtest, SAIGE, REGENIE), putting
-alpha/2 in each tail of a skewed null. The
+instead of adding both tails at +-|u| (SPAtest, SAIGE, REGENIE). It targets
+alpha/2 per tail, which discrete scores can undershoot. The
 [first validation](../benchmarks/results/20261005-hratt-weights-binary/README.md)
 (`benchmarks/hratt_weights_binary_plan.md`) found low-frequency tails
 5.75-fold at 1e-3 at Fst 0.05 when the weights depended on ancestry, and

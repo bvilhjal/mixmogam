@@ -97,6 +97,53 @@ def _cgf12(t, a, v, p):
     return k1, k2
 
 
+def _cgf_empirical4_eval(t, a, v, p, need_k0):
+    """Shared four-slot empirical CGF kernel for pooled (1-D) frequencies ``p``
+    and already-centered support ``v``. Hoists the active-support extrema out
+    of the sample loop and avoids exp(0) at the maximizing term while keeping
+    the exact summation order of :func:`_cgf`."""
+    k0 = 0.0
+    k1 = 0.0
+    k2 = 0.0
+    vmin = math.inf
+    vmax = -math.inf
+    for k in range(4):
+        if p[k] > 0:
+            vmin = min(vmin, v[k])
+            vmax = max(vmax, v[k])
+    for i in range(a.size):
+        x = t * a[i]
+        top = x * (vmax if x >= 0.0 else vmin)
+        s0 = 0.0
+        s1 = 0.0
+        s2 = 0.0
+        for k in range(4):
+            if p[k] > 0:
+                vk = v[k]
+                term = x * vk
+                e = p[k] if term == top and math.isfinite(top) else p[k] * math.exp(term - top)
+                s0 += e
+                s1 += e * vk
+                s2 += e * vk * vk
+        mean = s1 / s0
+        if need_k0:
+            k0 += top + math.log(s0)
+        k1 += a[i] * mean
+        k2 += a[i] * a[i] * (s2 / s0 - mean * mean)
+    return k0, k1, k2
+
+
+def _cgf_empirical4(t, a, v, p):
+    """K, K' and K'' for a shared four-point empirical genotype support."""
+    return _cgf_empirical4_eval(t, a, v, p, True)
+
+
+def _cgf12_empirical4(t, a, v, p):
+    """K' and K'' of :func:`_cgf_empirical4` (no logarithm)."""
+    _, k1, k2 = _cgf_empirical4_eval(t, a, v, p, False)
+    return k1, k2
+
+
 def _support(a, v, p):
     """Infimum and supremum of S (the limits of K' at -inf and +inf)."""
     if p.ndim == 2:
@@ -363,6 +410,9 @@ def _rows_parallel(cgf, cgf12, support, a, values, freqs, x, k2_0, out_up, out_l
 if HAS_NUMBA:
     _cgf = njit(cache=True)(_cgf)
     _cgf12 = njit(cache=True)(_cgf12)
+    _cgf_empirical4_eval = njit(inline="always", cache=True)(_cgf_empirical4_eval)
+    _cgf_empirical4 = njit(cache=True)(_cgf_empirical4)
+    _cgf12_empirical4 = njit(cache=True)(_cgf12_empirical4)
     _support = njit(cache=True)(_support)
     _binomial_cgf = njit(cache=True)(_binomial_cgf)
     _binomial_cgf12 = njit(cache=True)(_binomial_cgf12)
@@ -465,8 +515,8 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
     the CGF variance over the test's) applied to the statistic, as SAIGE
     applies its variance ratio. ``two_sided="distance"`` adds the tails
     beyond +-|u|, as SPAtest, SAIGE and REGENIE do; ``"doubled"`` doubles
-    the tail beyond u (at most one), LDAK's default, which puts half the
-    level in each tail of a skewed null. ``n_threads`` > 1 evaluates the
+    the tail beyond u (at most one), LDAK's default. This targets half
+    the level per tail. ``n_threads`` > 1 evaluates the
     variants on up to that many Numba workers, with unchanged values.
     ``_newton=False`` keeps the earlier bracket search for the saddlepoint;
     :func:`_binomial_spa` uses it for scores near zero and support
@@ -505,7 +555,9 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
         np.broadcast_to(np.asarray(var_ratio, dtype=np.float64), (k,))))
     up, lo = np.empty(k), np.empty(k)
     both = two_sided == "distance"
-    args = (_cgf, _cgf12, _support, a, values, freqs, x, k2_0, up, lo, both, bool(_newton))
+    cgf, cgf12 = ((_cgf_empirical4, _cgf12_empirical4)
+                  if not conditional and values.shape[1] == 4 else (_cgf, _cgf12))
+    args = (cgf, cgf12, _support, a, values, freqs, x, k2_0, up, lo, both, bool(_newton))
     if n_threads > 1 and HAS_NUMBA:
         from mixmogam._vb import _numba_thread_limit
         with _numba_thread_limit(min(n_threads, max(k, 1))):

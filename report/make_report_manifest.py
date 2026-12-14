@@ -17,15 +17,23 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def update_report(rebuild_pdf, staging):
+def update_report(rebuild_pdf, staging, *, unreleased=False):
     source = REPORT / "mixmogam_report.tex"
     tex = source.read_text()
     revision = re.search(r"^\\date\{([^\\}\n]+)", tex, re.MULTILINE).group(1)
     version_text = (ROOT / "mixmogam/__init__.py").read_text()
     version = re.search(r'^__version__ = "([^"]+)"', version_text, re.MULTILINE).group(1)
     changelog = ROOT / "CHANGELOG.md"
-    release = re.search(r"^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$", changelog.read_text(), re.MULTILINE)
-    if release is None or release.group(1) != version:
+    history = changelog.read_text()
+    release = re.search(r"^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$", history, re.MULTILINE)
+    if unreleased:
+        from packaging.version import Version
+
+        dev = Version(version)
+        if (not release or not dev.is_devrelease or dev <= Version(release.group(1))
+                or "## [Unreleased]" not in history[:release.start()].splitlines()):
+            raise SystemExit("Expected an [Unreleased] section and a development version newer than the latest release.")
+    elif release is None or release.group(1) != version:
         raise SystemExit(f"The latest release in CHANGELOG.md must match the package version ({version}).")
 
     sources = [source]
@@ -82,8 +90,10 @@ def update_report(rebuild_pdf, staging):
         "revision": revision,
         "recorded_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "package_version": version,
+        "unreleased": unreleased,
         "parent_commit": parent,
-        "release_changelog": {"path": str(changelog.relative_to(ROOT)), "released_on": release.group(2)},
+        "release_changelog": {"path": str(changelog.relative_to(ROOT)), "version": release.group(1),
+                              "released_on": release.group(2)},
         "benchmark_package_version": "2.0.0.dev8",
         "benchmark_commit": "d550c41212fb4eca72858893d7ef7c6b89d4398a",
         "scalability_benchmark": {
@@ -114,9 +124,10 @@ def update_report(rebuild_pdf, staging):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rebuild-pdf", action="store_true", help="Compile the manuscript with Tectonic.")
+    parser.add_argument("--unreleased", action="store_true", help="Record a development build after the last dated release.")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=REPORT) as staging:
-        update_report(args.rebuild_pdf, Path(staging))
+        update_report(args.rebuild_pdf, Path(staging), unreleased=args.unreleased)
 
 
 if __name__ == "__main__":

@@ -382,8 +382,10 @@ class LocoGenotypes:
 
     def wide_slices(self, rows: int):
         """:meth:`raw_slices` in float64: rows decoded straight to float64
-        into one reused buffer. The values are the storage-precision rows
-        widened, without a storage-precision copy first."""
+        into one reused scratch buffer (overwritten on the next iteration, so
+        callers may modify the yielded slice in place). The values are the
+        storage-precision rows widened, without a storage-precision copy
+        first."""
         self._check_source()
         rows = max(1, int(rows))
         largest = max((idx.size for idx, _ in self._blocks), default=1)

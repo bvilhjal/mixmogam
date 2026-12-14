@@ -6,12 +6,12 @@ behind mixmogam, the evidence for it and six research priorities; the
 [design notes](../docs/design.md) describe the methods and the
 [changelog](../CHANGELOG.md) the release history.
 
-Figure 1 of the manuscript shows the four association methods, what they
-share, and the one step where they differ: how each forms a variant's test
-denominator. The 4 December 2026 revision added that figure and a short
-description of HRATT's steps (Section 2.3) and shortened the abstract. It
-uses the existing benchmark archives, the most recent from mixmogam
-2.3.0.dev5; the changelog records later software changes.
+Figure 1 compares the four methods' predictors, variance fits and test
+denominators. Only HRATT accepts sampling weights and binary outcomes.
+The 14 December 2026 revision distinguishes mean QTL signal from discovery
+counts, separates pooled and frequency-specific tails and identifies when
+`bolt` used the mixture. The most recent benchmark archive is from
+mixmogam 2.3.0.dev5. The changelog records later software changes.
 
 The evidence includes simulations in which every mixmogam method reads the same
 inputs, paired workloads at 50,000 samples, repeated 100,000-sample timings of
@@ -19,8 +19,10 @@ HRATT-HE and BOLT-style inf, the
 prespecified validation of HRATT's case-control and weighted tests
 (Sections 2.13, 4.11) and of cross-fitted scores and covariate-specific
 genotype distributions (2.14, 4.12), and a positive-control check on the
-bundled RegMap panel (4.13), which found six of seven known major genes with
-every method and failed its criterion on MOT1. The abstract keeps the failed
+bundled RegMap panel (4.13). Exact LOCO, BOLT-style inf, HRATT and OLS
+with ten PCs recovered six of seven prespecified trait–gene pairs
+covering five of six distinct genes. RPM1 occurs twice.
+All missed MOT1 on the raw scale. The abstract keeps the failed
 weighted-effect and runtime criteria. Section 4.14 reports the 29 October
 reruns with `2.0.0.dev8` at commit `d550c412`, in which the confounded
 calibration fits and four Atwell HRATT scans had non-converged stages. Their
@@ -48,7 +50,7 @@ fit peaked at 3.10 GiB. Table 25 compares peak RSS across three PGEN
 readers for the 500,000-sample scan from a saved fit.
 [Rerun evidence](../benchmarks/results/20261119-dev5-rerun/README.md)
 
-[![Figure 9. Peak resident memory for the 20,000-variant sample-size ladder.](figures/rerun_peak_rss.png)](figures/rerun_peak_rss.pdf)
+[![Figure 9. Process peak RSS for the 20,000-variant sample-size ladder in 2.3.0.dev5.](figures/rerun_peak_rss.png)](figures/rerun_peak_rss.pdf)
 
 Each result keeps the package version it ran with. The earlier phensim,
 HE/REML and 20,000-variant results are 2.0.0.dev6 reruns on the archived
@@ -58,6 +60,8 @@ average below 5. Timings across days include host-condition differences.
 Runs archived before HRATT was named keep its earlier name, so archive IDs
 containing `kvik` (for example `20261006-phensim-kvik-dev6`) hold mixmogam's
 HRATT runs; any external-program outputs inside them are provenance only.
+
+**Table 1. Evidence by archive and workload**
 
 | Evidence | Archive under `benchmarks/results/` | Interpretation |
 |---|---|---|
@@ -119,15 +123,25 @@ The manuscript and its generated displays cover mixmogam's own methods only.
 Historical benchmark archives are kept unchanged for provenance; external-program
 runs inside them are not used.
 
-From the repository root, rebuild the PDF and record its inputs with Tectonic
-and Poppler's `pdfinfo`. The PDF uses the checked-in tables and figures. To
-regenerate the November displays from the archived data, run the two
-Matplotlib generators first.
+From the repository root, use Tectonic and Poppler's `pdfinfo` with the
+checked-in tables and figures. This development checkout also needs the
+Python `packaging` library for version comparison.
+
+```sh
+python report/make_report_manifest.py --unreleased --rebuild-pdf
+```
+
+For a dated release, omit `--unreleased`. The default checks that the
+package version matches the latest dated changelog entry. Development
+builds require an `[Unreleased]` section and a newer development version.
+The manifest records the working version and the last release separately.
+
+To regenerate the November displays, run these Matplotlib generators
+before the build.
 
 ```sh
 python report/make_scalability_displays.py
 python report/make_rerun_displays.py
-python report/make_report_manifest.py --rebuild-pdf
 ```
 
 To regenerate earlier displays from their own archives, use the following
@@ -146,6 +160,12 @@ python report/make_atwell_table.py
 python report/make_dev8_benchmark_tables.py
 ```
 
+For Table 19, `make_followup_tables.py` reads relative bias and Monte Carlo
+SE from F1 for the stated estimand and mean QTL statistics from the 90
+mixed-case summaries. It checks all ten replicate identities per cell and
+hashes the summaries alongside `criteria.json` and `aggregate.csv`. Table 20
+uses the pooled null counts and rates for 30 replicates per cell.
+
 Figures and tables must stay beside the LaTeX source. The figure script reads
 the archived CSVs and renders only mixmogam's methods; each `make_*` script
 writes a `*_manifest.json` with its input and output hashes. The earlier
@@ -158,6 +178,12 @@ HAPNEST step needs those BED inputs, so neither a public checkout nor the
 authoring machine can now finish that step without regenerating them (the
 HAPNEST table reproduces byte-identically from the archived files when the
 missing inputs are skipped; 16 November review).
+For the HAPNEST dev6 reruns, read `rerun.json` (`original_args`) and each
+panel's `case.json` for the generation settings. The `args` in
+`environment.json` record rerun command defaults, including an unused
+800-sample panel. The actual panels had 10,000 or 50,000 samples and
+12,000 markers.
+
 The HAPNEST table in this revision was rendered from the archived
 `replicates.csv` files with the reruns' recorded hash checks. After the
 BOLT-style relabel only the generator hash in `hapnest_manifest.json` was
@@ -172,8 +198,8 @@ exactly.
 version checked against the changelog, and the versions used for the
 archived benchmarks. It hashes the PDF, the LaTeX source and its displays,
 the benchmark manifests, and associated documentation and generators. Use
-`python report/make_report_manifest.py` to refresh those hashes after a
-metadata or documentation change. That command checks both the PDF and its
+the same build command without `--rebuild-pdf` to refresh those hashes
+after a metadata or documentation change. It checks both the PDF and its
 LaTeX inputs against the recorded build. Use `--rebuild-pdf` after editing
 the manuscript or its displays.
 

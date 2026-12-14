@@ -248,7 +248,9 @@ def score_pass(lg, y, X, fits, weights=None, s=None, Q=None, cache=None) -> dict
         side, sq, M, Xr, a2, ancestry = cache["binary_side"]
         P = Z64 @ side
         cu = Z64 @ basis
-        S = (Z64 * Z64) @ sq
+        # Z64 is wide_slices()'s scratch tile and is not used unsquared again.
+        Z2 = np.square(Z64, out=Z64) if Z64.flags.writeable else Z64 * Z64
+        S = Z2 @ sq
         zr, H = P[:, 0], P[:, 1:]
         MH = H @ M
         U[idx] = zr - MH @ Xr
