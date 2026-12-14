@@ -9,11 +9,10 @@ and the memory bound of the hard-call build (no n x k float block).
 
 import tracemalloc
 import warnings
+from importlib.util import find_spec
 
 import numpy as np
 import pytest
-
-pytestmark = pytest.mark.external
 
 from mixmogam import _ld8, stage1, twostep
 from mixmogam._packed import PackedCalls
@@ -22,7 +21,13 @@ from tests._families import family_panel
 from tests.test_stage1_hm3 import _hm3_trait_panel, hm3map  # noqa: F401  (fixture)
 from tests.test_stage1_subset import ld_panel
 
-ldpred3 = pytest.importorskip("ldpred3")
+
+def needs_ldpred3(test):
+    """Mark a test that fits with, or compares against, the private ldpred3
+    package: `external` (CI's external job installs it) and skipped without it.
+    The _ld8 algebra and the stage-1 gates in this file run without ldpred3."""
+    test = pytest.mark.skipif(find_spec("ldpred3") is None, reason="needs the private ldpred3 package")(test)
+    return pytest.mark.external(test)
 
 
 def _missing(G, rate, seed):
@@ -96,7 +101,12 @@ def test_monomorphic_and_quantize_convention():
     R = np.array([[1.0, 0.5039, -1.2], [0.5039, 1.0, 0.0], [-1.2, 0.0, 1.0]])
     Q = _ld8.quantize_d8(R)
     assert Q[0, 1] == 64 and Q[0, 2] == -127 and np.all(np.diag(Q) == 127)
+
+
+@needs_ldpred3
+def test_quantize_matches_ldpred3():
     from ldpred3._common import _quantize_dense
+    R = np.array([[1.0, 0.5039, -1.2], [0.5039, 1.0, 0.0], [-1.2, 0.0, 1.0]])
     Rs = np.clip(R, -1, 1)
     assert np.array_equal(_quantize_dense(Rs.astype(np.float32)), _ld8.quantize_d8(Rs))
 
@@ -169,6 +179,7 @@ def _corr(a, b):
     return np.corrcoef(a[ok], b[ok])[0, 1]
 
 
+@needs_ldpred3
 def test_default_ld_is_the_unchanged_float32_path(trait_panel):
     gt, y, X = trait_panel
     a = _hratt(y, gt, X, stage1="ldpred3-inf", stage1_kwargs={"block_size": 200})
@@ -180,6 +191,7 @@ def test_default_ld_is_the_unchanged_float32_path(trait_panel):
     assert "stage1_info" not in e.extra and "stage1" not in e.extra
 
 
+@needs_ldpred3
 @pytest.mark.parametrize("method", ["ldpred3-inf", "ldpred3-lassosum2"])
 def test_d8_backends_agree_with_float32_and_enet(trait_panel, method):
     gt, y, X = trait_panel
@@ -197,6 +209,7 @@ def test_d8_backends_agree_with_float32_and_enet(trait_panel, method):
     assert _corr(enet, _chi2(out["d8-hardcall"])) > 0.95
 
 
+@needs_ldpred3
 @pytest.mark.parametrize("method", ["ldpred3-inf", "ldpred3-lassosum2"])
 @pytest.mark.parametrize("ld", ["f32", "d8-hardcall"])
 def test_model_snps_and_relatedness_with_ldpred3(method, ld):
@@ -214,6 +227,7 @@ def test_model_snps_and_relatedness_with_ldpred3(method, ld):
     assert np.all(np.isfinite(_chi2(r2)))
 
 
+@needs_ldpred3
 def test_model_snps_hm3_with_ldpred3(hm3map):  # noqa: F811
     from mixmogam._hm3 import load_hm3
     hm = load_hm3(hm3map)
@@ -225,6 +239,7 @@ def test_model_snps_hm3_with_ldpred3(hm3map):  # noqa: F811
         assert r.extra["model_snps"]["source"] == "hm3" and r.extra["stage1"] == method
 
 
+@needs_ldpred3
 def test_ld_cache_reuses_one_build_across_traits(trait_panel, tmp_path):
     gt, y, X = trait_panel
     cache = _ld8.LDCache()
@@ -295,6 +310,7 @@ def test_split_train_ld_matches_explicit_rows(ldp, packed, q):
         assert Rd.dtype == np.int8 and np.max(np.abs(Rd / 127.0 - Rf)) <= 0.5 / 127 + 1e-6
 
 
+@needs_ldpred3
 def test_split_train_stage1_cache_and_numerics():
     G, gt, y = _family_free_panel()
     caches = _ld8.LDCache()
@@ -347,6 +363,7 @@ def test_spectrum_guard_and_ridge(ldp):
     assert stage1._lassosum2_s_floor((0.2, 0.5), 0.0) == ((0.2, 0.5), 0.0)
 
 
+@needs_ldpred3
 @pytest.mark.parametrize("mode", ["check", "floor", "ridge"])
 def test_psd_modes_run_in_stage1(mode):
     G, gt, y = _family_free_panel()
@@ -379,6 +396,7 @@ def _two_pop(n=800, m=1200, fst=0.1, seed=0):
     return gt, y, pop
 
 
+@needs_ldpred3
 def test_strong_structure_gate_and_auto_fallback():
     """Strong structure after the covariates: every LDpred3 stage 1 refuses
     (block-diagonal LD cannot absorb ancestry) with advice to add PCs, the
@@ -447,6 +465,7 @@ def test_weights_gate_and_auto_fallback():
     assert r.extra["stage1_selection"]["reason"].startswith("sample_weights")
 
 
+@needs_ldpred3
 def test_binary_values_as_quantitative_warn_with_ldpred3():
     """Count the 0/1 warning on the ldpred3 path: a duplicate must fail."""
     G, gt, y = _family_free_panel()
@@ -461,6 +480,7 @@ def test_binary_values_as_quantitative_warn_with_ldpred3():
         twostep.hratt(y, gt, None, loco_folds=2, random_state=1, stage1="ldpred3-inf")
 
 
+@needs_ldpred3
 def test_cache_cohort_reuse_across_sample_subsets(trait_panel):
     """Key = variants (model-SNP set) + layout + versions, not samples or
     covariates: a trait on 80 % of the samples reuses the cohort cover and
@@ -491,9 +511,12 @@ def test_cache_cohort_reuse_across_sample_subsets(trait_panel):
     assert r2.extra["stage1_info"]["ld_cache"] == "rebuilt"
 
 
+@needs_ldpred3
 def test_cache_layout_validated_and_versioned(trait_panel, tmp_path):
     import json
     import os
+
+    import ldpred3
 
     gt, y, X = trait_panel
     d = tmp_path / "c"
@@ -525,6 +548,7 @@ def test_hardcall_needs_no_private_projection(ldp, monkeypatch):
     assert np.max(np.abs(R - ref)) < 2e-6
 
 
+@needs_ldpred3
 def test_ldpred3_relatives_skip_refit_and_apply_kappa_once():
     """Explicit ldpred3-inf + relatives: no LOCO refit (block-exact LOCO
     given shared h2), and λ_g = 1/(κ_g c_X) is applied a single time.
@@ -550,6 +574,7 @@ def test_ldpred3_relatives_skip_refit_and_apply_kappa_once():
                                rtol=1e-10)
 
 
+@needs_ldpred3
 def test_auto_picking_inf_reports_actual_loco_refit_not_the_decision():
     """When stage1='auto' picks the ldpred3-inf candidate, relatives
     would have triggered a refit for enet, but inf is block-exact and
@@ -582,6 +607,7 @@ def test_auto_picking_inf_reports_actual_loco_refit_not_the_decision():
     assert r.extra["stage1"] == "ldpred3-inf"
 
 
+@needs_ldpred3
 def test_ldpred3_lassosum2_refit_with_relatives():
     """lassosum2 is not block-exact: with random folds the relatives
     auto-refit must run, and extra['loco_refit'] must report the refit that
