@@ -595,7 +595,8 @@ def test_m2_bolt_calibration_route_ignores_constant_markers():
         fits.append(gwas(y, gt, method="bolt", random_state=0))
     clean, augmented = fits
     assert clean.extra["use_mixture"] and augmented.extra["use_mixture"]
-    assert augmented.extra["ld_score_cv"] == pytest.approx(clean.extra["ld_score_cv"], rel=1e-12)
+    # float32 LD sums: the wider panel changes the BLAS reduction order (7e-8 on Linux CI)
+    assert augmented.extra["ld_score_cv"] == pytest.approx(clean.extra["ld_score_cv"], rel=1e-6)
     assert augmented.extra["calibration_method"] == clean.extra["calibration_method"]
 
 
