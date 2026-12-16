@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- Updated the paper, supplement and benchmark guide with the December
+  dev11 rerun, including the matched LDAK-KVIK replay, exact REML timing
+  pairs and weighted calibration checks. Archived the report inputs and
+  figure source data.
+
 ### Added
 
 - `gwas(method="exact", variance_solver="tridiagonal")` (opt-in) reduces

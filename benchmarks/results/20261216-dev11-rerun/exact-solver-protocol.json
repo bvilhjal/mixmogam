@@ -1,0 +1,78 @@
+{
+  "source": "/Volumes/MixmogamDev11Bench/efficiency-paired-dev5-replay/sources/dev11",
+  "inputs": {
+    "exact_n3000": {
+      "spec": {
+        "n": 3000,
+        "m": 44000,
+        "chromosomes": 22,
+        "populations": 1,
+        "fst": 0.0,
+        "causal": 300,
+        "seed": 7
+      },
+      "files": {
+        "G.npy": {
+          "sha256": "6eb390a85d553de65c891bcc7a87aa4db6f07169fc2665b0d62455e390f24b19",
+          "bytes": 132000128
+        },
+        "G2bit.npy": {
+          "sha256": "42d482f47f9499769e9993c9698b28d5580e73d9bff54ec1226df78733e530bb",
+          "bytes": 33000128
+        },
+        "y.npy": {
+          "sha256": "99fa36c7209f3bb2da9fdb6f44004586cf3617d0e33733c9e6f223787ca0bbf0",
+          "bytes": 24128
+        },
+        "X.npy": {
+          "sha256": "e805d81ecf550ce427e99c89274b26911f71d70aecfb02b90c5d66dfc24e6a23",
+          "bytes": 128
+        }
+      }
+    },
+    "warmup_exact_n3000": {
+      "spec": {
+        "n": 300,
+        "m": 660,
+        "chromosomes": 22,
+        "populations": 1,
+        "fst": 0.0,
+        "causal": 8,
+        "seed": 7
+      },
+      "files": {
+        "G.npy": {
+          "sha256": "b91664face472f70b2975a8f8e173b59c321110877060fbd9c578608815cb995",
+          "bytes": 198128
+        },
+        "G2bit.npy": {
+          "sha256": "a7b28d6def726166e14cf1d960aef30e654c1c4a0c6ceee51bb63d5975436f7a",
+          "bytes": 49628
+        },
+        "y.npy": {
+          "sha256": "ad084cd4646fb1c5b7d7afb24dcd95c80c5c50bd73fa19291479bf69781fdfcf",
+          "bytes": 2528
+        },
+        "X.npy": {
+          "sha256": "6a2101838e0110151029ea7bcf36cdc0f58d3434f939ff9b5661a11ce03a15b2",
+          "bytes": 128
+        }
+      }
+    }
+  },
+  "full_input_archive": "/Volumes/MixmogamDev11Bench/efficiency-paired-dev5-replay/data/exact_n3000",
+  "threads": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1",
+    "NUMBA_NUM_THREADS": "1"
+  },
+  "paired_repeats": 3,
+  "order": "alternates first solver",
+  "power": {
+    "source": "AC",
+    "low_power_mode": false,
+    "adapter_watts_at_launch": 67
+  }
+}

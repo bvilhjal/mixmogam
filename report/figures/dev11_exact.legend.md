@@ -1,0 +1,1 @@
+Fig. S8 | Tridiagonal REML saved time in one of three timing pairs. a, Time within the GWAS call. b, Whole-process peak resident memory. Open circles show the timed runs, gray lines connect the pairs and blue crossbars mark medians. The same 3,000 people and 44,000 variants were used throughout. The archive is 20261216T063354Z-dev11-full-rerun.

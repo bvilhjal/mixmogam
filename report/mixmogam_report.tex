@@ -80,10 +80,12 @@ retrospective variance with a saddlepoint tail stayed calibrated where the
 sandwich variance rejected 12 times too often at $10^{-3}$ for minor
 allele frequency 1--5\%. On the \emph{Arabidopsis thaliana} RegMap panel
 exact LOCO, the BOLT-style infinitesimal test, HRATT and linear regression
-with PCs each recovered six of seven known trait--gene pairs. At 100,000
-samples and 20,000 markers HRATT took a median 25.88 seconds and
-2.52~GiB. Two criteria of the follow-up validation failed, all calibration
-evidence is simulated, and the timings come from one workstation.
+with PCs each recovered six of seven known trait--gene pairs. In a
+December replay on a panel of 100,000 samples and 20,000 markers,
+HRATT-HE had the shortest median wall time (48~s) and LDAK-KVIK the
+lowest median peak memory (1.16~GiB). Two criteria of the original
+follow-up validation failed, all calibration evidence is simulated, and
+the timings come from one workstation.
 \end{abstract}
 
 \section{Introduction}
@@ -691,9 +693,12 @@ scan to recover all seven pairs. A2 required BOLT-style inf and HRATT to
 recover every pair that the exact scan found.
 
 \paragraph{Cost.}
-All timings use one Apple M2 Pro workstation with 16~GiB of memory, one
-requested thread and a fresh process per fit. Time includes start-up,
-input, fitting, scanning and output.
+The sample ladder uses a fresh process for each fit on an Apple M2 Pro
+with 16~GiB of memory and one requested thread. Wall time includes
+start-up, input, fitting, scanning and output. In December we reran
+selected workloads on the archived inputs with mixmogam 2.3.0.dev11
+and LDAK 6.3. We also timed the two exact REML solvers within the GWAS
+call in three fresh-process pairs (\supp{sec:dev11-rerun}).
 
 \section{Results}
 \label{sec:results}
@@ -986,9 +991,8 @@ over three repeats and peaked at 2.52~GiB (range 2.49--2.54), HRATT with
 REML took 46.92 seconds and 3.10~GiB in one fit, and BOLT-style inf took
 102.47 seconds and 3.68~GiB (3.45--3.72). At 50,000 samples the three
 peaks were 1.46, 1.75 and 2.00~GiB. Each method reproduced its own full
-$p$-value array across the repeats. HE roughly halves the time of the
-HRATT fit, but it is a different estimator from REML and REML remains the
-default without sampling weights. We did not time external programs.
+$p$-value array across the repeats. HE took about half the time of
+REML on this panel. REML remains the default without sampling weights.
 
 \begin{figure}[tbp]
 \centering
@@ -1025,6 +1029,35 @@ converge: in a 308-fit scale study, HRATT and the BOLT-style mixture had at
 least one non-converged stage in all ten replicates of the confounded
 cell (\supp{sec:dev8-reruns}). The package reports convergence with every
 fit, and we include the non-converged fits in all summaries.
+
+\subsection{The December rerun on archived inputs}
+\label{sec:res-dev11}
+
+In the matched replay, LDAK-KVIK reproduced its own archived $p$ values
+bit for bit across 108 fits. The 316 mixmogam fits retained their own
+historical finite masks and Bonferroni sets, with individual $p$ values
+shifting by up to 0.93 on the $\log_{10}$ scale. On the fixed
+100,000-sample panel, median wall times across three repeats were 48~s
+for HRATT-HE, 100~s for LDAK-KVIK and 428~s for BOLT-style inf. Median
+peak memory was 2.28, 1.16 and 2.65~GiB, respectively. All three methods
+found the ten simulated causal variants. In two 50,000-sample HAPNEST
+panels, LDAK-KVIK had the shortest median wall time. These timings
+varied with the panel and host load (\supp{sec:dev11-rerun}).
+
+The choice of exact solver left the same eight associations significant
+on the 3,000-sample, 44,000-marker panel. Median fit times were 39.6~s
+with Cholesky and 44.1~s with the tridiagonal solver. The tridiagonal
+solver was faster in one of the three pairs, so the gains measured on
+smaller panels did not carry over consistently to this workload
+(\supp{sec:dev11-rerun}).
+
+The sampling-weight and case-control replay passed two of the seven
+original criteria. At 1\% disease prevalence, binary HRATT's pooled
+rejection rate at the nominal 1\% threshold was 0.997\%, while its
+signed tails still missed the criteria at smaller thresholds. With
+ancestry-dependent sampling, both the original and the built-in
+principal components brought low-frequency rejection rates closer to
+nominal (\supp{sec:dev11-rerun}).
 
 \section{Discussion}
 \label{sec:discussion}
@@ -1082,8 +1115,8 @@ predictor, a per-group slope for the score, a per-group retrospective
 factor, a switch between approximate and refitted LOCO that depends on
 the structure test, and the retrospective treatment of weights. Only
 cross-fitting has an ablation here. It is an alternative to LDAK-KVIK's
-effect calibration in unrelated samples, and we neither claim nor test an
-improvement over LDAK-KVIK. \supp{sec:novelty} gives the precedent for
+effect calibration in unrelated samples. A controlled comparison of
+those effect estimates remains open. \supp{sec:novelty} gives the precedent for
 each component and the seven ablations still needed.
 
 \paragraph{Limitations.}
@@ -1098,9 +1131,8 @@ above.
  correction a calibrated replacement for established procedures.
  \item The matched simulations have six panels per cell at $n=800$, AR(1)
  rather than demographic LD, and common genetic effects across three
- discrete populations. We did not run BOLT-LMM, REGENIE, LDAK-KVIK or
- Quickdraws on these inputs, so the results describe mixmogam's
- implementations and not those programs.
+ discrete populations. The December replay includes LDAK-KVIK on matched
+ inputs. Comparisons with BOLT-LMM, REGENIE and Quickdraws remain open.
  \item Case-control outcomes and sampling weights were tested in
  simulations of unrelated samples with independent markers. Weighted
  effects under selection on the outcome stayed 5.4\% low and weighted
@@ -1129,12 +1161,11 @@ identity, and the two extensions were tested against criteria fixed
 before the runs, including the criteria they failed.
 
 \paragraph{Future perspective.}
-Four lines of work would change the conclusions most. First, the
-matched-input benchmark should include the established programs. Running
-BOLT-LMM, REGENIE, LDAK-KVIK and Quickdraws on the same files, with
-related and admixed samples and demographic LD, would show whether the
-per-variant gradient appears in production software and whether
-cross-fitting matches LDAK-KVIK's effect calibration. Second, the
+Four lines of work would change the conclusions most. First, we would
+extend the matched-input benchmark to BOLT-LMM, REGENIE and Quickdraws
+and include LDAK-KVIK in related and admixed samples with demographic LD.
+This would show whether the per-variant gradient appears in production
+software and whether cross-fitting matches LDAK-KVIK's effect calibration. Second, the
 spectral heuristic could become a bound. If the omitted eigenvalues lie
 in a known interval, the retained part of Equation~\eqref{eq:spectrum}
 brackets $q_j$, and Equation~\eqref{eq:tail} converts the bracket into a

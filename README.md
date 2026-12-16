@@ -12,13 +12,13 @@ single fits on one 1,000 x 20,000 panel, the fallback took 4.8 times as long for
 BOLT-style inf, 68 times for HRATT-HE and 187 times for BOLT-style mixture
 ([measurements](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261029-report-evidence/scale-study/measurements.csv)).
 
-Working version 2.3.0.dev11; the latest dated release is 2.3.0.dev10 (2026-12-08). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
+Working version 2.3.0.dev12; the latest dated release is 2.3.0.dev10 (2026-12-08). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
 [design notes](https://github.com/bvilhjal/mixmogam/blob/master/docs/design.md), and the evidence in the
 [research report](https://github.com/bvilhjal/mixmogam/blob/master/report/README.md).
 
 | `gwas(..., method=)` | Implementation |
 |---|---|
-| `"exact"` | EMMAX with an exact REML refit per LOCO group, by Cholesky factorizations |
+| `"exact"` | EMMAX with an exact REML refit per LOCO group. Cholesky is the default solver. |
 | `"bolt-inf"` | BOLT-style inf (mixmogam): an infinitesimal model after BOLT-LMM-inf, solved by conjugate gradients (CG), with retrospective calibration |
 | `"bolt"` | BOLT-style mixture (mixmogam): a two-Gaussian mixture prior after BOLT-LMM, with variational fitting and cross-validation |
 | `"hratt"` | HRATT: cross-fitted elastic-net LOCO scores and structure-dependent calibration; quantitative or case-control, optionally sampling-weighted |
@@ -328,6 +328,14 @@ threads, two-bit storage and memory budgets for large HRATT fits, and
 [file formats](https://github.com/bvilhjal/mixmogam/blob/master/docs/formats.md) the input contracts.
 
 ## Performance
+
+In the December rerun with 2.3.0.dev11, three fits per method on the same
+100,000-sample, 20,000-variant panel gave median wall times of 48 s for
+HRATT-HE, 100 s for LDAK-KVIK and 428 s for BOLT-style inf. Median peak
+process memory was 2.28, 1.16 and 2.65 GiB, respectively. All three found
+the ten simulated causal variants. These timings come from one panel
+and a workstation under varying load.
+[December evidence](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261216-dev11-rerun/README.md)
 
 The November rerun used 2.3.0.dev5 on an Apple M2 Pro. Table 1 summarizes
 three fresh-process fits per method on one simulated 100,000 × 20,000

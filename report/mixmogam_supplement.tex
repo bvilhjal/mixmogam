@@ -2309,6 +2309,117 @@ scan and a genome-wide step-1 fit at 500,000 samples remain to be measured.
 
 \FloatBarrier
 
+\subsection{December rerun with mixmogam 2.3.0.dev11}
+\label{sec:dev11-rerun}
+
+We replayed the archived benchmarks on 16 December 2026 using commit
+\code{c5bf9198} and LDAK 6.3, retaining the panel identities and inputs.
+The rerun completed 108 matched LDAK-KVIK fits, 316 matched mixmogam
+fits, 308 scale-study cases, 570 weighted and binary cases, and 660 and
+130 follow-up cases with the original and the built-in principal
+component procedures. We timed 126 fits in the paired release study.
+The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261216-dev11-rerun}{archived evidence}
+records per-suite completion, versions, seeds, input hashes and timings.
+
+\paragraph{Matched association and cost.}
+All 108 LDAK-KVIK fits reproduced their archived $p$ values exactly.
+Each mixmogam method retained its own historical finite masks and
+Bonferroni sets across the 316 matched fits. The maximum absolute
+$\log_{10} p$ shift was 0.93. Figure~\ref{fig:dev11-cohort} shows three
+fresh fits per method on one quantitative-trait panel of 100,000
+samples and 20,000 markers. We requested one thread per fit and included
+both steps of LDAK-KVIK in the wall time. One interrupted BOLT-style inf
+fit was replaced with a fresh measurement. All methods found ten of ten
+simulated causal variants. In the two HAPNEST panels of 50,000 samples
+and 12,000 markers, LDAK-KVIK took median times of 35 and 42~s, HRATT-HE
+took 68 and 51~s, and HRATT-REML took 89 and 93~s. Each method found
+nine of the ten causal variants on each panel. Repeats measure runtime
+variation on a fixed input. Host load varied between fits.
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics{figures/dev11_cohort.pdf}
+ \caption{HRATT-HE had the shortest median wall time and LDAK-KVIK used
+ the least median memory on one 100,000-sample panel. (a) Whole-process
+ wall time (log scale). (b) Peak resident memory. Open symbols show the
+ three timing repeats per method. Horizontal lines mark the medians.
+ Archive \code{20261216T063354Z-dev11-full-rerun}.}
+ \label{fig:dev11-cohort}
+\end{figure}
+
+\paragraph{Release replay and solver choice.}
+On 13 shared workloads, we timed three fresh-process pairs of
+2.0.0.dev5 and 2.3.0.dev11. Median paired fit-time ratios favored
+dev11 by factors of 1.6 to 2.4 in the eight shared HRATT workloads, with
+lower peak resident memory in all eight. One to seven variants changed
+Bonferroni significance per HRATT workload. The exact and BOLT
+workloads retained the same discovery sets.
+
+We compared the two dev11 exact solvers on the same 3,000 people and
+44,000 markers in 22 groups (seed 7). We requested one thread, warmed
+each solver on a smaller panel and alternated their order across three
+fresh-process timing pairs. Fit time excludes input loading and output
+saving. Cholesky had a median fit time of 39.6~s and peak memory of
+0.803~GiB. Tridiagonal REML had a median of 44.1~s and 0.807~GiB
+(Figure~\ref{fig:dev11-exact}). The Cholesky-to-tridiagonal fit-time
+ratio ranged from 0.90 to 1.08. All markers were tested, the same eight
+met the Bonferroni threshold, and the maximum absolute difference in
+$\log_{10} p$ was $2.53\times10^{-6}$. The host stayed on AC power with
+Low Power Mode off. Its adapter readings were 67~W at launch and
+45~W at completion. These pairs give a cost comparison for this panel
+and host.
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics{figures/dev11_exact.pdf}
+ \caption{Tridiagonal REML saved time in one of three timing pairs.
+ (a) Time inside the GWAS call. (b) Whole-process peak resident memory.
+ Open circles show individual measurements, gray lines connect timing
+ pairs and blue crossbars mark medians. All fits used the same
+ 3,000 people and 44,000 variants. Archive
+ \code{20261216T063354Z-dev11-full-rerun}.}
+ \label{fig:dev11-exact}
+\end{figure}
+
+\paragraph{Sampling weights and principal components.}
+The quantitative weighted calibration and causal-signal criteria passed
+in the original weighted and binary experiment. Signed binary tails
+missed their criteria, and weighted effect slopes under selection on the
+outcome averaged 5.4\% below the target (Monte Carlo SE 2.1 percentage
+points). Quantitative weighted fits took a median 1.64 times as long as
+unweighted HE fits, excluding saddlepoint time, against a limit of 1.30.
+Under the randomly sampled 1\%-prevalence null, HRATT and LDAK-KVIK
+rejected 0.997\% and 0.797\% at a nominal 1\% threshold (30 independent
+panels, Monte Carlo SEs 0.013 and 0.012 percentage points).
+
+We compared ten ancestry components from randomized subspace iteration
+and the package's exact singular value decomposition in 130 follow-up
+cases with unchanged genotypes, phenotypes and weights. The 60 cases
+without PCs reproduced their calibration summaries across the two
+drivers. In the ancestry-dependent samples, both procedures brought
+the low-frequency rejection rate closer to its nominal value
+(Table~\ref{tab:dev11-pcs}).
+
+\begin{table}[htbp]
+ \centering\small
+ \caption{Ancestry components improved null calibration under
+ ancestry-dependent sampling. Each row uses 30 panels per outcome.
+ The genomic control factor is averaged across panels for minor allele
+ frequency at least 5\%, with the Monte Carlo SE in parentheses.
+ The last column divides pooled rejections at $p<10^{-3}$ by the
+ nominal count for markers with minor allele frequency of 1--5\%.}
+ \label{tab:dev11-pcs}
+ \begin{tabular}{@{}llrr@{}}
+ \toprule
+ Outcome & Covariates & $\lambda_{\mathrm{GC}}$ (MCSE) & Low-frequency rejection ratio \\
+ \midrule
+ \tabinput{tables/dev11_pcs.tex}
+ \bottomrule
+ \end{tabular}
+\end{table}
+
+\FloatBarrier
+
 \section{What is new in HRATT, and what has precedent}
 \label{sec:novelty}
 
@@ -2590,6 +2701,10 @@ Matched rerun, 2.3.0.dev5 & Wall time and peak resident memory on the
 sample ladder, standard workloads and three PGEN readers
 (Section~\ref{sec:rerun-memory}). & One host. Three memory repetitions
 per PGEN reader and for two methods at 100,000 samples. \\
+December rerun, 2.3.0.dev11 & Matched LDAK-KVIK replay, exact solver
+pairs, large-panel timings and sampling-weight and case-control checks
+(Section~\ref{sec:dev11-rerun}). & Timings from one host under variable
+load. The weighted and binary validation passed two of seven criteria. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -2643,17 +2758,18 @@ using mixmogam baseline \code{db232216} and phensim baseline
 \code{4939124e} with the explicitly snapshotted simulator extensions.
 The generating and analysis driver is
 \code{benchmarks/}\allowbreak\code{ldak\_kvik\_comparison.py}, archived under
-its earlier name \code{kvik\_simulation.py}; it also ran an external program,
-whose outputs stay in the archive for provenance and are not used here;
+its earlier name \code{kvik\_simulation.py}. The December replay reports
+the LDAK-KVIK comparison separately (Section~\ref{sec:dev11-rerun});
 the frozen plan, full package sources, complete inputs, raw p-values,
 commands, logs, diagnostics and resource measurements accompany its results.
 The separate \code{report/}\allowbreak\code{make\_phensim\_figures.py}
 renders mixmogam's results from it without rerunning any association test.
 
 The workload extensions are listed in the report evidence map. Their
-archives retain hashes, phased references and generating sources. The
-50,000-sample HAPNEST BED panels were removed from local storage on
-11 November. Repeating those fits requires regenerating the inputs.
+archives retain hashes, phased references and generating sources. We
+regenerated the 50,000-sample HAPNEST panels for the December replay
+and verified them against the archived inputs. A public checkout has
+the measurement tables and requires regenerating the panels to refit.
 HAPNEST resource summaries here link to full phensim source/reference
 archives. The simulation-only and association
 measurements must not be combined into a claim about the cost of a

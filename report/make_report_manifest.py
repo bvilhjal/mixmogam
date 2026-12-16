@@ -67,6 +67,7 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
 
     inputs = [ROOT / name for name in (
         "CHANGELOG.md", "CITATION.cff", "README.md", "benchmarks/README.md", "benchmarks/DESIGN.md",
+        "docs/quickstart.md",
         "mixmogam/__init__.py",
         "benchmarks/results/20261029-report-evidence/README.md",
         "benchmarks/results/20261029-report-evidence/manifest.json",
@@ -80,6 +81,18 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
     )]
     inputs += list(REPORT.glob("make_*.py"))
     inputs += [p for p in REPORT.glob("*_manifest.json") if p.name != "report_manifest.json"]
+    december_path = ROOT / "benchmarks/results/20261216-dev11-rerun/manifest.json"
+    december = json.loads(december_path.read_text())
+    displays = json.loads((REPORT / "dev11_display_manifest.json").read_text())
+    inputs.append(december_path)
+    for base, entries in ((december_path.parent, december["artifact_sha256"]),
+                          (ROOT, displays["input_sha256"]),
+                          (ROOT, displays["output_sha256"])):
+        for name, digest in entries.items():
+            path = base / name
+            if sha256(path) != digest:
+                raise SystemExit(f"December rerun input or display changed: {path.relative_to(ROOT)}")
+            inputs.append(path)
     inputs = sorted(set(inputs + sources))
     if any(not path.is_file() for path in inputs):
         raise FileNotFoundError([str(p) for p in inputs if not p.is_file()])
@@ -136,6 +149,11 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
             "package_version": rerun["package_version"],
             "commit": rerun["benchmark_code_commit"],
             "manifest": str(rerun_path.relative_to(ROOT)),
+        },
+        "december_benchmark_rerun": {
+            "package_version": december["benchmark_package_version"],
+            "commit": december["benchmark_commit"],
+            "manifest": str(december_path.relative_to(ROOT)),
         },
         **records,
         "historical_manifest": "report/report_manifest_20261017.json",

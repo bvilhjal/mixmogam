@@ -125,7 +125,13 @@ still uses the dense factor at the optimum. Likelihoods agree with the
 default `"cholesky"` to about 1e-9. Full scans of 6,144 markers ran 1.30
 times faster at n = 1,024 and 1.48 times at n = 2,048, where log10 p moved
 by at most 9e-7 and peak process memory did not rise. The gain was 1.04
-times on a 768-sample panel. `result.extra["variance_solver"]` records
+times on a 768-sample panel. In the December replay with 3,000 samples
+and 44,000 markers, median fit times across three pairs were 39.6 s
+with Cholesky and 44.1 s with tridiagonal REML. Both returned the same
+eight Bonferroni hits.
+[Solver timings and agreement](../benchmarks/results/20261216-dev11-rerun/README.md)
+
+`result.extra["variance_solver"]` records
 the choice.
 
 For quantitative traits observed in the same people, pass one phenotype per

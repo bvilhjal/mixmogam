@@ -1,0 +1,96 @@
+{
+  "model": "exact LOCO, default float32 genotype arithmetic",
+  "panel": {
+    "n": 3000,
+    "m": 44000,
+    "chromosomes": 22,
+    "populations": 1,
+    "fst": 0.0,
+    "causal": 300,
+    "seed": 7
+  },
+  "warmups_per_solver": 1,
+  "timed_pairs": 3,
+  "fit_seconds": {
+    "cholesky": [
+      47.578066832968034,
+      36.04152591701131,
+      39.564606125000864
+    ],
+    "tridiagonal": [
+      44.21628108306322,
+      39.948095333063975,
+      44.11482154100668
+    ]
+  },
+  "peak_rss_gib": {
+    "cholesky": [
+      0.798583984375,
+      0.814971923828125,
+      0.8032989501953125
+    ],
+    "tridiagonal": [
+      0.8088836669921875,
+      0.7879638671875,
+      0.8071746826171875
+    ]
+  },
+  "paired_speedups": [
+    1.0760304952736635,
+    0.9022088691968426,
+    0.8968551779864691
+  ],
+  "median_paired_speedup": 0.9022088691968426,
+  "median_fit_seconds": {
+    "cholesky": 39.564606125000864,
+    "tridiagonal": 44.11482154100668
+  },
+  "median_peak_rss_gib": {
+    "cholesky": 0.8032989501953125,
+    "tridiagonal": 0.8071746826171875
+  },
+  "same_solver_repeats_identical_p_beta_se": true,
+  "agreement": [
+    {
+      "repeat": 1,
+      "tested": 44000,
+      "cholesky_bonferroni": 8,
+      "tridiagonal_bonferroni": 8,
+      "changed_bonferroni": 0,
+      "max_abs_log10_p_difference": 2.5276680233332627e-06,
+      "max_rel_delta_difference": 1.9047217780609647e-09,
+      "max_beta_change_in_min_se_units": 1.1976573223945301e-06,
+      "max_rel_se_difference": 1.5215805387414566e-07
+    },
+    {
+      "repeat": 2,
+      "tested": 44000,
+      "cholesky_bonferroni": 8,
+      "tridiagonal_bonferroni": 8,
+      "changed_bonferroni": 0,
+      "max_abs_log10_p_difference": 2.5276680233332627e-06,
+      "max_rel_delta_difference": 1.9047217780609647e-09,
+      "max_beta_change_in_min_se_units": 1.1976573223945301e-06,
+      "max_rel_se_difference": 1.5215805387414566e-07
+    },
+    {
+      "repeat": 3,
+      "tested": 44000,
+      "cholesky_bonferroni": 8,
+      "tridiagonal_bonferroni": 8,
+      "changed_bonferroni": 0,
+      "max_abs_log10_p_difference": 2.5276680233332627e-06,
+      "max_rel_delta_difference": 1.9047217780609647e-09,
+      "max_beta_change_in_min_se_units": 1.1976573223945301e-06,
+      "max_rel_se_difference": 1.5215805387414566e-07
+    }
+  ],
+  "numerical_comparison_limits_from_float32_regression": {
+    "max_abs_log10_p_difference": 1e-05,
+    "max_rel_delta_difference": 1e-06,
+    "max_beta_change_in_min_se_units": 1e-05,
+    "max_rel_se_difference": 1e-05
+  },
+  "within_numerical_comparison_limits": true,
+  "summary_csv_sha256": "ce1da935eb0e9b60728696fa8cb177389dc8d09884e35184a0945e19a89676b7"
+}

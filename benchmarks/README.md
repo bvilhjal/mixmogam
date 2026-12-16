@@ -7,6 +7,12 @@ which question each driver answers and what its evidence can support; read it
 before adding a driver or quoting a number. `python benchmarks/index.py`
 lists the archives.
 
+The [16 December rerun](results/20261216-dev11-rerun/README.md) records
+the dev11 and LDAK 6.3 matched comparisons, the large-panel timing
+repeats, the sampling-weight and case-control checks and the exact
+REML solver comparison. Its compact bundle supports the updated
+[paper and supplement](../report/README.md).
+
 The 19–20 November rerun used 2.3.0.dev5 on the archived inputs. It includes
 the standard scans, the 20,000-variant sample-size ladder through 100,000
 samples, the 400,000-variant panel, the Atwell controls and the paired
@@ -35,9 +41,9 @@ cost, RHS width, paired timings and relative product error.
 Several older drivers (`ldak_kvik_comparison.py`, `ldak_kvik_reference.py`,
 `kvik_scale.py`, `scaling_ladder.py`, `hratt_he_comparison.py`,
 `hratt_thread_scaling.py` and `hratt_weights_binary.py`) also ran an external
-reference program (`--ldak`) under their archived protocols. Those outputs stay
-in the archives for provenance; this page and the report describe only
-mixmogam's methods. These drivers still need that program, so the commands
+reference program (`--ldak`) under their archived protocols. The December
+rerun reports the matched comparisons with that binary. These drivers
+still need LDAK, so the commands
 below keep `--ldak`: `kvik_scale.py` refuses a `--methods` list without
 `ldak-kvik`, and `scaling_ladder.py` and `ldak_kvik_comparison.py` hash or run
 the binary that `--ldak` names.

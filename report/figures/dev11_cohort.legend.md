@@ -1,0 +1,1 @@
+Fig. S7 | HRATT-HE had the shortest median wall time and LDAK-KVIK used the least median memory on one 100,000-sample panel. a, Whole-process wall time on a log scale. b, Peak resident memory. Open symbols show three repeats per method and horizontal lines mark medians. The archive is 20261216T063354Z-dev11-full-rerun.

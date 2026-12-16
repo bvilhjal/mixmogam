@@ -1,7 +1,7 @@
 # Research report
 
-The report is a [paper](mixmogam_report.pdf) of 19 pages and a
-[supplement](mixmogam_supplement.pdf) of 49 pages, built from
+The report is a [paper](mixmogam_report.pdf) of 20 pages and a
+[supplement](mixmogam_supplement.pdf) of 51 pages, built from
 [mixmogam_report.tex](mixmogam_report.tex) and
 [mixmogam_supplement.tex](mixmogam_supplement.tex). The
 [design notes](../docs/design.md) describe the methods as implemented and the
@@ -62,8 +62,11 @@ readers for the 500,000-sample scan from a saved fit.
 
 [![Figure S6. Genotype passes, Gram rebuilds and binary scan memory.](figures/scalability_work.png)](figures/scalability_work.pdf)
 
-The most recent benchmark archive is from mixmogam 2.3.0.dev5. The changelog
-records later software changes.
+The [December rerun](../benchmarks/results/20261216-dev11-rerun/README.md)
+uses 2.3.0.dev11 and LDAK 6.3. Section S4.16 gives the matched replay,
+weighted and binary checks, and exact-solver comparison. Figures S7 and S8
+show individual timing and memory repeats. The new table reports paired
+null calibration with randomized and built-in ancestry PCs.
 
 Each result keeps the package version it ran with. The earlier phensim,
 HE/REML and 20,000-variant results are 2.0.0.dev6 reruns on the archived
@@ -74,7 +77,7 @@ Runs archived before HRATT was named keep its earlier name, so archive IDs
 containing `kvik` (for example `20261006-phensim-kvik-dev6`) hold mixmogam's
 HRATT runs; any external-program outputs inside them are provenance only.
 
-**Evidence by archive and workload** (Table S23 of the supplement gives the same evidence by level)
+**Evidence by archive and workload** (Table S24 of the supplement gives the same evidence by level)
 
 | Evidence | Archive under `benchmarks/results/` | Interpretation |
 |---|---|---|
@@ -102,6 +105,7 @@ HRATT runs; any external-program outputs inside them are provenance only.
 | dev8 package reruns | [`20261029-report-evidence`](../benchmarks/results/20261029-report-evidence/README.md) | Compact copied evidence for the 100K sample ladder and repetitions, paired 50K HRATT fits, scale/calibration and Atwell reruns; full inputs and worker output remain local |
 | 2.3.0.dev4 scalability | [`20261119-scalability`](../benchmarks/results/20261119-scalability/README.md) | Paired compute and reader comparisons on warm synthetic panels, binary peak RSS and numerical checks. Cold chromosome scans and genome-wide fits at 500,000 samples remain open. |
 | 2.3.0.dev5 benchmark rerun | [`20261119-dev5-rerun`](../benchmarks/results/20261119-dev5-rerun/README.md) | Timings, process peak RSS and numerical checks on the matched synthetic workloads and Atwell panel. Table S22 uses separate fresh-process RSS measurements. |
+| 2.3.0.dev11 benchmark rerun | [`20261216-dev11-rerun`](../benchmarks/results/20261216-dev11-rerun/README.md) | Matched LDAK-KVIK replay, exact solver pairs, large-panel timings and sampling-weight and case-control checks on the archived inputs. |
 | Development release validation | `20261003-release-dev4`, `20261004-release-dev5` | Test suites, installed package checks and document verification for each release |
 | Historical structure scan | `20261003T081812Z-structure-calibration` | Diagnostic patterns from the earlier implementation |
 | Historical environmental and LD-block experiments | `20261003T122520Z-sim-study` | QTL-free blocks contain polygenic effects; their detections are not a strict-null false-positive rate |
@@ -132,9 +136,8 @@ its computational modules match `2.0.0.dev4`.)
 
 ## Rebuild the paper and the supplement
 
-Both documents and their generated displays cover mixmogam's own methods only.
-Historical benchmark archives are kept unchanged for provenance; external-program
-runs inside them are not used.
+The paper and supplement retain the version that produced each result.
+The December comparison uses the archived LDAK 6.3 binary as a reference.
 
 From the repository root, use Tectonic and Poppler's `pdfinfo` with the
 checked-in tables and figures. This development checkout also needs the
@@ -153,14 +156,17 @@ package version matches the latest dated changelog entry. Development
 builds require an `[Unreleased]` section and a newer development version.
 The manifest records the working version and the last release separately.
 
-To regenerate the paper's Figures 2 to 5, their source data
-(`figures/source_data/`) and the November displays of the supplement, run
-these Matplotlib generators before the build.
+To regenerate the paper's Figures 2 to 5 and the November and December
+supplementary displays, run these Matplotlib generators before the build.
+Figure source data are under `figures/source_data/`. The December generator
+uses pandas, XlsxWriter and the publication-figure kit from the sibling
+`agent-skills` checkout or the directory named by `FIGKIT`.
 
 ```sh
 python report/make_paper_figures.py
 python report/make_scalability_displays.py
 python report/make_rerun_displays.py
+python report/make_dev11_displays.py
 ```
 
 `make_paper_figures.py` draws at 135 mm in Arial and, where the
@@ -194,13 +200,11 @@ the archived CSVs and renders only mixmogam's methods; each `make_*` script
 writes a `*_manifest.json` with its input and output hashes. The earlier
 association results used mixmogam `2.0.0.dev2` at `db232216`, with phensim
 extensions frozen per archive. Large-n BED inputs were kept local and out of
-Git, with hashes and generating references and seeds kept; the n = 50,000
-HAPNEST panels were deleted locally on 11 November 2026.
-`make_phensim_figures.py` verifies reused archive files before rendering; its
-HAPNEST step needs those BED inputs, so neither a public checkout nor the
-authoring machine can now finish that step without regenerating them (the
-HAPNEST table reproduces byte-identically from the archived files when the
-missing inputs are skipped; 16 November review).
+Git, with hashes, generating references and seeds retained. We regenerated
+and verified the 50,000-sample HAPNEST panels for the December run.
+`make_phensim_figures.py` verifies reused archive files before rendering.
+Its HAPNEST step needs those BED inputs at the archived paths. A public
+checkout requires the panels to be regenerated to run that step.
 For the HAPNEST dev6 reruns, read `rerun.json` (`original_args`) and each
 panel's `case.json` for the generation settings. The `args` in
 `environment.json` record rerun command defaults, including an unused

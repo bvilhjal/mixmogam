@@ -1,0 +1,39 @@
+{
+  "environment": {
+    "python": "3.14.6 | packaged by conda-forge | (main, Jul 24 2026, 16:05:26) [Clang 20.1.8 ]",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "scipy": "1.18.0",
+    "threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "VECLIB_MAXIMUM_THREADS": "1",
+      "NUMBA_NUM_THREADS": "1"
+    },
+    "numba": "0.66.0",
+    "numba_threads": 1,
+    "mixmogam": "2.3.0.dev11",
+    "phensim": "1.0.3"
+  },
+  "source": {
+    "mixmogam": {
+      "commit": "c5bf9198c60877d6938ff56980eef2793cb40897",
+      "tracked_status": ""
+    },
+    "phensim": {
+      "commit": "6519fefb3a1cd0b95e7018789b3863d79dab3af3",
+      "tracked_status": ""
+    },
+    "ldpred3": {
+      "commit": "0cb49939703056fb3d4948d2ec38c385d8315c0e",
+      "tracked_status": "M report/source-data/fig-ldpred3-agreement_source_data.xlsx\n M report/source-data/fig-ldpred3-annotations_source_data.xlsx\n M report/source-data/fig-ldpred3-blockwidth_source_data.xlsx\n M report/source-data/fig-ldpred3-funct_source_data.xlsx\n M report/source-data/fig-ldpred3-inference_source_data.xlsx\n M report/source-data/fig-ldpred3-interval_source_data.xlsx\n M report/source-data/fig-ldpred3-ldl_source_data.xlsx\n M report/source-data/fig-ldpred3-likelihood_source_data.xlsx\n M report/source-data/fig-ldpred3-probes_source_data.xlsx\n M report/source-data/fig-ldpred3-qc_source_data.xlsx\n M report/source-data/fig-ldpred3-ridge_source_data.xlsx\n M report/source-data/fig-ldpred3-scaling_source_data.xlsx\n M report/source-data/fig-ldpred3-variance_source_data.xlsx"
+    }
+  },
+  "hardware": "Apple M2 Pro, 16 GiB RAM",
+  "ldak": {
+    "version": "6.3",
+    "executable_sha256_prefix": "8e6fd8469dead25"
+  }
+}
