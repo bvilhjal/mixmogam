@@ -12,7 +12,7 @@ single fits on one 1,000 x 20,000 panel, the fallback took 4.8 times as long for
 BOLT-style inf, 68 times for HRATT-HE and 187 times for BOLT-style mixture
 ([measurements](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261029-report-evidence/scale-study/measurements.csv)).
 
-Version 2.3.0.dev10. Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
+Working version 2.3.0.dev11; the latest dated release is 2.3.0.dev10 (2026-12-08). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
 [design notes](https://github.com/bvilhjal/mixmogam/blob/master/docs/design.md), and the evidence in the
 [research report](https://github.com/bvilhjal/mixmogam/blob/master/report/README.md).
 
@@ -62,7 +62,8 @@ gwas(y, gt, X, method="hratt", sample_weights=w)      # e.g. 1 / P(participation
 
 For binary traits, step 2 fits a logistic null for each LOCO group. By
 default the cross-fitted score enters with a coefficient in [0, 1]. A
-nonpositive slope drops the score. A slope above one or a divergent fit
+nonpositive slope drops the score, as does a divergent fit whose slope
+score at zero is not positive. A slope above one or another divergent fit
 triggers a retry with a fixed offset. In-sample scores always enter as
 fixed offsets. Check `result.extra["null_converged"]` before interpreting
 the score tests. With covariates, the saddlepoint tail uses

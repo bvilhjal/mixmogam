@@ -414,9 +414,11 @@ chromosomes. Step~2 tests each variant against the phenotype with its
 group's score removed. In order:
 \begin{enumerate}
  \item Structure test. Up to 512 evenly spread variants on different
- chromosomes are correlated with each other. Structure is called strong
+ chromosomes are correlated with each other, leaving out variants
+without variance. Structure is called strong
  when $n_{\mathrm{eff}}$ times their mean $r^2$, minus one, exceeds 0.1
- with $z>3$.
+ with $z>3$. With relatives it runs on a maximal unrelated set, with the
+ covariates refitted within the set and only variants whose calls vary there.
  \item Prior scale. Randomized HE over $a\in\{-1,-0.75,-0.5,-0.25,0\}$
  chooses the exponent of the frequency weights
  $w_j=\{f_j(1-f_j)\}^{1+a}$, and REML or HE gives the heritability $h^2$
@@ -631,7 +633,9 @@ infinitesimal cross-validated $R^2$ is positive and the relative gain in
 $R^2$ exceeds 1\%. BOLT-LMM~v2.5 instead requires a 1\% relative reduction
 in prediction error on its first fold. The selected mixture statistic is
 calibrated against \code{bolt-inf} by the ratio of LD-score regression
-intercepts, or by median matching when LD scores vary little. The current
+intercepts, or by median matching when LD scores vary little. A variant
+without variance after covariates has no LD score and adds nothing to its
+neighbours'. The jackknife blocks keep each position whole. The current
 implementation warns and returns the infinitesimal test if calibration
 fails. Both branches report infinitesimal effects and standard errors.
 
@@ -674,7 +678,9 @@ byte, or a quarter byte, per genotype.
 Conjugate gradients supplies covariance solves, and stochastic Lanczos
 quadrature \citep{ubaru2017} estimates likelihood terms for large samples. Both introduce
 numerical approximations beyond the statistical model. Association
-solves now reject nonconvergence. Variational fits expose incomplete
+solves now reject nonconvergence, judged on a residual recomputed in
+float64 at the end: a float32 operator lets the recurrence drift from it,
+and columns that miss the tolerance restart from their iterate. Variational fits expose incomplete
 convergence, and fit caches respect their options and model ownership.
 The review also removed an unnecessary LOCO-group axis from temporary
 products; Section~\ref{sec:computation} reports the measured allocation
@@ -760,11 +766,16 @@ factorization, about $n^3/3$ operations in a parallel BLAS-3 kernel.
 The eigendecomposition it replaces used about 1.2 cores of the test
 machine: at $n=4{,}000$ it took 6.4 seconds against 0.12 seconds for
 a factorization. The search over $\log\delta$ keeps the EMMA grid
-limits $[-10,10]$. For the first group, a 21-point grid locates the
-maximum and bounded Brent refinement resolves it to an absolute
-$10^{-6}$. Later groups, whose kinships share most markers, expand a
-bracket from the previous optimum. If the first profile has more than
-one interior maximum, every group repeats the grid.
+limits $[-10,10]$. Every group runs the same 21-point grid, and bounded
+Brent refinement resolves each detected peak, including competing
+boundaries, to an absolute $10^{-5}$ in $\log\delta$, so a group's fit does
+not depend on the order of the groups. The opt-in
+\code{variance\_solver="tridiagonal"} reduces $\K_{-g}$ once to a
+tridiagonal $\mathbf T=\U^\top\K_{-g}\U$ and rotates $[\X\ \y]$ by $\U^\top$,
+so each evaluation is a banded factorization of $\mathbf T+\delta\I$ in
+$O(n)$ operations. Full scans of 6,144 markers then ran 1.30 times faster
+at $n=1{,}024$ and 1.48 times at $n=2{,}048$; $\log_{10}p$ moved by at
+most $9\times10^{-7}$.
 
 The F statistic of Equation~\eqref{eq:f} depends on $\z_j$, $\y$ and
 $\X$ only through inner products in the metric $\Hm^{-1}$. Any whitening
@@ -933,8 +944,11 @@ model is $\tilde SD_\omega\tilde S$; the least-squares fit of
 $\tilde\y_s\tilde\y_s^\top$ on $v_gK+v_e\tilde SD_\omega\tilde S$ weights
 each diagonal entry by $1/\omega_i$, so that every moment is
 design-consistent. With unit weights its normal equations are
-Equation~\eqref{eq:he-moments}. The structure test uses the Kish size of
-$\nu$ in place of $n$.
+Equation~\eqref{eq:he-moments}. In place of $n$ the structure test uses
+$\{\operatorname{tr}(\tilde SD_\nu)\}^2/\operatorname{tr}(\tilde SD_\nu\tilde SD_\nu)$
+with $D_\nu=\diag(\nu)$. This is $1/\mathrm{E}\,r^2$ for independent markers
+to first order, a few samples low, and close to the Kish size of $\nu$ less
+$q$ when $q$ is small.
 
 Step~2 tests the score $U_j=\z_j^\top\mathbf a_g$ of variant $j$ on
 chromosome group $g$, where $\mathbf a_g=s\circ\tilde{\mathbf r}_g$ for a
@@ -955,7 +969,12 @@ covariates, estimates the genotype variance given the covariates. For an
 unweighted quantitative trait, $U_j^2/\{\zeta_j\|\mathbf a_g\|^2\}$ is the
 unweighted statistic, and that analysis is unchanged, with normal tails.
 In weighted and binary analyses a saddlepoint approximation replaces the
-normal tail above $|z|=2$ (\code{spa\_threshold}). With an intercept-only
+normal tail above $|z|=2$ (\code{spa\_threshold}). At the edge of the
+score's support the tail is exact: the probability that every sample takes
+its extreme value. A tail it cannot give (a rescaled score beyond the
+support, an invalid variance ratio or an unresolved root) is missing, not
+normal: its p-value is NaN, counted in \code{spa\_unavailable} and
+warned. With an intercept-only
 design it treats the genotypes as independent draws from the variant's
 empirical distribution of values (at most four, counting the no-call
 value), with $\mathbf a_g$ fixed: the retrospective counterpart of
@@ -1048,10 +1067,11 @@ can split families. A sample's outcome can thus influence its prediction.
 Each group's score receives a slope fitted over the full cohort. For a
 quantitative trait, HRATT clips the least-squares slope to $[0,1]$. For
 a binary trait it fits the score as a logistic covariate and retains a
-slope in $(0,1]$. A slope above one or a divergent fit triggers a refit
-with a unit offset. HRATT drops the score if that refit fails, if the
-slope is nonpositive or if the score lies in the span of $\X$. In-sample
-binary scores enter as fixed offsets.
+slope in $(0,1]$. A slope above one triggers a refit with a unit offset.
+A divergent fit does so only when the slope's score at zero is positive;
+otherwise the likelihood on $[0,1]$ peaks at zero. HRATT drops the score
+if the refit fails, if the slope is nonpositive or if the score lies in
+the span of $\X$. In-sample binary scores enter as fixed offsets.
 
 Without structure, dropping a group's share of a genome-wide fit
 (REGENIE's approximate LOCO) gave null $\lgc$ of 0.975--1.023 in

@@ -20,6 +20,9 @@ from mixmogam._slq import randomized_eigh_op
 __all__ = ["ConvergenceError", "SpectralPreconditioner", "batched_pcg"]
 
 
+_MAX_RESTARTS = 3
+
+
 class ConvergenceError(RuntimeError):
     """A conjugate-gradient solve exhausted its convergence budget."""
 
@@ -63,16 +66,24 @@ def batched_pcg(
     precond: Callable[[np.ndarray], np.ndarray] | None = None,
     tol: float = 1e-6,
     max_iter: int = 500,
+    apply_exact: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
 ) -> tuple[np.ndarray, dict]:
     """Solve A X = B column-wise with one shared ``apply_A`` per iteration.
 
     ``apply_A(P, cols)`` returns A times the (n, len(cols)) block P, whose
     columns are the original columns ``cols`` -- columns may carry
     different operators (e.g. different LOCO kinships). Converged columns
-    are frozen. Returns ``(X, info)`` with ``info["iterations"]``, the
-    final relative residual norms ``info["relres"]`` and
-    ``info["converged"]``, whether every column reached ``tol`` within
-    ``max_iter`` iterations.
+    are frozen. A caller whose ``apply_A`` rounds below float64 passes
+    ``apply_exact``, the same product in float64: once every column's
+    recurrence residual is below ``tol``, it recomputes B - A X, and columns
+    above ``tol`` restart from their iterate, at most three times. Without
+    it the recurrence residual, which float64 products do not move far
+    from, is trusted.
+    Returns ``(X, info)`` with ``info["iterations"]``, the final relative
+    residual norms ``info["relres"]``, ``info["converged"]``, whether
+    every column's residual (the recomputed one, when checked) reached
+    ``tol`` within ``max_iter`` iterations, and ``info["rechecked"]``,
+    whether ``apply_exact`` ran.
     """
     B = np.asarray(B, dtype=np.float64)
     vec = B.ndim == 1
@@ -89,26 +100,44 @@ def batched_pcg(
     active = np.ones(r, dtype=bool)
     relres = np.linalg.norm(Rres, axis=0) / bnorm
     active &= relres > tol
-    it = 0
-    while active.any() and it < max_iter:
-        it += 1
-        cols = np.nonzero(active)[0]
-        AP = apply_A(Pd[:, cols], cols)
-        pAp = np.einsum("ij,ij->j", Pd[:, cols], AP)
-        alpha = rz[cols] / pAp
-        X[:, cols] += Pd[:, cols] * alpha
-        Rres[:, cols] -= AP * alpha
-        relres[cols] = np.linalg.norm(Rres[:, cols], axis=0) / bnorm[cols]
-        done = relres[cols] <= tol
-        active[cols[done]] = False
-        cols = cols[~done]
-        if cols.size == 0:
+    it = restarts = 0
+    rechecked = False
+    while True:
+        updated = np.nonzero(active)[0]  # residuals the recurrence will update
+        while active.any() and it < max_iter:
+            it += 1
+            cols = np.nonzero(active)[0]
+            AP = apply_A(Pd[:, cols], cols)
+            pAp = np.einsum("ij,ij->j", Pd[:, cols], AP)
+            alpha = rz[cols] / pAp
+            X[:, cols] += Pd[:, cols] * alpha
+            Rres[:, cols] -= AP * alpha
+            relres[cols] = np.linalg.norm(Rres[:, cols], axis=0) / bnorm[cols]
+            done = relres[cols] <= tol
+            active[cols[done]] = False
+            cols = cols[~done]
+            if cols.size == 0:
+                break
+            Zc = precond(Rres[:, cols]) if precond is not None else Rres[:, cols].copy()
+            rz_new = np.einsum("ij,ij->j", Rres[:, cols], Zc)
+            beta = rz_new / rz[cols]
+            Pd[:, cols] = Zc + Pd[:, cols] * beta
+            rz[cols] = rz_new
+        if active.any() or updated.size == 0 or apply_exact is None:
             break
+        # The recurrence drifts from B - A X, by far more than tol when
+        # apply_A narrows its operands; only a fresh residual is trusted.
+        Rres[:, updated] = B[:, updated] - apply_exact(X[:, updated], updated)
+        rechecked = True
+        relres[updated] = np.linalg.norm(Rres[:, updated], axis=0) / bnorm[updated]
+        cols = updated[relres[updated] > tol]
+        active[cols] = True
+        if cols.size == 0 or restarts == _MAX_RESTARTS:
+            break
+        restarts += 1
         Zc = precond(Rres[:, cols]) if precond is not None else Rres[:, cols].copy()
-        rz_new = np.einsum("ij,ij->j", Rres[:, cols], Zc)
-        beta = rz_new / rz[cols]
-        Pd[:, cols] = Zc + Pd[:, cols] * beta
-        rz[cols] = rz_new
-    info = {"iterations": it, "relres": relres, "converged": bool(not active.any())}
+        Pd[:, cols] = Zc
+        rz[cols] = np.einsum("ij,ij->j", Rres[:, cols], Zc)
+    info = {"iterations": it, "relres": relres, "converged": bool(not active.any()), "rechecked": rechecked}
     return (X[:, 0] if vec else X), info
 

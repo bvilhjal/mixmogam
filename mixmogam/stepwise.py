@@ -86,12 +86,10 @@ def _log_choose(m: int, k: int) -> float:
 class _Model:
     """One visited model: REML fit for scanning, ML log-likelihood for scoring."""
 
-    def __init__(self, y, X0, cof_cols, K, base: Optional[LMM]):
+    def __init__(self, y, X0, cof_cols, base: Optional[LMM]):
         X = X0 if not cof_cols else np.column_stack([X0] + cof_cols)
-        self.lmm = LMM(y, X=X, K=K, add_intercept=False)
-        if base is not None and K is not None:
-            self.lmm._eig = base._eig  # spectrum of K is X-independent
-            self.lmm._basis_cache = base._basis_cache
+        # K and its spectrum are X-independent: validate and decompose once.
+        self.lmm = LMM(y, X=X, add_intercept=False) if base is None else base._with_design(y, X)
         self.ll = self.lmm.fit(method="ml").ll
         self.fit = self.lmm.fit(method="reml", recompute=True)
 
@@ -213,7 +211,7 @@ def mlmm(
 
     cofs: list[int] = []
     cols: list[np.ndarray] = []
-    model = _Model(y, X0, cols, K, base)
+    model = _Model(y, X0, cols, base)
     rec = record("start", cofs, model, 0.0)
     low_h2 = 0
     for _ in range(max_steps):
@@ -229,7 +227,7 @@ def mlmm(
         rec["min_p"] = float(ps[j])
         cofs.append(j)
         cols.append(_dosage(gt, j))
-        model = _Model(y, X0, cols, K, base)
+        model = _Model(y, X0, cols, base)
         cof_p = model.cofactor_pvalues(len(cofs))
         rec = record("+", cofs, model, float(cof_p.max()))
         if K is not None and model.fit.pseudo_heritability < h2_stop:
@@ -241,11 +239,11 @@ def mlmm(
 
     if backward:
         while len(cofs) > 1:
-            cof_p = model.cofactor_pvalues(len(cofs))
+            # cof_p holds the tests of the current model, from its record
             drop = int(np.argmax(cof_p))  # least significant = smallest F
             del cofs[drop]
             del cols[drop]
-            model = _Model(y, X0, cols, K, base)
+            model = _Model(y, X0, cols, base)
             cof_p = model.cofactor_pvalues(len(cofs))
             record("-", cofs, model, float(cof_p.max()))
 

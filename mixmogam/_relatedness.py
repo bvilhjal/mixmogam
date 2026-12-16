@@ -156,7 +156,8 @@ class Relatedness:
         """Block-diagonal (s_e I + s_f R)^-1, sharing identical pair blocks."""
         if self.cluster_sizes.max(initial=1) > max_cluster:
             raise ValueError(f"a related cluster has {int(self.cluster_sizes.max()):,} samples "
-                             f"(> {max_cluster:,}); use denominator='gamma' or a stricter threshold")
+                             f"(> {max_cluster:,}); both GLS denominators invert it: raise "
+                             "relatedness_options['max_cluster'] or use a stricter threshold")
         total = se + sf
         floor = 1e-3 * (total if total > 0 else 1.0)
         size = self.cluster_sizes[self.labels]
@@ -855,8 +856,11 @@ def unrelated_set(rel: Relatedness, min_phi: float = 0.0) -> np.ndarray:
     return np.flatnonzero(state == 1)
 
 
-def gls_prepare(Q, Wp, rel: Relatedness, sf, se, max_cluster: int = 5000) -> tuple:
-    """Per-group (V^-1, V^-1 Q, (Q'V^-1 Q)^-1) and P w of :func:`gls_stats`."""
+def gls_prepare(Q, Wp, rel: Relatedness, sf, se, max_cluster: int = 5000,
+                keep: bool = True) -> tuple:
+    """Per-group (V^-1, V^-1 Q, (Q'V^-1 Q)^-1) and P w of :func:`gls_stats`.
+    ``keep=False`` (gamma fixed: only P w is used later) frees each group's
+    inverse once its P w is formed and returns None in place of the list."""
     vinv, b = [], np.empty_like(Wp)
     for g in range(Wp.shape[1]):
         Vi = rel.vinv(float(sf[g]), float(se[g]), max_cluster=max_cluster)
@@ -864,8 +868,10 @@ def gls_prepare(Q, Wp, rel: Relatedness, sf, se, max_cluster: int = 5000) -> tup
         M = linalg.inv(Q.T @ ViQ)
         Viw = Vi @ Wp[:, g]
         b[:, g] = Viw - ViQ @ (M @ (Q.T @ Viw))   # P w
-        vinv.append((Vi, ViQ, M))
-    return vinv, b
+        if keep:
+            vinv.append((Vi, ViQ, M))
+        del Vi, ViQ   # not alive while the next group's inverse is built
+    return (vinv if keep else None), b
 
 
 def gls_gamma(lg, vinv, n_gamma: int = 1000, rng=None) -> np.ndarray:
@@ -1129,23 +1135,25 @@ def gls_stats(lg, Wp: np.ndarray, rel: Relatedness, *, denominator: str = "exact
     (:meth:`Relatedness.family_vc` of ``Wp``). ``gamma``: the ``"gamma"``
     denominator's per-group factors, if fixed elsewhere (HRATT's step 1);
     otherwise they are estimated on ``n_gamma`` variants of ``lg``. ``cache``
-    keeps the covariance inverses for later calls on further variants."""
+    keeps P w for later calls on further variants, and the covariance
+    inverses when they are still needed (the exact denominator, or gamma
+    not yet fixed)."""
     Q = lg.Q if lg.Q.shape[1] else np.ones((lg.n, 1)) / np.sqrt(lg.n)
     if s_f is None or s_e is None:
         sf, se = rel.family_vc(Wp)
     else:
         sf, se = np.asarray(s_f, dtype=np.float64), np.asarray(s_e, dtype=np.float64)
+    exact = denominator == "exact"
     if cache is not None and "gls" in cache:
         vinv, b = cache["gls"]
     else:
-        vinv, b = gls_prepare(Q, Wp, rel, sf, se, max_cluster)
+        vinv, b = gls_prepare(Q, Wp, rel, sf, se, max_cluster, keep=exact or gamma is None)
         if cache is not None:
             cache["gls"] = (vinv, b)
     m = lg.m
     num = np.zeros(m)
     den = np.full(m, np.nan)
     tile = max(1, (16 * 1024**2) // max(8 * lg.n, 1))
-    exact = denominator == "exact"
     for idx, g, Z64 in lg.wide_slices(tile):
         num[idx] = Z64 @ b[:, g]
         if exact:

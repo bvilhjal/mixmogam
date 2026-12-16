@@ -24,10 +24,11 @@ from typing import Optional
 
 import numpy as np
 from scipy import linalg, optimize
+from scipy.linalg.lapack import dormqr, dpbtrf, dsytrd, dsytrd_lwork, dtbtrs
 
 from mixmogam.lmm import _design_matrix
 
-__all__ = ["CholeskyREML"]
+__all__ = ["CholeskyREML", "TridiagonalREML"]
 
 # LMM.fit's default limits of the EMMA grid over log(delta).
 LOG_DELTA_LIMITS = (-10.0, 10.0)
@@ -143,15 +144,24 @@ class CholeskyREML:
         self._work_at = log_delta
         return L
 
+    def _whiten(self, log_delta: float) -> Optional[tuple[np.ndarray, float]]:
+        """(L^-1 [Q y0], log|K + delta I|) with L L' = K + delta I, or None
+        when K + delta I is not numerically positive definite."""
+        L = self._factorize(log_delta)
+        if L is None:
+            return None
+        W = linalg.solve_triangular(L, self._xy, lower=True, check_finite=False)
+        return W, 2.0 * float(np.log(np.diag(L)).sum())
+
     def loglik(self, log_delta: float) -> float:
         """Profile log-likelihood at delta = exp(log_delta); -inf when
         K + delta I is not numerically positive definite or the whitened
         residual sum of squares is zero (a perfect fit)."""
         self.evaluations += 1
-        L = self._factorize(log_delta)
-        if L is None:
+        whitened = self._whiten(log_delta)
+        if whitened is None:
             return -math.inf
-        W = linalg.solve_triangular(L, self._xy, lower=True, check_finite=False)
+        W, logdet = whitened
         Xw, yw = W[:, : self.q], W[:, self.q]
         A = Xw.T @ Xw
         chol_a = linalg.cho_factor(A, check_finite=False)
@@ -160,7 +170,6 @@ class CholeskyREML:
         rss = float(e @ e)
         if not rss > 0.0:
             return -math.inf
-        logdet = 2.0 * float(np.log(np.diag(L)).sum())
         if self.method == "reml":
             logdet += 2.0 * float(np.log(np.diag(chol_a[0])).sum())
         df = self.df
@@ -303,3 +312,53 @@ class CholeskyREML:
         """The work buffer as a Fortran-order matrix (its transpose view if
         C-ordered; the factorized matrix is symmetric)."""
         return self._work if self._work.flags.f_contiguous else self._work.T
+
+
+class TridiagonalREML(CholeskyREML):
+    """:class:`CholeskyREML` whose likelihood search uses one tridiagonal
+    reduction of K.
+
+    LAPACK's dsytrd gives K = U T U' with U orthogonal and T tridiagonal, so
+    K + delta I = U (T + delta I) U' has the same determinant, and [Q y0]
+    has the same quadratic forms after one rotation to U' [Q y0] (dormqr).
+    Each evaluation is then a banded Cholesky factorization and solve,
+    O(n q^2) rather than O(n^3). :meth:`factor` rebuilds the dense factor at
+    the optimum for the marker scan. A failed reduction leaves every
+    evaluation dense; a failed banded call, only that evaluation.
+    """
+
+    def __init__(self, K: np.ndarray, y, X=None, method: str = "reml"):
+        super().__init__(K, y, X, method)
+        self._tri = None
+        n = self.n
+        np.copyto(self._work, self.K)
+        A, d, e, tau, info = dsytrd(self._fortran_work(), lower=1, overwrite_a=1,
+                                    lwork=int(dsytrd_lwork(n, lower=1)[0]))
+        if info != 0:
+            return
+        # The reflectors lie below the subdiagonal, the layout dormqr takes
+        # from rows 2..n. It would copy that strided block, so pack it into
+        # the leading (n - 1)^2 entries of the same buffer instead.
+        packed = A.ravel(order="F")[: (n - 1) ** 2].reshape((n - 1, n - 1), order="F")
+        for j in range(n - 1):
+            packed[:, j] = A[1:, j]
+        rot = np.array(self._xy, order="F")
+        lwork = int(dormqr("L", "T", packed, tau, rot[1:], lwork=-1)[1][0])
+        rot[1:], _, info = dormqr("L", "T", packed, tau, rot[1:], lwork=lwork)
+        if info == 0:
+            self._tri = (d, e, rot)
+
+    def _whiten(self, log_delta: float) -> Optional[tuple[np.ndarray, float]]:
+        if self._tri is None:
+            return super()._whiten(log_delta)
+        d, e, rot = self._tri
+        ab = np.empty((2, self.n), order="F")
+        np.add(d, math.exp(log_delta), out=ab[0])
+        ab[1, :-1] = e
+        ab[1, -1] = 0.0
+        L, info = dpbtrf(ab, lower=1, overwrite_ab=1)
+        if info == 0:
+            W, info = dtbtrs(L, rot, uplo="L")
+            if info == 0:
+                return W, 2.0 * float(np.log(L[0]).sum())
+        return super()._whiten(log_delta)

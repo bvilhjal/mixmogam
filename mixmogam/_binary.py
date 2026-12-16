@@ -6,8 +6,9 @@ sum_i w_i [y_i eta_i - log(1 + exp(eta_i))], with step halving. Step 1 of
 binary HRATT takes its working weights mu (1 - mu) from the covariate-only
 fit. Step 2 refits a logistic null per group. It estimates the coefficient
 of each cross-fitted LOCO score in [0, 1], trying the score as a fixed
-offset if the free fit diverges and dropping it if that fails too. In-sample
-scores always enter as fixed offsets (coefficient one).
+offset if the free fit diverges with a positive slope score at zero, and
+dropping it otherwise or if that fails too. In-sample scores always enter
+as fixed offsets (coefficient one).
 """
 
 from __future__ import annotations
@@ -116,11 +117,13 @@ def group_null_fits(y, X, offsets, weights=None, free_offset: bool = False) -> l
     (``slope``) is kept in [0, 1]: fitted, with the score as a covariate
     (``X`` of the fit is the design with that column), when the estimate is
     positive and at most one; a fixed offset when it is above one or the fit
-    diverges (the score separates the outcome); and the group is fitted
-    without the score (``dropped``) when the estimate is not positive (the
-    score anti-predicts: noise), the score lies in the span of the
-    covariates, or the fixed-offset fit diverges as well. In-sample offsets
-    have a fixed coefficient of one.
+    diverges with a positive slope score at zero (the score separates the
+    outcome); and the group is fitted without the score (``dropped``) when
+    the estimate is not positive (the score anti-predicts: noise), the fit
+    diverges with a slope score at zero that is not positive (reverse
+    separation; the concave profile likelihood peaks at zero), the score
+    lies in the span of the covariates, or the fixed-offset fit diverges as
+    well. In-sample offsets have a fixed coefficient of one.
     """
     return [_group_null(y, X, offsets[:, g], weights, free_offset)
             for g in range(offsets.shape[1])]
@@ -131,16 +134,23 @@ def _group_null(y, X, o, weights, free_offset):
         fit = null_logistic(y, X, weights=weights, offset=o)
         return {"mu": fit["mu"], "converged": fit["converged"], "gamma": fit["gamma"]}
     resid = o - X @ linalg.lstsq(X, o, lapack_driver="gelsy")[0]
-    fit, design, slope = None, X, 0.0
+    fit, design, slope, fit0, retry = None, X, 0.0, None, True
     if float(resid @ resid) > 1e-20 * max(float(o @ o), np.finfo(float).tiny):
         Xo = np.column_stack([X, o])
         try:
             fit = null_logistic(y, Xo, weights=weights)
         except ValueError:
-            fit = None
+            # A divergent fit has no direction. The slope's profile
+            # log-likelihood is concave, so a slope score at zero that is
+            # not positive puts its maximum on [0, 1] at zero.
+            try:
+                fit0 = null_logistic(y, X, weights=weights)
+                retry = float(o @ ((1.0 if weights is None else weights) * (y - fit0["mu"]))) > 0.0
+            except ValueError:
+                pass
         if fit is not None and 0.0 < fit["gamma"][-1] <= 1.0:
             design, slope = Xo, float(fit["gamma"][-1])
-        elif fit is None or fit["gamma"][-1] > 1.0:  # at most the score itself
+        elif retry and (fit is None or fit["gamma"][-1] > 1.0):  # at most the score itself
             try:
                 fit, slope = null_logistic(y, X, weights=weights, offset=o), 1.0
             except ValueError:
@@ -148,7 +158,7 @@ def _group_null(y, X, o, weights, free_offset):
         else:
             fit = None
     if fit is None:
-        fit, slope = null_logistic(y, X, weights=weights), 0.0
+        fit, slope = (null_logistic(y, X, weights=weights) if fit0 is None else fit0), 0.0
     return {"mu": fit["mu"], "gamma": fit["gamma"], "converged": fit["converged"],
             "slope": slope, "dropped": slope == 0.0, "X": design}
 

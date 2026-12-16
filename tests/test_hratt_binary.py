@@ -298,8 +298,8 @@ def test_spa_replaces_exactly_the_normal_tails_above_the_threshold(binary_proble
     calls = []
     original = twostep._genotype_spa
 
-    def record(st, A, idx, U, V, lam, n_threads, two_sided="distance"):
-        out = original(st, A, idx, U, V, lam, n_threads, two_sided)
+    def record(st, A, idx, U, V, lam, n_threads, two_sided="distance", **status):
+        out = original(st, A, idx, U, V, lam, n_threads, two_sided, **status)
         calls.append((idx.copy(), U.copy(), V.copy(), out[0].copy()))
         return out
 

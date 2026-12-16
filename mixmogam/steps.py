@@ -56,16 +56,21 @@ class HrattStep1:
     (h2, alpha, structure, lambda, relatedness, ...).
 
     In the process that fitted it, it also keeps the step-1 panel's prepared
-    genotypes, so step 2 on that panel (the same ``Genotypes`` object) skips
-    a pass; a loaded one does not. ``del`` it to release them.
+    genotypes, so step 2 on that panel (the same ``Genotypes`` object, its
+    sample IDs unchanged) skips a pass; a loaded one does not. ``del`` it to
+    release them. ``sample_ids`` is a read-only view of the fit's own copy:
+    later changes to the caller's arrays do not relabel the fit.
     """
 
     def __init__(self, state: dict, setup, panel: dict, cache: Optional[dict] = None):
-        self._state, self._setup, self._panel, self._cache = state, setup, panel, cache
+        ids = np.array(panel["sample_ids"], copy=True)
+        ids.flags.writeable = False
+        self._state, self._setup, self._cache = state, setup, cache
+        self._panel = {**panel, "sample_ids": ids}
 
     @property
     def sample_ids(self) -> np.ndarray:
-        return self._panel["sample_ids"]
+        return self._panel["sample_ids"].view()
 
     @property
     def loco_groups(self) -> list:
@@ -152,7 +157,8 @@ def hratt_step1(y, gt, X=None, **options) -> HrattStep1:
         seed = 0 if state["random_state"] is None else state["random_state"]
         state["gls_gamma"] = gls_gamma(st.lg, vinv, opt["n_gamma"],
                                        np.random.default_rng([seed, 0x7663]))
-        test_cache.update({"Wp": Wp, "gls": (vinv, b)})
+        # Gamma is fixed: step 2 needs only P w, so the fit keeps no inverses.
+        test_cache.update({"Wp": Wp, "gls": (None, b)})
     extra = state["extra"]
     if any(extra.get(key) is False for key in ("cv_converged", "loco_converged")):
         warnings.warn("variational fit did not converge; inspect cv_converged/loco_converged "
@@ -239,18 +245,22 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
             raise ValueError("out paths must be distinct")
     # The step-1 panel itself, in the fitting process: hratt()'s exact pass.
     if (paths is None and isinstance(genotypes, Genotypes)
-            and all(f._cache is not None and f._cache["gt"] is genotypes for f in fits)):
+            and all(f._cache is not None and f._cache["gt"] is genotypes
+                    and _same_ids(genotypes.sample_ids, f._panel["sample_ids"]) for f in fits)):
         from mixmogam.twostep import _hratt_test
 
         results = [finish(_hratt_test(f._state, f._cache["st_test"], genotypes, n_threads,
                                       rsU=f._cache["rsU"],
                                       cache=dict(f._cache["test"]))) for f in fits]
         return results[0] if single else results
+    from mixmogam._spa import _UNAVAILABLE_WARNING, _warn_unavailable
+
     sources = [genotypes] if isinstance(genotypes, (Genotypes, Dosages, str, PathLike)) else genotypes
     runner = _Runner(fits, n_threads, float(chunk_bytes))
     written = 0
     parts = [[] for _ in fits]
     schemas = [None] * len(fits)
+    unavailable = [{} for _ in fits]  # saddlepoint tails without a p-value, summed over blocks
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("once")
         for source in sources:
@@ -259,6 +269,8 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
                     _check_destinations(resolved)
                 for k, res in enumerate(block):
                     finish(res)
+                    for reason, count in res.extra.get("spa_unavailable", {}).items():
+                        unavailable[k][reason] = unavailable[k].get(reason, 0) + count
                     if paths is None:
                         parts[k].append(res)
                     else:
@@ -274,9 +286,12 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     seen = set()
     for w in caught:  # each block repeats the same warnings: show each once
         key = (w.category, str(w.message))
-        if key not in seen:
+        # A block's count of unavailable tails is replaced by the total below.
+        if key not in seen and not key[1].startswith(_UNAVAILABLE_WARNING):
             seen.add(key)
             warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    for counts in unavailable:
+        _warn_unavailable(counts)
     if written == 0:
         raise ValueError("no variants to test")
     if paths is not None:
@@ -330,10 +345,12 @@ class _Runner:
 
     def _sample_index(self, ids) -> list:
         """Per sharing group, the rows of its samples in ``ids`` (None: the
-        same samples in the same order). Kept while ``ids`` is unchanged."""
-        if ids is self._ids_ref:
+        same samples in the same order). Kept while ``ids`` holds the values
+        it was built from: callers may refill one buffer between sources."""
+        ids = np.asarray(ids)
+        if self._ids_ref is not None and _same_ids(ids, self._ids_ref):
             return self._index
-        ids_s = np.asarray(ids).astype(str)
+        ids_s = ids.astype(str)
         where = None
         index = []
         for want in self.ids:
@@ -347,7 +364,7 @@ class _Runner:
                 raise KeyError(f"{len(missing)} step-1 samples are absent from the genotypes "
                                f"(e.g. {missing[:3]})")
             index.append(np.fromiter((where[s] for s in want), dtype=np.int64, count=want.size))
-        self._ids_ref, self._index = ids, index
+        self._ids_ref, self._index = ids.copy(), index
         return index
 
     def _groups(self, h: int, chromosome) -> np.ndarray:
@@ -565,6 +582,13 @@ def _same(a, b) -> bool:
     if a is None or b is None:
         return a is None and b is None
     return np.array_equal(a, b)
+
+
+def _same_ids(ids, ref: np.ndarray) -> bool:
+    """Same IDs in the same order. The dtype must match too: equal numbers
+    of another dtype can map to other strings."""
+    ids = np.asarray(ids)
+    return ids.dtype == ref.dtype and np.array_equal(ids, ref)
 
 
 # ----------------------------------------------------------------------

@@ -131,9 +131,9 @@ class GwasResult:
 
         Variant columns and per-variant extras are concatenated; a
         per-variant extra missing from some parts is NaN there (False for a
-        flag). Counts over variants (``n_spa``, ``n_few_carrier_families``)
-        are summed; other extras come from the first part. The parts must
-        share n, n_eff and genome_build."""
+        flag). Counts over variants (``n_spa``, ``n_few_carrier_families``,
+        each reason of ``spa_unavailable``) are summed; other extras come
+        from the first part. The parts must share n, n_eff and genome_build."""
         parts = list(parts)
         if not parts:
             raise ValueError("concat needs at least one result")
@@ -161,6 +161,10 @@ class GwasResult:
         for key in _COUNT_EXTRAS:
             if key in extra:
                 extra[key] = int(sum(int(part.extra.get(key, 0)) for part in parts))
+        if "spa_unavailable" in extra:
+            extra["spa_unavailable"] = {
+                reason: sum(part.extra.get("spa_unavailable", {}).get(reason, 0) for part in parts)
+                for reason in extra["spa_unavailable"]}
         return cls(chromosome=cat("chromosome"), position=cat("position"), p=cat("p"),
                    variant_ids=cat("variant_ids"), f_stat=cat("f_stat"), beta=cat("beta"),
                    se=cat("se"), rss=cat("rss"), af=cat("af"), var_perc=cat("var_perc"),
@@ -312,6 +316,9 @@ class GwasResult:
         the ratio N(beta_hat; 0, se^2 + W) / N(beta_hat; 0, se^2).
         These are single-variant association probabilities, not joint
         fine-mapping probabilities. Untestable variants retain NaN.
+        ``extra["posterior_effect_method"]`` names the source of beta and
+        se: for ``method="bolt"`` it is ``"bolt-inf"`` even when the mixture
+        supplies the p-values.
 
         The former RSS likelihood ratio was not a Bayes factor and its
         cross-variant rescaling changed posterior odds. It is no longer
@@ -342,7 +349,8 @@ class GwasResult:
         ppa[ok & (prior == 0)] = 0
         ppa[ok & (prior == 1)] = 1
         self.extra.update(log_bf=log_bf, ppa=ppa, prior_variance=W.copy(),
-                          priors=prior.copy(), posterior_method="normal-approximation")
+                          priors=prior.copy(), posterior_method="normal-approximation",
+                          posterior_effect_method=self.extra.get("effect_method", self.extra.get("method")))
         return self
 
     # ------------------------------------------------------------------

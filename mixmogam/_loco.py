@@ -348,8 +348,22 @@ class LocoGenotypes:
                 out[:] = target
         return out
 
-    def _slice_rows(self) -> int:
-        row = max(self.n * self.dtype.itemsize, 1)
+    def centred_calls(self, idx: np.ndarray, start: int = 0, stop: Optional[int] = None) -> np.ndarray:
+        """Calls of ``idx`` less their called-sample means, no-calls 0, as
+        float64 rows (k, stop - start) of samples start:stop: neither
+        standardized, row-scaled nor rounded, so a variant constant on some
+        samples, or equal to a covariate there, is exactly so."""
+        from mixmogam._standardize import decode_table
+
+        self._check_source()
+        stop = self.n if stop is None else stop
+        lut = np.zeros((idx.size, 4))
+        lut[:, :3] = np.arange(3.0)[None, :] - self.mean[idx, None]
+        return decode_table(self.gt.G, idx, lut, np.empty((idx.size, stop - start)),
+                            self.n_threads, compiled=self._compiled, start=start)
+
+    def _slice_rows(self, itemsize: Optional[int] = None) -> int:
+        row = max(self.n * (self.dtype.itemsize if itemsize is None else itemsize), 1)
         floor = min(_MIN_SLICE_ROWS, max(1, _MIN_SLICE_BYTES_CAP // row))
         return max(1, min(max(_SLICE_BYTES // row, floor), _MAX_SLICE_BYTES // row))
 
@@ -531,7 +545,7 @@ class LocoGenotypes:
 
     # ------------------------------------------------------------------
     def _products(self, P: np.ndarray, col_group: Optional[np.ndarray],
-                  weights: Optional[np.ndarray]):
+                  weights: Optional[np.ndarray], dtype=None):
         """Total (and, with ``col_group``, own-group) sums of Z' W Z P.
 
         Z P = z P~ with P~ = (I - QQ') P, and the sums of Z' t are the
@@ -539,24 +553,33 @@ class LocoGenotypes:
         instead of every variant. Columns are processed sorted by group, so
         a slice adds to one contiguous run of own-group columns, and the
         per-slice products reuse two buffers. Memory is O(n * columns) plus
-        one slice.
+        one slice; float64 products of narrower storage (``dtype``) decode
+        float64 slices of the same size in bytes instead.
         """
+        dtype = self.dtype if dtype is None else np.dtype(dtype)
+        if dtype not in (self.dtype, np.float64):
+            raise ValueError("dtype must be the storage precision or float64")
         Pt = self.project(np.asarray(P, dtype=np.float64))
         order = None
         if col_group is not None:
             order = np.argsort(col_group, kind="stable")
             Pt = Pt[:, order]
             bounds = np.searchsorted(col_group[order], np.arange(self.n_groups + 1))
-        Pt = Pt.astype(self.dtype)
+        Pt = Pt.astype(dtype)
         n, c = Pt.shape
         total = np.zeros((n, c))
         own = None if col_group is None else np.zeros((n, c))
-        T = np.empty((min(self._slice_rows(), max(self.m, 1)), c), dtype=self.dtype)
-        contrib = np.empty((n, c), dtype=self.dtype)
-        for idx, g, z in self.raw_slices():
+        if dtype == self.dtype:
+            rows, slices = self._slice_rows(), self.raw_slices()
+        else:
+            rows = self._slice_rows(8)
+            slices = self.wide_slices(rows)
+        T = np.empty((min(rows, max(self.m, 1)), c), dtype=dtype)
+        contrib = np.empty((n, c), dtype=dtype)
+        for idx, g, z in slices:
             Tk = np.matmul(z, Pt, out=T[: idx.size])
             if weights is not None:
-                Tk *= weights[idx, None].astype(self.dtype)
+                Tk *= weights[idx, None].astype(dtype)
             np.matmul(z.T, Tk, out=contrib)
             total += contrib
             if own is not None and bounds[g + 1] > bounds[g]:
@@ -568,20 +591,27 @@ class LocoGenotypes:
         inverse[order] = np.arange(c)
         return total[:, inverse], self.project(own)[:, inverse]
 
-    def matmul(self, P: np.ndarray, weights: Optional[np.ndarray] = None) -> np.ndarray:
-        """K P with K = Z' W Z / sum(W) over all variants (W = 1 by default)."""
+    def matmul(self, P: np.ndarray, weights: Optional[np.ndarray] = None,
+               dtype=None) -> np.ndarray:
+        """K P with K = Z' W Z / sum(W) over all variants (W = 1 by default).
+
+        The products run in the storage precision unless ``dtype=np.float64``
+        (a residual check) widens them."""
         vec = np.ndim(P) == 1
         P2 = np.asarray(P, dtype=np.float64).reshape(self.n, -1)
-        out = self._products(P2, None, weights)
+        out = self._products(P2, None, weights, dtype)
         out /= self.m if weights is None else float(np.sum(weights))
         return out[:, 0] if vec else out
 
     def matmul_loco(self, P: np.ndarray, col_group: np.ndarray,
-                    weights: Optional[np.ndarray] = None) -> np.ndarray:
-        """Column r of the result is K_{-g} P[:, r] with g = col_group[r]."""
+                    weights: Optional[np.ndarray] = None, dtype=None) -> np.ndarray:
+        """Column r of the result is K_{-g} P[:, r] with g = col_group[r].
+
+        The products run in the storage precision unless ``dtype=np.float64``
+        (a residual check) widens them."""
         P = np.asarray(P, dtype=np.float64)
         col_group = np.asarray(col_group, dtype=np.int64)
-        total, own = self._products(P, col_group, weights)
+        total, own = self._products(P, col_group, weights, dtype)
         if weights is None:
             denom = self.m - self.m_group[col_group]
         else:

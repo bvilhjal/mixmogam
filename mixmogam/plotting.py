@@ -18,6 +18,7 @@ _POINT_COLORS = ("#08519c", "#6baed6")
 _ACCENT = "#cb181d"
 _LINE = "#252525"
 _CHI2_1DF_MEDIAN = float(stats.chi2.ppf(0.5, 1))  # 0.4549
+_P_FLOOR = 1e-300  # smaller p (including 0) is drawn at this floor
 
 
 def _plt():
@@ -74,10 +75,14 @@ def _line_label(ax: Axes, y: float, text: str) -> None:
 
 
 def qq_quantiles(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Expected vs observed -log10(p) quantiles (v1 analyze_gwas_results)."""
+    """Expected vs observed -log10(p) quantiles (v1 analyze_gwas_results).
+
+    Non-finite p and p outside [0, 1] are dropped. p below 1e-300,
+    including 0, is censored at 1e-300, the Manhattan plot's floor.
+    """
     p = np.asarray(p, dtype=np.float64)
-    p = p[np.isfinite(p) & (p > 0) & (p <= 1)]
-    p = np.sort(p)
+    p = p[np.isfinite(p) & (p >= 0) & (p <= 1)]
+    p = np.sort(np.maximum(p, _P_FLOOR))
     n = p.size
     expected = -np.log10((np.arange(1, n + 1) - 0.5) / n)
     observed = -np.log10(p)
@@ -97,18 +102,27 @@ def plot_qq(
     With ``band`` (default) a shaded 95% pointwise band from the Beta
     order-statistic distribution is drawn behind the points; with
     ``show_lambda`` (default) the genomic inflation factor is annotated.
+    p below 1e-300, including 0, is drawn as an open triangle at 1e-300
+    (as :func:`qq_quantiles`), and their count is annotated.
     """
     plt = _plt()
     if ax is None:
         _, ax = plt.subplots(figsize=(5, 5), layout="constrained")
     exp, obs = qq_quantiles(p)
+    pv = np.asarray(p, dtype=np.float64)
+    k = int(np.count_nonzero((pv >= 0) & (pv < _P_FLOOR)))  # censored: the first k
     n = exp.size
     if band and n:
         i = np.arange(1, n + 1)
         lo = -np.log10(stats.beta.ppf(0.975, i, n - i + 1))
         hi = -np.log10(stats.beta.ppf(0.025, i, n - i + 1))
         ax.fill_between(exp, lo, hi, color=_POINT_COLORS[1], alpha=0.25, lw=0, zorder=0)
-    ax.scatter(exp, obs, s=6, color=_POINT_COLORS[0], alpha=0.75, lw=0, zorder=2)
+    ax.scatter(exp[k:], obs[k:], s=6, color=_POINT_COLORS[0], alpha=0.75, lw=0, zorder=2)
+    if k:
+        ax.scatter(exp[:k], obs[:k], s=16, marker="^", facecolors="none",
+                   edgecolors=_ACCENT, lw=0.8, zorder=3)
+        ax.text(0.96, 0.04, f"{k:,} with p < {_P_FLOOR:g}, drawn at {_P_FLOOR:g}",
+                transform=ax.transAxes, va="bottom", ha="right", fontsize=8, color="#555555")
     top = max(float(exp.max()) if n else 0.0, float(obs.max()) if n else 0.0)
     lim = top * 1.05
     ax.plot([0, lim], [0, lim], color=_ACCENT, lw=1.1, zorder=1)
@@ -157,7 +171,7 @@ def plot_manhattan(
     pos = np.asarray(result.position, dtype=np.float64)
     scale, unit = _position_scale(pos)
     pos = pos / scale
-    nlp = -np.log10(np.clip(result.p, 1e-300, 1.0))
+    nlp = -np.log10(np.clip(result.p, _P_FLOOR, 1.0))
 
     # Vectorized chromosome layout: group positions by chromosome, then lay
     # the groups out left to right with a 2% span gap.

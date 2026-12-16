@@ -321,12 +321,8 @@ class Genotypes:
             missing = wanted[~found]
             raise KeyError(f"samples absent from genotypes: {missing[:5]} ...")
         if self.packed:
-            calls = self.G.take_samples(np.asarray(cols, dtype=np.int64))
-            if not found.all():
-                if isinstance(calls.data, np.memmap):
-                    calls = calls.with_missing(~found)
-                else:
-                    calls._set_missing(~found)
+            calls = self.G.take_samples(np.asarray(cols, dtype=np.int64),
+                                        missing=None if found.all() else ~found)
         else:
             order = "F" if _variant_major(self.G) else "C"
             calls = np.full((wanted.size, self.n_variants), MISSING, dtype=np.int8, order=order)

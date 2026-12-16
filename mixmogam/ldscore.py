@@ -20,7 +20,9 @@ def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
 
     l_j is the sum of bias-adjusted r^2 for same-chromosome variants within
     ``window_bp``. Covariates leave products through the prepared
-    coefficients, and each pair is credited once to both variants. Windows
+    coefficients, and each pair is credited once to both variants. A
+    variant with no variance left after covariates has no correlations: it
+    adds nothing to its neighbours' scores and its own score is NaN. Windows
     wider than the working-memory budget are decoded and multiplied in
     column chunks. ``max_memory_gib`` bounds the target block, decoded
     window, and their correlation workspaces conservatively; as elsewhere,
@@ -71,9 +73,11 @@ def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
                     C -= coef[idx[s:e]] @ coef[idx[a:b]].T
                 C /= n
                 denom = np.sqrt(np.outer(norms[s:e], norms[a:b]))
-                r2 = np.where(denom > 0, (C / np.where(denom > 0, denom, 1.0)) ** 2, 0.0)
+                r2 = (C / np.where(denom > 0, denom, 1.0)) ** 2
                 r2_adj = r2 - (1.0 - r2) / (n - 2)
-                near = np.abs(p_c[s:e, None] - p_c[None, a:b]) <= window_bp
+                # A pair with a zero-variance variant has no r^2 to adjust:
+                # counting it as 0 would still subtract 1 / (n - 2).
+                near = (np.abs(p_c[s:e, None] - p_c[None, a:b]) <= window_bp) & (denom > 0)
                 r2_adj = np.where(near, r2_adj, 0.0)
                 out[idx[s:e]] += r2_adj.sum(axis=1)
                 # Pairs inside the target block already occur in both target
@@ -81,6 +85,7 @@ def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
                 later = max(a, e)
                 if b > later:
                     out[idx[later:b]] += r2_adj[:, later - a :].sum(axis=0)
+    out[~(lg.zz > 0)] = np.nan
     return out
 
 
@@ -165,7 +170,9 @@ def ldsc_calibration_ratio(
     Pass chromosome labels as ``groups`` and within-chromosome coordinates
     as ``position``. Omitted keys preserve input order within ties. Each fit
     keeps its own chi-square filter. Only variants usable in both fits
-    count toward the minimum number of SNPs per block.
+    count toward the minimum number of SNPs per block. With ``position``
+    given, variants at one chromosome and position stay in one block, and
+    fewer than ``min_blocks`` such blocks make the ratio unusable.
 
     Contiguous delete-one-block jackknife replicates in genomic order check
     that both regressions are full-rank, both intercepts stay strictly
@@ -213,11 +220,33 @@ def ldsc_calibration_ratio(
     if B < min_blocks:
         out["reason"] = f"too few paired variants ({m}) for {min_blocks}-block LDSC jackknife"
         return out
-    keys = tuple(v for v in (position, groups) if v is not None)
+    keys = tuple(np.asarray(v) for v in (position, groups) if v is not None)
     order = np.lexsort(keys) if keys else np.arange(l.size)
+    po = paired[order]
     # Use the same genomic cuts in both regressions, including singly
     # eligible variants in the deletion for their own genomic interval.
-    cuts = np.flatnonzero(paired[order])[np.arange(1, B) * m // B]
+    cuts = np.flatnonzero(po)[np.arange(1, B) * m // B]
+    if position is not None:
+        # Rows at one locus are not independent replicates. Move each cut
+        # back to the first row of its locus, then drop cuts that would leave
+        # a block with fewer than min_block_snps paired variants.
+        first = np.zeros(l.size, dtype=bool)
+        first[0] = True
+        for k in keys:
+            k = k[order]
+            first[1:] |= k[1:] != k[:-1]
+        cuts = np.maximum.accumulate(np.where(first, np.arange(l.size), 0))[cuts]
+        before = np.cumsum(po) - po
+        kept = [0]
+        for c in cuts:
+            if before[c] - before[kept[-1]] >= min_block_snps and m - before[c] >= min_block_snps:
+                kept.append(c)
+        cuts = np.array(kept[1:], dtype=np.int64)
+        B = cuts.size + 1
+        if B < min_blocks:
+            out["reason"] = (f"too few LDSC jackknife blocks ({B} < {min_blocks}) "
+                             "with each position in one block")
+            return out
     edges = np.r_[0, cuts, l.size]
     lo, ci, oi = l[order], c_inf[order], ok_inf[order]
     cm, om = c_mix[order], ok_mix[order]

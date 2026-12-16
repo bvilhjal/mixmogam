@@ -374,8 +374,7 @@ def resolve_include(gt, include) -> tuple:
     sel = np.isin(ids, np.asarray(items, dtype=str)[is_id]) if items else np.zeros(gt.n_variants, bool)
     chrom = normalize_chromosome(gt.chromosome)
     pos = np.asarray(gt.position, dtype=np.int64)
-    raw = np.asarray(gt.chromosome).astype(str)
-    raw = np.array([s[3:].upper() if s.upper().startswith("CHR") else s.upper() for s in raw])
+    raw = None
     unmatched = []
     for item, known in zip(items, is_id):
         if known:
@@ -391,6 +390,9 @@ def resolve_include(gt, include) -> tuple:
             raise ValueError(f"model_snps_include region {item!r} ends before it starts")
         # Unrecognized contigs all normalize to -1; match the raw name so a
         # region on one scaffold cannot select another scaffold's variants.
+        if c < 0 and raw is None:
+            raw = np.array([s[3:].upper() if s.upper().startswith("CHR") else s.upper()
+                            for s in np.asarray(gt.chromosome).astype(str)])
         on_chr = (chrom == c) if c >= 0 else (raw == m.group(1).upper())
         hit = on_chr & (pos >= lo) & (pos <= hi)
         if not hit.any():

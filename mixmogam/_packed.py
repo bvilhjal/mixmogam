@@ -313,7 +313,7 @@ class PackedCalls:
         np.bitwise_or(self.data, add, out=self.data)
 
     def take_samples(self, sample_indices, *, n_threads: int = 1,
-                     directory=None, in_memory: bool = False) -> "PackedCalls":
+                     directory=None, in_memory: bool = False, missing=None) -> "PackedCalls":
         """Packed calls of the selected samples, repacked in bounded chunks.
 
         A memory-mapped source (``numpy.memmap``, e.g. a bed file loaded
@@ -330,27 +330,39 @@ class PackedCalls:
         Numba workers repack variants in parallel; values are the same.
         ``in_memory=True`` repacks a mapped source in memory too (a block of
         variants, say). Selecting every sample in its original order shares
-        read-only mapped storage unless ``in_memory=True``.
+        read-only mapped storage unless ``in_memory=True``. ``missing``, a
+        boolean mask over the selected samples, makes their calls no-calls
+        as they are repacked (:meth:`with_missing` without a second copy).
         """
         idx = np.asarray(sample_indices)
         rows = np.arange(self.shape[0], dtype=np.int64)[idx]
         n_new = rows.size
         nb = (n_new + 3) // 4
+        if missing is not None:
+            missing = np.asarray(missing, dtype=bool)
+            if missing.shape != (n_new,):
+                raise ValueError("missing must be one boolean per selected sample")
         if (not in_memory and isinstance(self.data, np.memmap) and not self.data.flags.writeable
                 and np.array_equal(rows, np.arange(self.shape[0]))):
-            return PackedCalls(self.data, self.shape[0])
+            if missing is None:
+                return PackedCalls(self.data, self.shape[0])
+            if self.data.size:  # every row in place: copy rows, not samples
+                return self._copy_variants_to_file(np.arange(self.shape[1]), directory=directory, missing=missing)
         if (rows.ndim == 1 and isinstance(self.data, np.memmap)
                 and not in_memory and self.shape[1] and nb):
-            return self._take_samples_to_file(np.ascontiguousarray(rows), n_threads, directory)
+            return self._take_samples_to_file(np.ascontiguousarray(rows), n_threads, directory, missing)
         data = np.empty((self.shape[1], nb), dtype=np.uint8)
         if HAS_NUMBA and rows.ndim == 1:
             self._repack(self.data, np.ascontiguousarray(rows), data, n_threads)
-            return PackedCalls(data, n_new)
-        step = max(1, _CHUNK_CALLS // max(4 * self.data.shape[1], 1))
-        for start in range(0, self.shape[1], step):
-            cols = np.arange(start, min(start + step, self.shape[1]))
-            data[start : start + cols.size] = PackedCalls.pack(self._decode_columns(cols)[idx]).data
-        return PackedCalls(data, n_new)
+        else:
+            step = max(1, _CHUNK_CALLS // max(4 * self.data.shape[1], 1))
+            for start in range(0, self.shape[1], step):
+                cols = np.arange(start, min(start + step, self.shape[1]))
+                data[start : start + cols.size] = PackedCalls.pack(self._decode_columns(cols)[idx]).data
+        result = PackedCalls(data, n_new)
+        if missing is not None:
+            result._set_missing(missing)
+        return result
 
 
     @staticmethod
@@ -363,7 +375,7 @@ class PackedCalls:
         else:
             _take_samples_compiled(data, rows, out)
 
-    def _take_samples_to_file(self, rows, n_threads: int, directory) -> "PackedCalls":
+    def _take_samples_to_file(self, rows, n_threads: int, directory, missing=None) -> "PackedCalls":
         """:meth:`take_samples` of a mapped source through a temporary file."""
         import tempfile
 
@@ -389,6 +401,8 @@ class PackedCalls:
                 else:
                     calls = PackedCalls(self.data[start:stop], self.shape[0])
                     out[:] = PackedCalls.pack(np.asarray(calls)[rows]).data
+                if missing is not None:
+                    PackedCalls(out, n_new)._set_missing(missing)
                 fh.write(out.data)
             fh.flush()
             mm = np.memmap(fh, dtype=np.uint8, mode="r", shape=(m, nb))

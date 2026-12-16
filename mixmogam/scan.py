@@ -91,11 +91,12 @@ def scan_genotypic(
 
 
 def _with_covariate(lmm: LMM, E: np.ndarray, tol: float = 1e-8) -> LMM:
-    """``lmm`` itself if E lies in its covariate span, else a refitted copy
-    with E appended (same kinship, eigendecomposition reused)."""
+    """``lmm`` itself if E lies in its covariate span, else a copy with E
+    appended (the same kinship and, once computed, spectrum), fitted with
+    the null model's options."""
     Q = lmm.resid_projector
     resid = E - Q @ (Q.T @ E)
-    if np.linalg.norm(resid) <= tol * max(np.linalg.norm(E), 1.0):
+    if np.linalg.norm(resid) <= tol * np.linalg.norm(E):  # relative: E's units do not matter
         return lmm
     warnings.warn(
         "scan_gxe: E is not among the covariates; adding it and refitting "
@@ -103,13 +104,11 @@ def _with_covariate(lmm: LMM, E: np.ndarray, tol: float = 1e-8) -> LMM:
         "effect confounds GxE with E)",
         stacklevel=3,
     )
-    K = lmm.K if lmm.K is not None else lmm._kop
-    aug = LMM(lmm.y, X=np.column_stack([lmm.X, E]), K=K, add_intercept=False,
-              n_eig=lmm.n_eig, random_state=lmm.random_state)
-    aug._eig = lmm._eig  # the spectrum of K does not depend on X
-    aug._basis_cache = lmm._basis_cache
-    method = lmm.fit_result.method if lmm.fit_result is not None else "reml"
-    aug.fit(method=method)
+    # The spectrum of K does not depend on X: share K, its validation and spectrum.
+    aug = lmm._with_design(lmm.y, np.column_stack([lmm.X, E]))
+    # Fitted as the null model was (its options, or a fit assigned to it).
+    options = lmm._fit_options or ({} if lmm.fit_result is None else {"method": lmm.fit_result.method})
+    aug.fit(**options)
     return aug
 
 
@@ -135,7 +134,12 @@ def scan_gxe(
     ``polygenic_gxe=True`` adds a polygenic interaction variance component
     with kinship K * (E E') (Sul et al. 2016, PLoS Genet), fitted as a
     two-kinship mixture: without it, population structure in the
-    environment response inflates GxE statistics. Needs a dense K.
+    environment response inflates GxE statistics. Needs a dense K. The
+    kernel uses E as supplied, not centred: E + c gives the different
+    kernel K * ((E + c)(E + c)'), so its variance components (and the
+    tests conditioned on them) depend on the origin of E. Code E the same
+    way, for example centred, before comparing them across analyses.
+    Without the kernel, and with an intercept, the tests do not.
 
     Algebra is float64 throughout: the interaction reduction is a
     difference of nearly equal quantities when g and g * E are strongly
@@ -219,29 +223,38 @@ def _has_intercept(X: np.ndarray) -> bool:
     return X.shape[1] > 0 and np.allclose(X[:, 0], 1.0)
 
 
-def _permuted_residuals(Q, r, n_perm, rng):
+def _permuted_residuals(Q, r, n_perm, rng, dtype=np.float64):
     """Permute independent residual coordinates without forming an n x n basis.
 
     QR Householder reflectors represent an orthogonal matrix [Q0, U],
-    where U spans the residual space. Return U P U' r (Abney 2015).
-    Storage for the basis is O(n q); responses still require O(n n_perm).
+    where U spans the residual space. Return U P U' r (Abney 2015) as an
+    (n, n_perm) ``dtype`` array. Storage for the basis is O(n q). One
+    float64 (n, n_perm) buffer holds the keys and then the responses;
+    other scratch covers 64 permutations at a time.
     """
     (raw, tau), _ = linalg.qr(np.asarray(Q, dtype=np.float64), mode="raw")
     n, q = Q.shape
 
     def rotate(A, transpose):
-        A = np.array(A, dtype=np.float64, copy=True)
+        """Apply the reflectors to A in place."""
         order = range(q) if transpose else range(q - 1, -1, -1)
         for i in order:
             v = np.r_[1.0, raw[i + 1:, i]]
-            A[i:] -= tau[i] * np.outer(v, v @ A[i:])
+            w = v @ A[i:]  # all columns in one product: a narrower one can round differently
+            for start in range(0, A.shape[1], 64):
+                A[i:, start:start + 64] -= tau[i] * np.outer(v, w[start:start + 64])
         return A
 
-    xi = rotate(np.asarray(r)[:, None], True)[q:, 0]
-    perms = np.argsort(rng.random((n - q, n_perm)), axis=0)
-    coords = np.zeros((n, n_perm))
-    coords[q:] = xi[perms]
-    return rotate(coords, False)
+    xi = rotate(np.array(np.asarray(r)[:, None], dtype=np.float64), True)[q:, 0]
+    # Draw every key at once so a seed keeps its permutations, then replace
+    # the keys by the coordinates they permute, 64 permutations at a time.
+    coords = np.empty((n, n_perm))
+    coords[:q] = 0.0
+    rng.random(out=coords[q:])
+    for start in range(0, n_perm, 64):
+        keys = coords[q:, start:start + 64]
+        keys[...] = xi[np.argsort(keys, axis=0)]
+    return rotate(coords, False).astype(dtype, copy=False)
 
 
 def permutation_min_p(
@@ -289,7 +302,7 @@ def permutation_min_p(
     tiny = np.finfo(dtype).tiny
 
     if scheme == "whitened":
-        Rp = _permuted_residuals(Q, fac["r"], n_perm, rng).astype(dtype)
+        Rp = _permuted_residuals(Q, fac["r"], n_perm, rng, dtype)
     else:
         perms = np.argsort(rng.random((lmm.n, n_perm)), axis=0)
         Rp = (np.asarray(fac["r"], dtype=dtype)[perms] if scheme == "projected"

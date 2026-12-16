@@ -14,6 +14,7 @@ from scipy.linalg.blas import dsyrk
 
 from mixmogam._fast import HAS_NUMBA, standardize_block
 from mixmogam._standardize import decode_table, prepare_moments
+from mixmogam._vb import _validate_n_threads
 from mixmogam.genotypes import Genotypes, MISSING
 
 __all__ = [
@@ -26,6 +27,9 @@ __all__ = [
     "chromosome_counts",
     "GenotypeKinship",
 ]
+
+# Bytes of each widened copy of a reduced-precision block (GenotypeKinship).
+_WIDE_BYTES = 16 * 1024**2
 
 
 def _as_genotypes(G: Union[Genotypes, np.ndarray]) -> Genotypes:
@@ -266,6 +270,9 @@ class GenotypeKinship:
     weights : optional per-SNP weights (LDAK-style)
     snp_subset : optional variant subset for cheap null fits
     block : SNP-block size for streaming products
+    n_threads : Numba workers decoding the calls on traversals not served
+        from the float-panel cache (``cache_bytes``); the values do not
+        depend on it. Default 1.
 
     Genotypes must not be mutated after the first operator product or
     diagonal request: standardized call values are cached at first use.
@@ -273,7 +280,8 @@ class GenotypeKinship:
 
     def __init__(self, gt, weights=None, snp_subset=None, block: int = 8192,
                  dtype=np.float32, normalize: bool = True,
-                 cache_bytes: float = 256 * 1024**2):
+                 cache_bytes: float = 256 * 1024**2, n_threads: int = 1):
+        self.n_threads = _validate_n_threads(n_threads)
         gt = _as_genotypes(gt)
         if snp_subset is not None:
             gt = gt.variant_mask(np.asarray(snp_subset))
@@ -310,7 +318,7 @@ class GenotypeKinship:
         if self._lookup is not None or not HAS_NUMBA:
             return
         idx = np.arange(self.n_variants, dtype=np.int64)
-        mean, sd, _, _ = prepare_moments(self.gt.G, idx, np.empty((self.n, 0)))
+        mean, sd, _, _ = prepare_moments(self.gt.G, idx, np.empty((self.n, 0)), self.n_threads)
         divisor = np.where(sd > 0, sd, 1.0)
         lut = np.empty((self.n_variants, 4), dtype=self.dtype)
         for call in range(3):
@@ -332,7 +340,7 @@ class GenotypeKinship:
                     lut = lut.copy()
                     lut *= np.sqrt(w)[:, None]
                 Z = np.empty((idx.size, self.n), dtype=self.dtype)
-                yield decode_table(self.gt.G, idx, lut, Z)
+                yield decode_table(self.gt.G, idx, lut, Z, self.n_threads)
         else:
             for Z, w in _standardized_blocks(self.gt, self.block, self.dtype, self.weights):
                 Z *= np.sqrt(w)[:, None]
@@ -365,20 +373,30 @@ class GenotypeKinship:
         if cache:
             self._Z_cache = blocks
 
-    def _apply_raw(self, X: np.ndarray) -> np.ndarray:
-        Xw = np.asarray(X, dtype=self.dtype)
+    def _apply_raw(self, X: np.ndarray, dtype=None) -> np.ndarray:
+        dtype = np.dtype(self.dtype if dtype is None else dtype)
+        Xw = np.asarray(X, dtype=dtype)
         out = np.zeros(Xw.shape, dtype=np.float64)
+        rows = max(1, _WIDE_BYTES // (dtype.itemsize * self.n))
         for Z in self._standardized():
-            out += (Z.T @ (Z @ Xw)).astype(np.float64)
+            if Z.dtype == dtype:
+                out += (Z.T @ (Z @ Xw)).astype(np.float64)
+                continue
+            for start in range(0, Z.shape[0], rows):  # widened in bounded row chunks
+                Zc = Z[start : start + rows].astype(dtype)
+                out += Zc.T @ (Zc @ Xw)
         return out / self._weight_total
 
-    def matmul(self, X: np.ndarray) -> np.ndarray:
-        """Apply K to a vector or column block: Z (Z' X) / m."""
+    def matmul(self, X: np.ndarray, dtype=None) -> np.ndarray:
+        """Apply K to a vector or column block: Z (Z' X) / m.
+
+        The products run in the operator's ``dtype`` unless ``dtype`` (e.g.
+        ``np.float64``, for a residual check) is given."""
         X = np.asarray(X, dtype=np.float64)
         vec = X.ndim == 1
         if vec:
             X = X[:, None]
-        out = self._apply_raw(X)
+        out = self._apply_raw(X, dtype)
         if self.normalize:
             c, d = self._scaling()
             out -= c * np.outer(np.ones(self.n), X.sum(axis=0))

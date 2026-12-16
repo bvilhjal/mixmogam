@@ -33,6 +33,8 @@ def read_phenotypes(path: str, delimiter: Optional[str] = None, *,
     layouts. These rules treat -9 as missing; generic wide/long tables retain
     quantitative -9. Values 1/2 are never automatically recoded.
 
+    Blank sample IDs and trait names are rejected with their row number
+    (the header is row 1; comments and blank lines are not counted).
     Repeated sample/trait records are rejected: choose an explicit
     replicate-aggregation rule before loading rather than retaining the
     last row silently.
@@ -90,12 +92,12 @@ def read_phenotypes(path: str, delimiter: Optional[str] = None, *,
     plink = format == "plink" or (format == "auto" and (plink_header or n_id == 2))
     header = first[n_id:] if has_header else [f"PHENO{j + 1}" for j in range(width - n_id)]
     if len(set(header)) != len(header) or not all(header):
-        raise ValueError("phenotype names must be unique and non-empty")
+        raise ValueError("row 1: phenotype names must be unique and non-empty")
     rows = rows[1:] if has_header else rows
     for i, row in enumerate(rows, 2 if has_header else 1):
         if len(row) > width or len(row) < n_id or (plink and len(row) != width):
             raise ValueError(f"row {i} has {len(row)} fields, expected {width}")
-    return _parse_wide(header, rows, n_id=n_id, plink=plink)
+    return _parse_wide(header, rows, n_id=n_id, plink=plink, first_row=2 if has_header else 1)
 
 
 def _num(v: str, *, plink=False) -> float:
@@ -117,9 +119,13 @@ def _parse_long(lower, rows) -> Phenotypes:
     order: dict = {}
     pids: dict = {}
     reps: dict = {}
-    for row in rows:
+    for i, row in enumerate(rows, 2):
         pid = row[i_pid].strip()
         sid = row[i_eid].strip()
+        if not sid:
+            raise ValueError(f"row {i}: sample IDs must be non-empty")
+        if not pid:
+            raise ValueError(f"row {i}: phenotype names must be non-empty")
         val = _num(row[i_val])
         if sid not in order:
             order[sid] = len(order)
@@ -136,10 +142,10 @@ def _parse_long(lower, rows) -> Phenotypes:
     return ph
 
 
-def _parse_wide(header, rows, *, n_id=1, plink=False) -> Phenotypes:
+def _parse_wide(header, rows, *, n_id=1, plink=False, first_row=1) -> Phenotypes:
     samples = [r[n_id - 1].strip() for r in rows]
     if not all(samples):
-        raise ValueError("sample IDs must be non-empty")
+        raise ValueError(f"row {samples.index('') + first_row}: sample IDs must be non-empty")
     if len(samples) != len(set(samples)):
         raise ValueError("duplicate sample IDs (IID must be unique across families); aggregate replicates explicitly")
     ph = Phenotypes(samples)

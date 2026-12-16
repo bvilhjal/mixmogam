@@ -118,6 +118,16 @@ result.plot_manhattan(savepath="manhattan.png")
 result.plot_qq(savepath="qq.png")
 ```
 
+`variance_solver="tridiagonal"` (exact only, opt-in) reduces each LOCO
+group's kinship to tridiagonal form once, so every likelihood evaluation of
+the REML search is a banded factorization instead of a dense one; the scan
+still uses the dense factor at the optimum. Likelihoods agree with the
+default `"cholesky"` to about 1e-9. Full scans of 6,144 markers ran 1.30
+times faster at n = 1,024 and 1.48 times at n = 2,048, where log10 p moved
+by at most 9e-7 and peak process memory did not rise. The gain was 1.04
+times on a 768-sample panel. `result.extra["variance_solver"]` records
+the choice.
+
 For quantitative traits observed in the same people, pass one phenotype per
 column. Align every column and the covariates to the genotype sample order
 and use the same complete sample set for all columns.
@@ -150,7 +160,8 @@ variants (default 5; 0 omits them); `--title` titles both figures. The API
 takes the same options: `plot_manhattan(result, alpha=..., suggestive=...,
 label_top=...)`. The QQ plot shades a 95% pointwise Beta order-statistic
 band (`plot_qq(..., band=False)` omits it) and annotates lambda_GC
-(`show_lambda=False` omits it).
+(`show_lambda=False` omits it). Both plots draw p below 1e-300, including
+p = 0, at 1e-300; the QQ plot marks those points and counts them.
 
 Every method tests a SNP against a polygenic model built without its
 own chromosome. More than 25 chromosomes are merged into 25 contiguous
@@ -184,6 +195,7 @@ result = gwas(y, gt, X=X, method="hratt", sample_weights=w)       # e.g. 1 / P(p
 result = gwas(y01, gt, X=X, method="hratt", trait="binary", sample_weights=w)
 
 result.extra["n_spa"]          # variants whose tail came from the saddlepoint
+result.extra["spa_unavailable"]  # tails it could not give, by reason (p is NaN)
 result.extra["design_effect"]  # with weights: n / Kish effective sample size
 result.extra["prevalence"]     # binary: (weighted) case fraction
 result.extra["offset_slope"]   # each LOCO group's fitted score coefficient
@@ -202,7 +214,15 @@ tail rule, not a logistic-model standard error. Exports therefore name them
 them. Tails above |z| = 2 come from a saddlepoint approximation;
 `spa_threshold=np.inf` turns it off, and `spa_two_sided="doubled"` doubles the
 tail beyond the observed score instead of adding both tails at +-|u|, putting
-half the level in each tail.
+half the level in each tail. The tail is read from the null genotype
+distribution at the test's calibrated z, which rescales the score by the square
+root of lambda (1/kappa with `relatedness=`) times the ratio of that
+distribution's variance to the test's. When the rescaled score lies beyond
+every attainable value, or its tail cannot be computed, its p-value is NaN
+rather than the normal tail. With few cases this happens at moderate z, even
+at lambda = 1. `extra["spa_unavailable"]` counts these by reason
+(`beyond_support`, `unresolved_root`, `invalid_rescaling`), and a
+RuntimeWarning names them.
 
 With ancestry covariates, the saddlepoint tail uses each sample's predicted
 allele frequency and assumes conditional Hardy-Weinberg equilibrium; an
@@ -219,6 +239,7 @@ an explicit `--stage1 enet`. The same restriction applies to these options.
 | Keyword | Accepted by |
 |---|---|
 | `n_threads` | `exact`, `hratt` |
+| `variance_solver` | `exact` |
 | `trait_batch_size` | `bolt-inf` |
 | `gram_cache_bytes`, `gram_cache_dir`, `vb_tol`, `vb_max_iter` | `bolt`, `hratt` |
 | `cv_tol`, `he_probes`, `alpha_method`, `heritability_method`, `cv_fraction` | `hratt` |
@@ -697,7 +718,9 @@ See [file formats](formats.md) for dependencies and input limits.
   `result.posterior_probabilities(priors, prior_variance=W)`, where `W` is a
   variance in squared phenotype units per counted allele. They use a normal
   approximation from `beta` and `se` and are not fine-mapping probabilities.
-  Binary one-step effects are rejected.
+  Binary one-step effects are rejected. `extra["posterior_effect_method"]`
+  names the effect source; for `method="bolt"` it is `bolt-inf`, also when
+  the mixture supplies p.
 - CSV/TSV preserves variant columns and full float precision. `af` is the
   frequency of `effect_allele` (BIM A1 or VCF/PGEN ALT), not MAF. `n` is the
   analysed headcount. It is omitted for binary and sampling-weighted scores,

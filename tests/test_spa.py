@@ -189,8 +189,10 @@ def test_extreme_scores_and_scores_beyond_the_support():
     sd = np.sqrt(np.sum(a * a) * 0.0099)
     p, log_p = spa_pvalue(np.array([3.0, 8.0]) * sd, a, np.tile(CALLS, (2, 1)), np.tile(freqs, (2, 1)))
     assert np.all(np.isfinite(log_p)) and np.all((p > 0) & (p < 1))
-    p, log_p = spa_pvalue(np.array([2.0 * np.sum(np.abs(a))]), a, CALLS[None, :], freqs[None, :])
-    assert p[0] == 0.0 and log_p[0] == -np.inf
+    # A score beyond every attainable value has no tail: NaN, not zero.
+    with pytest.warns(RuntimeWarning, match="beyond_support=1"):
+        p, log_p = spa_pvalue(np.array([2.0 * np.sum(np.abs(a))]), a, CALLS[None, :], freqs[None, :])
+    assert np.isnan(p[0]) and np.isnan(log_p[0])
 
 
 def test_input_shapes_are_checked():
@@ -231,11 +233,12 @@ def test_conditional_binomial_fallback_centers_raw_score_once(two_sided):
     from mixmogam._spa import _binomial_spa
 
     # The raw score is 8 + G, G ~ Binomial(2, 1/2), so its mean is 9
-    # and its support runs from 8 to 10. Both scores use the fallback.
-    p, log_p = _binomial_spa([9., 10. + 1e-8], [1., 8.], [[.5, .5]] * 2,
+    # and its support runs from 8 to 10. Both scores use the fallback; at
+    # the edge both conventions give P(G = 0) + P(G = 2) = 2 P(G = 2).
+    p, log_p = _binomial_spa([9., 10.], [1., 8.], [[.5, .5]] * 2,
                             [[True, False]] * 2, [1., 1.], two_sided=two_sided)
-    np.testing.assert_array_equal(p, [1., 0.])
-    np.testing.assert_array_equal(log_p, [0., -np.inf])
+    np.testing.assert_allclose(p, [1., .5], rtol=1e-15)
+    np.testing.assert_allclose(log_p, [0., np.log(.5)], rtol=1e-15)
 
 
 def test_individual_genotype_cgf_matches_independent_binomial_formula():

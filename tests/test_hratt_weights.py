@@ -257,17 +257,20 @@ def test_he_alpha_design_weights_use_the_dense_moments():
     assert fit["raw_ve"] == pytest.approx(ve, rel=1e-4)
 
 
-def test_structure_test_uses_the_kish_size_of_the_working_weights():
+def test_structure_test_sample_size_follows_the_working_weights():
     G = simulate_genotypes(n=600, m=1200, seed=4419)
     gt = _gt(G, 4)
     rng = np.random.default_rng(4420)
     st = twostep._setup(rng.normal(size=600), gt, None, 25, 256,
                         sample_weights=np.exp(rng.normal(0.0, 1.0, 600)))
-    assert st.n_struct == pytest.approx(np.sum(st.v) ** 2 / np.sum(st.v**2) - 1)
-    kish = twostep.structure_test(st, 512, np.random.default_rng(0))
-    assert not kish["strong"] and abs(kish["excess"]) < 0.1
+    # 1 / E r^2 of independent scaled, projected variants, from the dense projector.
+    PV = (np.eye(600) - st.lg.Q @ st.lg.Q.T) * st.v[None, :]
+    assert twostep._reference_size(st.v, st.lg.Q) == pytest.approx(
+        np.trace(PV) ** 2 / np.trace(PV @ PV), rel=1e-12)
+    weighted = twostep.structure_test(st, 512, np.random.default_rng(0))
+    assert not weighted["strong"] and abs(weighted["excess"]) < 0.1
     # The unweighted sample size would call every weighted analysis structured.
-    naive = twostep.structure_test(replace(st, n_struct=None), 512, np.random.default_rng(0))
+    naive = twostep.structure_test(replace(st, v=None), 512, np.random.default_rng(0))
     assert naive["strong"] and naive["excess"] > 1.0
 
 

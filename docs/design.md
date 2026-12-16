@@ -69,14 +69,21 @@ deflation.
   Numba pass. `gwas(method="exact", n_threads=k)` standardizes and converts
   blocks in parallel with unchanged values.
 - LOCO (`gwas(method="exact")`): K_{-g} by subtraction from one pass over all
-  SNPs plus one pass over group g. Each group's REML fit uses Cholesky
+  SNPs plus one pass over group g. Subtraction cancels when group g holds most
+  of the SNPs, so such a complement, and both complements when there are two
+  groups, are summed directly over the other SNPs instead (float64 symmetric
+  rank-k updates on 1,024-SNP tiles; two groups need one genotype pass, not
+  two). Each group's REML fit uses Cholesky
   factorizations of K_{-g} + delta I. Each group starts with the same
   21-point grid over log delta. When cubic interpolation suggests a peak
   between monotone grid values, the solver checks the actual likelihood at
   the midpoint. Brent's method refines the detected peaks, including
   competing boundaries, to an absolute tolerance of 1e-5 in log delta.
   For fixed group membership the result is independent of traversal order.
-  This finite search can still miss a peak between evaluations. SNPs are
+  This finite search can still miss a peak between evaluations.
+  `variance_solver="tridiagonal"` evaluates the same likelihoods on one
+  tridiagonal reduction per group (dsytrd; one dormqr rotation of [Q y]),
+  by banded Cholesky per delta, and factors densely only at the optimum. SNPs are
   whitened by triangular solves. On one development panel, log10 p agreed
   with the eigendecomposition route within 1.2e-7.
 - `LMM.fit()` returns an `LMFit` that holds its model. The model caches the fit
@@ -180,7 +187,11 @@ boundary. The Gaussian calculation also avoids division by tiny v.
   preconditioner. The calibration SNPs' prospective solves share the LOCO
   residuals' CG passes: polymorphic SNPs are drawn first and the first
   `n_calibration` with GRAMMAR chi2 < 5 (Aulchenko et al. 2007, as cited by Loh et al. 2015) are kept afterwards (rejection
-  sampling), with a short second solve if too few qualify.
+  sampling), with a short second solve if too few qualify. The CG
+  recurrence drifts from the true residual, most when float32 products
+  round the search directions, so convergence is accepted only after one
+  float64 product recomputes the residual; columns still above the
+  tolerance restart from their iterate (at most three times).
 - **Variational Bayes** (`_vb`): iterated conditional posterior means, fitted
   for every cross-validation fold x hyperparameter, every cross-fitting fold
   or every LOCO group at once. Within a 128-SNP block, residual products come
@@ -258,8 +269,13 @@ variational noise floor of 0.001 on the unit-variance phenotype scale.
 The code labels HRATT's steps (1a) structure test, (1b) power alpha and h2,
 (1d) prior, (1e) LOCO scores and (2) tests. The structure test correlates up to 512 evenly spread variants on different
 chromosomes. Structure is strong when n_eff times their mean r^2, less one,
-exceeds 0.1 with a z-score above 3 (n_eff: the Kish size of the working
-weights, less the covariates). LDAK's own test (`findrels.c`, commit
+exceeds 0.1 with a z-score above 3. n_eff is tr(PV)^2 / tr(PVPV), with V the
+working weights and P the projector off the covariates: n - q unweighted.
+Under weights it is 1 / E r^2 of independent variants to first order, a few
+samples low (2-5% with lognormal weights and 150 samples), and near the Kish
+size of the weights less q when q is small. On a maximal unrelated set the
+covariates are refitted within the set, a variant counts only if its calls
+vary there, and n_eff is the set's. LDAK's own test (`findrels.c`, commit
 78573c1) asks instead for a two-sided p below 0.001 (|z| > 3.29) under the
 analytic null variance of r^2; mixmogam's z uses an empirical standard
 error.
@@ -294,7 +310,8 @@ changed 37-48 calls at 0.05/m in 2 of 3 runs. It is therefore opt-in.
 | iteration | stops when | cap | on failure |
 |---|---|---|---|
 | Lanczos REML | h2 stable to `slq_tol` | 24 passes | none |
-| conjugate gradients (LOCO, calibration) | relative residual below `cg_tol` (1e-6) | 2,000 | `RuntimeError`, no statistics |
+| conjugate gradients (LOCO, calibration) | relative residual below `cg_tol` (1e-6); recomputed in float64 (up to 3 restarts) for float32 storage | 2,000 | `RuntimeError`, no statistics |
+| conjugate gradients (`LMM` GLS and prediction, streaming or truncated K) | relative residual below 1e-8; recomputed in float64 (up to 3 restarts) for an operator with a narrower float dtype and `matmul(X, dtype=)` | 1,000 / 2,000 | `RuntimeError` |
 | variational fit, hold-out | relative change below `cv_tol` (default `vb_tol`, 1e-5) | `vb_max_iter` (100) | `RuntimeWarning`, `cv_converged` false, results returned |
 | variational fit, cross-fit, LOCO, BOLT cross-validation | relative change below `vb_tol` | 100 | as above, `loco_converged` |
 | HRATT lambda, strong structure | fixed point to 1e-10 | 20 | `RuntimeWarning` when it does not settle, when no variant passes the screen (lambda' is used) or when lambda leaves [0.5, 2] |
@@ -343,10 +360,12 @@ Each group's score enters with its own least-squares coefficient (logistic for
 binary traits), kept in [0, 1]. This slope is fitted over the full cohort
 to the out-of-fold predictions. With h2 near zero
 an unrestricted slope reached 1,000. Binary scores whose fitted coefficient
-exceeds one, or whose fit with the score as a covariate diverges, enter as
-fixed offsets (coefficient one). A group's score is dropped when it
-anti-predicts (non-positive coefficient), lies in the covariates' span, or its
-fixed-offset fit also diverges.
+exceeds one, or whose fit with the score as a covariate diverges with a
+positive slope score at zero, enter as fixed offsets (coefficient one). A
+group's score is dropped when it anti-predicts (non-positive coefficient, or a
+divergent fit whose slope score at zero is not positive: the profile
+likelihood is concave, so it then peaks at zero), lies in the covariates'
+span, or its fixed-offset fit also diverges.
 
 An in-sample fit (`loco_folds=1`) puts a fraction near
 df/n of each sample's own phenotype into its score.
@@ -410,12 +429,15 @@ Delta R^2 > 0.01 R^2_inf. For positive R^2_inf below 0.5 the latter
 threshold is smaller (0.001 versus 0.009 at R^2_inf = 0.1).
 
 Passing the prediction threshold still leaves a calibration problem.
+The in-sample LD scores leave out variants with no variance after
+covariates; each would otherwise lower its neighbours' scores by 1/(n-2).
 When LD scores have little variation (CV below 0.2), `bolt` matches the
 median test statistic to that of `bolt-inf`. Otherwise it divides the raw
 mixture statistic by the ratio of the mixture and infinitesimal LDSC
 intercepts. Each regression applies the chi-square cutoff separately. To assess the
 ratio's stability, both fits omit the same stretch of genome at a time,
-ordered by chromosome and position. The jackknife uses up to 200 blocks,
+ordered by chromosome and position. Variants at one position stay in one
+block. The jackknife uses up to 200 blocks,
 with at least 10 blocks and 20 jointly usable variants per block.
 
 Both intercepts must stay positive in every deletion and exceed twice
@@ -606,7 +628,7 @@ the scaled coefficients Q~'z~ and norms, and decoding multiplies rows by s.
 With weights, `heritability_method="auto"` uses HE. Its least-squares fit of
 yy' on `vg K + ve S D S` (D the weights) weights each diagonal moment by 1/D
 so that every moment is design-consistent; with unit weights it is the
-projected HE above. The structure test uses the Kish size of v.
+projected HE above. The structure test's n_eff follows v (step 1a above).
 
 Step 2 tests a variant's score z'a against its variance zvar |a|^2 rho_j
 when genotypes are drawn given the covariates. For quantitative traits a is
@@ -644,7 +666,20 @@ keeps empirical genotype frequencies. The conditional-binomial cumulants are
 evaluated directly; scores close to zero or to a support boundary, where
 rounding is most sensitive, use the four-point probability calculation. A
 pooled distribution with a corrected variance still gave inflated tails when
-ancestry predicted both weights and allele frequency.
+ancestry predicted both weights and allele frequency. The tail is read at the
+score rescaled to the test's calibrated z, u sqrt(lambda K''(0) / V), with
+lambda (1/kappa_g with relatedness), K''(0) the null distribution's variance
+and V the test's. A ratio lambda K''(0) / V above one moves scores near the
+edge of the support beyond it, where the null distribution has no tail. With
+2 cases among 128 samples and one covariate, conditional-binomial variances
+1.03 and 1.14 times V moved two of 384 variants at |z| about 2.5 and
+lambda = 1 past the edge (`test_m1_streamed_step2_warns_once_with_the_total`
+in `tests/test_review_2026_12_15.py`). Such a score,
+an unresolved root or an invalid variance ratio gets p = NaN, counted by
+reason in `extra["spa_unavailable"]` and named in one RuntimeWarning, never
+the normal tail. A rescaled score on the edge (to rounding) gets the exact
+tail: the product over samples of the probability of each sample's extreme
+value.
 
 Two departures from common practice follow from pilots
 (`benchmarks/hratt_weights_binary_plan.md`). The Huber-White sandwich sum
@@ -891,7 +926,8 @@ overall inflation under strong simulated structure.
   holding all chromosome matrices beside the returned LOCO matrices. The
   streaming operator keeps four standardized call values per variant, so
   exhausting its float-panel cache does not restore per-product
-  standardization.
+  standardization; its `n_threads` (default 1) decodes those products in
+  parallel with the same values.
 
 ## Truncated spectrum (not a default path)
 

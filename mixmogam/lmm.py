@@ -22,6 +22,7 @@ LOCO); a truncated scan warns.
 
 from __future__ import annotations
 
+import inspect
 import warnings
 from dataclasses import dataclass, field, replace
 from typing import Callable, Optional, Sequence, Union
@@ -214,9 +215,15 @@ class LMM:
         Phenotype. Must be complete; drop or impute missing values first.
     X : (n, q) array or None
         Covariates (an intercept is added by default).
-    K : (n, n) array or None
+    K : (n, n) array, operator or None
         Kinship / relationship matrix. ``None`` gives an ordinary linear
-        model, which shares the same scanning machinery.
+        model, which shares the same scanning machinery. An operator (e.g.
+        :class:`~mixmogam.kinship.GenotypeKinship`) has ``.n`` and
+        ``.matmul(X)``. One that declares a NumPy ``.dtype`` narrower than
+        float64 and whose ``matmul`` has a ``dtype`` parameter must return
+        the float64 product for ``dtype=np.float64``: the conjugate-gradient
+        solves then check their residuals with it. Otherwise they trust the
+        recurrence residual.
     add_intercept : bool
         Whether to prepend an intercept column to ``X``.
     n_eig : "auto" or int
@@ -286,8 +293,18 @@ class LMM:
         self.n_eig = int(n_eig)
         self.random_state = random_state
         self._fit: Optional[LMFit] = None  # see fit_result
-        self._fit_options = None
+        self._fit_options: Optional[dict] = None  # fit()'s keyword arguments
         self._basis_cache: dict = {}  # dtype -> cast eigenbasis
+
+    def _with_design(self, y, X) -> "LMM":
+        """Model of ``y`` on the design ``X`` that shares this model's
+        validated kinship, spectrum and cast bases instead of checking and
+        copying K again. Nothing may modify the shared K in place."""
+        lmm = LMM(y, X=X, add_intercept=False, n_eig=self.n_eig, random_state=self.random_state)
+        lmm.K, lmm._kop = self.K, self._kop
+        if self._eig is not None:  # a model computing its own spectrum casts its own bases
+            lmm._eig, lmm._basis_cache = self._eig, self._basis_cache
+        return lmm
 
     @property
     def fit_result(self) -> Optional[LMFit]:
@@ -300,6 +317,7 @@ class LMM:
         # kept K and its eigendecomposition alive until the cyclic GC ran,
         # e.g. 25 stranded LOCO models (~8 GB at n = 4,000) per exact gwas()
         self._fit = None if fit is None else replace(fit, model=None)
+        self._fit_options = None  # fit() records its own after assigning
 
     # ------------------------------------------------------------------
     # Eigenspaces
@@ -328,6 +346,30 @@ class LMM:
     def _kdot(self, X: np.ndarray) -> np.ndarray:
         """K @ X through the dense matrix or the streaming operator."""
         return self.K @ X if self.K is not None else self._kop.matmul(X)
+
+    def _exact_apply(self, delta: float):
+        """``apply_exact`` of the CG solves: (K + delta I) P with the
+        operator's product in float64, when it declares a NumPy float dtype
+        narrower than float64 and its ``matmul`` takes ``dtype`` by keyword;
+        otherwise None."""
+        kop = self._kop
+        try:
+            dtype = np.dtype(kop.dtype)
+            param = inspect.signature(kop.matmul).parameters.get("dtype")
+        except (AttributeError, TypeError, ValueError):  # no or foreign dtype, opaque matmul
+            return None
+        if not (dtype.kind == "f" and dtype.itemsize < 8 and param is not None
+                and param.kind in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)):
+            return None
+        return lambda P, cols: kop.matmul(P, dtype=np.float64) + delta * P
+
+    def _cg_failure(self, solve: str, info: dict) -> RuntimeError:
+        from mixmogam._cg import ConvergenceError
+
+        hint = ("" if not info["rechecked"] else f"; its float64 residual stayed above the tolerance, "
+                f"so a {np.dtype(self._kop.dtype).name} kinship operator's matmul(X, dtype=np.float64) "
+                "must return the product in float64")
+        return ConvergenceError(f"{solve} conjugate-gradient solve did not converge{hint}")
 
     def eigen(self) -> dict:
         """Spectrum of K as ``{values, vectors, tail_mass, full}`` (cached).
@@ -398,12 +440,13 @@ class LMM:
         return self._eig
 
     def eig_R(self) -> tuple[np.ndarray, np.ndarray]:
-        """REML eigenspace of S (K + I) S with S = I - X (X'X)^-1 X'.
+        """REML eigenspace of S K S with S = I - X (X'X)^-1 X'.
 
-        Returns (values, vectors) with vectors of shape (n, n - q); the q
-        eigenvalues annihilated by the projection are dropped and 1 is
-        subtracted from the remainder (Kang et al. 2008, eq. A7). Exact full
-        spectrum only; large-n models should use the SLQ solver.
+        Returns (values, vectors) with vectors of shape (n, n - q): the
+        eigenpairs of K in an orthonormal basis of the complement of X, the
+        nonzero part of S (K + I) S minus 1 (Kang et al. 2008, eq. A7).
+        Without K the values are 1, as in :meth:`eigen`. Exact full spectrum
+        only; large-n models should use the SLQ solver.
         """
         if self._eig_R is None:
             if self._kop is not None:
@@ -411,24 +454,23 @@ class LMM:
                     "exact REML eigenspace requires a dense K; streaming "
                     "kinship operators use the 'slq' solver"
                 )
+            # A basis of the complement itself, not the shifted S K S + I:
+            # there the covariates' eigenvalue 1 ties with every null mode
+            # of S K S and eigh may return any mix of the two.
+            C = linalg.qr(self.resid_projector, mode="full")[0][:, self.q :]
             if self.K is None:
-                values = np.ones(self.n)
-                vectors = np.eye(self.n)
+                values, vectors = np.ones(self.n - self.q), C
             else:
-                Q = self.resid_projector
-                A = self.K - Q @ (self.K @ Q).T  # K - Q Q' K
-                Kc = A - (A @ Q) @ Q.T  # S K S with S = I - Q Q'
-                M = Kc + np.eye(self.n)
+                M = C.T @ self.K @ C
                 try:
-                    values, vectors = linalg.eigh(
+                    values, W = linalg.eigh(
                         M, overwrite_a=True, check_finite=False, driver="evr"
                     )
                 except np.linalg.LinAlgError:
-                    values, vectors = linalg.eigh(
+                    values, W = linalg.eigh(
                         M, overwrite_a=True, check_finite=False, driver="evd"
                     )
-                values = values[self.q :] - 1.0
-                vectors = vectors[:, self.q :]
+                vectors = C @ W
             self._eig_R = (values, vectors)
         return self._eig_R
 
@@ -502,8 +544,9 @@ class LMM:
         after X = Q R cancels R from the determinant correction, the GLS
         quadratic and log|Q'V^-1 Q| need only U'Q (n x q) and U'y once the
         spectrum of K is known, so the second O(n^3)
-        eigendecomposition of S(K+I)S (the v1/EMMA construction, kept
-        as :meth:`eig_R` for reference tests) is unnecessary.
+        eigendecomposition of K in the complement of X (the v1/EMMA
+        construction, kept as :meth:`eig_R` for reference tests) is
+        unnecessary.
         """
         if self._kop is not None:
             raise RuntimeError(
@@ -838,8 +881,9 @@ class LMM:
             method=method, ngrids=ngrids, llim=llim, ulim=ulim, tol=tol,
             recompute=recompute, solver=solver, slq_probes=slq_probes,
             slq_steps=slq_steps, slq_deflate=slq_deflate, slq_tol=slq_tol)
-        options = (method, ngrids, llim, ulim, tol, solver, slq_probes, slq_steps, slq_deflate,
-                   slq_tol)
+        options = dict(method=method, ngrids=ngrids, llim=llim, ulim=ulim, tol=tol, solver=solver,
+                       slq_probes=slq_probes, slq_steps=slq_steps, slq_deflate=slq_deflate,
+                       slq_tol=slq_tol)
         if self._fit is not None and self._fit_options == options and not recompute:
             return self.fit_result
         if variance.solver == "ols":
@@ -907,8 +951,9 @@ class LMM:
             raise ValueError(f"unknown method {method!r}; use 'reml' or 'ml'")
         if solver not in ("auto", "exact", "slq"):
             raise ValueError(f"unknown solver {solver!r}; use 'exact' or 'slq'")
-        options = (method, ngrids, llim, ulim, tol, solver, slq_probes, slq_steps, slq_deflate,
-                   slq_tol)
+        options = dict(method=method, ngrids=ngrids, llim=llim, ulim=ulim, tol=tol, solver=solver,
+                       slq_probes=slq_probes, slq_steps=slq_steps, slq_deflate=slq_deflate,
+                       slq_tol=slq_tol)
         if self._fit is not None and self._fit_options == options and not recompute:
             fit = self._fit
             return _VarianceFit(fit.method, fit.delta, fit.vg, fit.ve, fit.ll,
@@ -978,17 +1023,18 @@ class LMM:
 
     def _gls_beta_cg(self, delta: float) -> np.ndarray:
         """GLS covariate effects (X'V^-1 X)^-1 X'V^-1 y with CG solves."""
-        from mixmogam._cg import ConvergenceError, SpectralPreconditioner, batched_pcg
+        from mixmogam._cg import SpectralPreconditioner, batched_pcg
 
         pre = SpectralPreconditioner(self._kdot, self.n, self._operator_trace(),
                                      k=min(64, self.n - 2),
                                      random_state=self.random_state)
         Q = self.resid_projector
         rhs = np.column_stack([Q, self.y])
+        exact = self._exact_apply(delta)
         W, info = batched_pcg(lambda P, cols: self._kdot(P) + delta * P, rhs,
-                           lambda R: pre(R, delta), tol=1e-8, max_iter=1000)
+                           lambda R: pre(R, delta), tol=1e-8, max_iter=1000, apply_exact=exact)
         if not info["converged"]:
-            raise ConvergenceError("GLS conjugate-gradient solve did not converge")
+            raise self._cg_failure("GLS", info)
         WX, Wy = W[:, : self.q], W[:, self.q]
         return self._covariate_beta(linalg.solve(Q.T @ WX, Q.T @ Wy, assume_a="pos"))
 
@@ -1077,12 +1123,13 @@ class LMM:
     def _v_inv_vec(self, v: np.ndarray, delta: float) -> np.ndarray:
         """Apply (K + delta I)^-1 to a vector through the eigenbasis."""
         if self._kop is not None or not self.eigen()["full"]:
-            from mixmogam._cg import ConvergenceError, batched_pcg
+            from mixmogam._cg import batched_pcg
 
+            exact = self._exact_apply(delta)
             out, info = batched_pcg(lambda P, cols: self._kdot(P) + delta * P,
-                                    v, tol=1e-8, max_iter=2000)
+                                    v, tol=1e-8, max_iter=2000, apply_exact=exact)
             if not info["converged"]:
-                raise ConvergenceError("prediction conjugate-gradient solve did not converge")
+                raise self._cg_failure("prediction", info)
             return out
         eig = self.eigen()
         lam = np.maximum(eig["values"], 0.0)

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gwas(method="exact", variance_solver="tridiagonal")` (opt-in) reduces
+  each LOCO kinship to tridiagonal form once and runs the REML search on
+  banded factorizations. Full scans of 6,144 markers ran 1.30 times faster
+  at n = 1,024 and 1.48 times at n = 2,048, at the same peak memory; log10 p
+  moved by at most 9e-7. `extra["variance_solver"]` records the choice.
+- `GenotypeKinship(n_threads=)` decodes uncached products on several Numba
+  workers: 1.34-1.46 times faster with four than with one on 4,000 x 24,000
+  calls. The default stays one worker.
+- `posterior_probabilities` records `extra["posterior_effect_method"]`, the
+  source of its beta and se (`bolt-inf` under a mixture test).
+
 ### Fixed
 
 - `bolt` checks the LD Score regression intercepts and their ratio by
@@ -35,9 +48,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validation uses bounded memory.
 - Clarified shared nuisance fits in cross-fitting, binary score coefficients,
   incomplete pedigree risks and the direction of the structure warning.
+- `hratt_step2` reused a sample-row map whenever a source passed the same
+  ID array object, so a caller refilling one buffer in a new order got
+  mislabelled rows (a p of 3e-17 became 0.29). The map is reused only for
+  equal IDs, and `HrattStep1` keeps a read-only copy of its sample IDs.
+- HRATT saddlepoint tails: a score at the edge of its support gets the exact
+  tail. A tail the saddlepoint cannot give (a rescaled score beyond the
+  support, an invalid variance ratio, an unresolved root) is NaN, counted by
+  reason in `extra["spa_unavailable"]` and named in one warning at the
+  caller's line, summed over streamed blocks. Both cases had silently kept the normal tail (6.8e-30 in a
+  one-case sibling trio). With 2 cases among 128 two of 384 variants are NaN.
+- `bolt` LD scores skip pairs with a variant without variance (monomorphic or
+  absorbed by covariates). Each such neighbour had lowered a score by
+  1/(n - 2), which could carry the LD-score CV across the 0.2 switch and
+  change the calibration route. `ld_scores` gives such a variant a NaN
+  score of its own. The HRATT structure test leaves such
+  variants out too; with a third of them constant it had missed strong
+  structure. On the unrelated set it now refits the covariates within the
+  set and counts a variant only if its calls vary there. The full-sample
+  fit had left variants constant in the set with their covariate fit, or
+  with float32 rounding under unequal weights, so one noise covariate made
+  an unstructured panel strong (excess 2.3, z 5.9). `structure_test` takes
+  integer row indices in range: a boolean mask had been read as rows 0 and
+  1 (excess 192 on an unstructured panel), fractions were truncated and
+  negative indices wrapped. An empty set is an error, and a set with no
+  usable pair of variants gives NaN.
+- The structure test's sample size is tr(PV)^2 / tr(PVPV) for working
+  weights V and covariate projector P, in place of the Kish size less q:
+  1 / E r^2 of independent variants to first order, 2-5% low (conservative)
+  with lognormal weights and 150 samples. With 20 covariates and those
+  weights an unstructured panel of 150 samples, or 120 of 600, had read an
+  excess of -0.41 to -0.57 on average, which hides structure; it now
+  averages -0.02 to -0.03 (-0.09 to +0.01 over 40 panels). Unweighted
+  models keep n - q.
+- The LDSC jackknife keeps each chromosome position in one block and rejects
+  the calibration when fewer than `min_blocks` blocks remain.
+- Exact LOCO forms the complement of a group holding most markers, and both
+  complements of a two-group panel, directly in float64. Subtracting from the
+  total had left an indefinite complement in a stress case. Two-group scans
+  read the genotypes once: 1.16 times faster on 768 x 8,192.
+- Conjugate-gradient solves accept convergence on a residual recomputed in
+  float64, restarting columns still above the tolerance (at most three
+  times). The recurrence alone had accepted float32-operator solves at 1e-3
+  against 1e-6 in a four-person example, and at 1.05e-6 in a 4,000 x 24,000
+  BOLT fit. BOLT fits take 3-4% longer; p-values moved by at most 3e-5 in
+  log10 there. With the default float32 `GenotypeKinship` an `LMM` fit and
+  BLUP take 18% longer at n = 5,000 (GLS solve +34%, prediction +53%). An
+  `LMM` kinship operator gets the check only if it declares a NumPy float
+  dtype narrower than float64 and its `matmul` takes `dtype` by keyword;
+  other user operators fit as before, and float64 ones take no extra pass.
+  Only a solve whose float64 residual stayed above the tolerance names the
+  operator's `matmul(X, dtype=np.float64)` in its error.
+- `scan_gxe` fits the model it builds when E is missing from the covariates
+  with the null model's options (it had kept only the method, with the
+  default grid, solver and tolerances), or with the method of a fit
+  assigned to the null model, and decides
+  that E is missing relative to E's own scale (E in tiny units had counted
+  as present). A model copied before the kinship spectrum is computed no
+  longer shares cast eigenbases with the original, which had paired one
+  random spectrum's eigenvalues with another's eigenvectors (p moved by up
+  to 0.2).
+- Assigning `LMM.fit_result` drops the options of the model's previous
+  `fit()`, which had made a later `fit()` with those options return the
+  assigned fit.
+- `LMM.eig_R` returns n - q eigenvectors orthogonal to the covariates.
+- Binary HRATT drops an anti-predictive LOCO score whose free fit diverges
+  instead of entering it with coefficient one.
+- `read_phenotypes` rejects blank sample IDs and trait names, naming the row;
+  blank long-format IDs of different traits had merged into one sample.
+- QQ plots keep p = 0, drawn at the 1e-300 floor with a count.
+- Two relatedness warnings no longer promise a LOCO refit that does not run.
 
 ### Changed
 
+- `mlmm` validates the kinship once and shares it across visited models, as
+  `scan_gxe` now does when it adds E to the covariates:
+  1.23 times faster at 1,024 x 2,048, peak 55.0 to 46.6 MB. Whitened
+  `permutation_min_p` sorts 64 permutations at a time: peak 200 to 60 MB at
+  5,000 x 256 and 1,000 draws, 2.5% slower. Fixed-gamma GLS frees each
+  covariance inverse once used: peak 42.1 to 20.0 MB. Results are unchanged.
+- Aligning a memory-mapped panel with absent samples writes its temporary
+  file once (1.17 times faster), and `model_snps_include` builds raw contig
+  names only for an unrecognized contig (2.13 times faster on 200,000
+  variants). Results are unchanged.
 - Packed allele frequencies, missing rates and `filter_variants` look up
   each bed byte once, as one word holding its called count and dosage, as
   LDpred3 does. Results are identical. The 2026-12-12 family kernel review
@@ -55,6 +148,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Research report
 
+- The methods text follows the 2026-12-15 fixes: the binary slope fallback,
+  missing saddlepoint tails, LD-score eligibility, whole loci in the
+  jackknife, the structure test's sample size and unrelated set, the
+  float64 residual check and the opt-in tridiagonal solver.
 - Distinguish paired QTL discoveries from mean signal, report rare-allele
   tail imbalance and count RegMap controls by trait–gene pair. Clarify
   HRATT cross-fitting, BOLT mixture selection and the scope of calibration.

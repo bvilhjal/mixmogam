@@ -97,7 +97,6 @@ class _Setup:
     s: Optional[np.ndarray] = None  # row scale sqrt(v) (None: unscaled)
     y_raw: Optional[np.ndarray] = None  # the phenotype as given
     X_raw: Optional[np.ndarray] = None  # the unscaled design
-    n_struct: Optional[float] = None  # Kish size of v, less q: the structure test's sample size
     mu0_clipped: int = 0  # binary: working probabilities clipped in step 1
     Q_raw: Optional[np.ndarray] = None  # orthonormal basis of the unscaled design
 
@@ -180,9 +179,8 @@ def _setup(y, gt, X, max_loco_groups, block, n_threads=1, *, sample_weights=None
     ys = y_work if s is None else s * y_work
     y_p = ys - Q @ (Q.T @ ys)
     q = Xd.shape[1]
-    n_struct = None if v is None else float(np.sum(v) ** 2 / np.sum(v * v)) - q
     return _Setup(y=ys, y_p=y_p, X=Xs, lg=lg, labels=labels, n_eff=y.size - q,
-                  w=w, v=v, s=s, y_raw=y, X_raw=Xd, n_struct=n_struct,
+                  w=w, v=v, s=s, y_raw=y, X_raw=Xd,
                   mu0_clipped=clipped,
                   Q_raw=Q if s is None else linalg.qr(Xd, mode="economic")[0])
 
@@ -193,6 +191,7 @@ class _KOp:
     def __init__(self, lg: LocoGenotypes, weights=None):
         self.lg = lg
         self.n = lg.n
+        self.dtype = lg.dtype  # LMM checks CG residuals with matmul(P, dtype=np.float64)
         self.weights = weights
         self._trace = None
 
@@ -205,8 +204,8 @@ class _KOp:
             self._trace = float(self.weights @ self.lg.zz) / float(np.sum(self.weights))
         return self._trace
 
-    def matmul(self, P):
-        return self.lg.matmul(P, self.weights)
+    def matmul(self, P, dtype=None):
+        return self.lg.matmul(P, self.weights, dtype)
 
 
 def fit_variance_components(st: _Setup, weights=None, random_state=0, basis=None,
@@ -259,10 +258,12 @@ def _loco_solve(st: _Setup, delta: float, rhs: np.ndarray, col_group: np.ndarray
         op = _KOp(st.lg, weights)
         pre = SpectralPreconditioner(op.matmul, st.lg.n, op.trace, k=min(64, st.lg.n - 2))
 
-    def apply(P, cols):
-        return st.lg.matmul_loco(P, col_group[cols], weights) + delta * P
+    def apply(P, cols, dtype=None):
+        return st.lg.matmul_loco(P, col_group[cols], weights, dtype=dtype) + delta * P
 
-    solution, info = batched_pcg(apply, rhs, lambda R: pre(R, delta), tol=tol, max_iter=2000)
+    wide = None if st.lg.dtype == np.float64 else (lambda P, cols: apply(P, cols, np.float64))
+    solution, info = batched_pcg(apply, rhs, lambda R: pre(R, delta), tol=tol, max_iter=2000,
+                                 apply_exact=wide)
     if not info["converged"]:
         raise ConvergenceError("LOCO conjugate-gradient solve did not converge; association statistics unavailable")
     return solution, info
@@ -433,7 +434,8 @@ def _retro_stats(st: _Setup, W: np.ndarray, retrospective: bool = False,
 
 
 def _genotype_spa(st: _Setup, A: np.ndarray, idx: np.ndarray, U: np.ndarray, V: np.ndarray,
-                  lam, n_threads: int, two_sided: str = "distance") -> tuple:
+                  lam, n_threads: int, two_sided: str = "distance",
+                  status: Optional[np.ndarray] = None) -> tuple:
     """Retrospective saddlepoint p-values (and logs) of scores
     ``U`` = z_j'a_g for variants ``idx``. ``lam``: a scalar or one value per
     LOCO group (lambda_g = 1 / kappa_g under ``relatedness``).
@@ -445,12 +447,15 @@ def _genotype_spa(st: _Setup, A: np.ndarray, idx: np.ndarray, U: np.ndarray, V: 
     genotype distribution. Scores are first centred and scaled by
     sqrt(lam K''(0) / V), so that the bulk agrees with the calibrated
     normal statistic; ``two_sided`` as in :func:`mixmogam._spa.spa_pvalue`.
+    An unavailable tail has a NaN p-value: one RuntimeWarning counts the
+    reasons, unless ``status`` (int8, one per variant) receives their codes.
     """
-    from mixmogam._spa import _binomial_spa, spa_pvalue
+    from mixmogam._spa import _binomial_spa, _unavailable, spa_pvalue
 
     n = st.lg.n
     p = np.full(idx.size, np.nan)
     log_p = np.full(idx.size, np.nan)
+    codes = np.zeros(idx.size, dtype=np.int8) if status is None else status
     groups = st.lg.groups[idx]
     lam_vec = np.ndim(lam) > 0  # a per-group lambda_g (1 / kappa_g)
     lam_all = lam
@@ -473,9 +478,12 @@ def _genotype_spa(st: _Setup, A: np.ndarray, idx: np.ndarray, U: np.ndarray, V: 
                 variance = (2 * af * (1 - af) * called) @ (a * a)
                 raw_score = U[rows] * st.lg.sd[js] + st.lg.mean[js] * a.sum()
                 ratio = lam * variance / (V[rows] * st.lg.sd[js] ** 2)
+                tile_codes = np.empty(rows.size, dtype=np.int8)
                 p[rows], log_p[rows] = _binomial_spa(raw_score, a, af, called, st.lg.mean[js],
                                                      var_ratio=ratio, two_sided=two_sided,
-                                                     n_threads=n_threads, variance=variance)
+                                                     n_threads=n_threads, variance=variance,
+                                                     status=tile_codes)
+                codes[rows] = tile_codes
                 continue
             values, freqs = np.zeros((rows.size, 4)), np.zeros((rows.size, 4))
             for r in range(rows.size):
@@ -485,8 +493,13 @@ def _genotype_spa(st: _Setup, A: np.ndarray, idx: np.ndarray, U: np.ndarray, V: 
             var = np.sum((values - mean) ** 2 * freqs, axis=1)
             with np.errstate(divide="ignore", invalid="ignore"):
                 ratio = lam * a2 * var / V[rows]
+            tile_codes = np.empty(rows.size, dtype=np.int8)
             p[rows], log_p[rows] = spa_pvalue(U[rows], a, values, freqs, var_ratio=ratio,
-                                              two_sided=two_sided, n_threads=n_threads)
+                                              two_sided=two_sided, n_threads=n_threads,
+                                              _status=tile_codes)
+            codes[rows] = tile_codes
+    if status is None:
+        _unavailable(codes)
     return p, log_p
 
 
@@ -494,17 +507,27 @@ def _genotype_tails(st: _Setup, A: np.ndarray, U: np.ndarray, V: np.ndarray,
                     chi2_normal: np.ndarray, lam: float, threshold: float, n_threads: int,
                     two_sided: str = "distance") -> tuple:
     """:func:`_saddlepoint_tails` with the genotype saddlepoint of scores
-    ``U`` against the coefficients ``A`` (one column per group)."""
+    ``U`` against the coefficients ``A`` (one column per group), and the
+    counts of unavailable tails by reason (``extra["spa_unavailable"]``),
+    named in one RuntimeWarning."""
+    from mixmogam._spa import _unavailable
+
+    status = np.zeros(U.size, dtype=np.int8)
 
     def spa(idx):
-        return _genotype_spa(st, A, idx, U[idx], V[idx], lam, n_threads, two_sided)
+        codes = np.empty(idx.size, dtype=np.int8)
+        out = _genotype_spa(st, A, idx, U[idx], V[idx], lam, n_threads, two_sided, status=codes)
+        status[idx] = codes
+        return out
 
-    return _saddlepoint_tails(chi2_normal, threshold, spa)
+    return (*_saddlepoint_tails(chi2_normal, threshold, spa), _unavailable(status))
 
 
 def _saddlepoint_tails(chi2_normal: np.ndarray, threshold: float, spa) -> tuple:
     """p-values and chi2 statistics with saddlepoint tails above |z| =
-    ``threshold``: ``spa(idx)`` returns (p, log p) of those variants."""
+    ``threshold``: ``spa(idx)`` returns (p, log p) of those variants. An
+    unavailable tail (NaN log p) leaves p and chi2 NaN, never the normal
+    tail; the count is of saddlepoint results."""
     from scipy.special import ndtri_exp
 
     p = stats.chi2.sf(chi2_normal, 1)
@@ -514,7 +537,8 @@ def _saddlepoint_tails(chi2_normal: np.ndarray, threshold: float, spa) -> tuple:
     if tail.size:
         p_spa, log_p = spa(tail)
         ok = np.isfinite(log_p)
-        p[tail[ok]] = p_spa[ok]
+        p[tail] = np.where(ok, p_spa, np.nan)
+        chi2[tail] = np.nan
         chi2[tail[ok]] = ndtri_exp(log_p[ok] - np.log(2.0)) ** 2
         n_spa = int(ok.sum())
     return p, chi2, n_spa
@@ -1170,6 +1194,52 @@ def _kappa_guard(kap: np.ndarray, floor: float) -> np.ndarray:
 _STRUCTURE_WORK_BYTES = 512 * 1024**2
 
 
+def _subset_basis(Qs: np.ndarray) -> np.ndarray:
+    """Orthonormal basis of the covariates restricted to a sample subset.
+
+    The rows of Q from the full-sample projection span the subset's
+    covariates (and its intercept); a covariate constant on the subset
+    makes them rank-deficient, and its direction is dropped.
+    """
+    U, d, _ = linalg.svd(Qs, full_matrices=False)
+    tol = (d[0] if d.size else 0.0) * max(Qs.shape) * np.finfo(float).eps
+    return np.ascontiguousarray(U[:, d > tol])
+
+
+def _reference_size(v: Optional[np.ndarray], B: np.ndarray) -> float:
+    """Sample size of the structure test: tr(PV)^2 / tr(PVPV), with V =
+    diag(v) the working weights and P the projector off the orthonormal
+    covariate basis B. It is 1 / E r^2 of independent variants to first
+    order (E of the numerator over E of the denominator): n - rank exactly
+    unweighted, a few samples low (conservative) under dispersed weights."""
+    if v is None:
+        return float(B.shape[0] - B.shape[1])
+    W = B.T @ (v[:, None] * B)
+    trace = float(np.sum(v) - np.trace(W))
+    square = float(np.sum(v * v) - 2.0 * np.einsum("ij,ij,i->", B, B, v * v) + np.sum(W * W))
+    return trace * trace / square
+
+
+def _varies_within(lg: LocoGenotypes, sel: np.ndarray, keep: np.ndarray, B: np.ndarray,
+                   tile: int) -> np.ndarray:
+    """Whether the calls of each variant ``sel`` vary on the samples ``keep``
+    beyond the span of the unscaled covariates there (orthonormal ``B``).
+    Judged on the centred calls, which are exactly constant where the stored
+    rows (standardized, row-scaled, rounded to float32) carry rounding that
+    no threshold on their norms separates from a small variance under
+    unequal weights. The sums are accumulated over sample tiles."""
+    gg, gB, first = np.zeros(sel.size), np.zeros((sel.size, B.shape[1])), 0
+    for start in range(0, lg.n, tile):
+        stop = min(lg.n, start + tile)
+        take = keep[start:stop]
+        if take.any():
+            g = lg.centred_calls(sel, start, stop)[:, take]
+            gg += np.einsum("ij,ij->i", g, g)
+            gB += g @ B[first : first + g.shape[1]]
+            first += g.shape[1]
+    return gg - np.einsum("ij,ij->i", gB, gB) > max(32, first) * np.finfo(float).eps * gg
+
+
 def structure_test(st: _Setup, n_snps: int = 512, rng=None, samples=None) -> dict:
     """LDAK-KVIK's test for strong structure (operation 1a).
 
@@ -1178,15 +1248,23 @@ def structure_test(st: _Setup, n_snps: int = 512, rng=None, samples=None) -> dic
     statistic is ``excess = n_eff * mean(r^2) - 1`` (LDAK-KVIK: n rho^2 > 0.1);
     structure is strong when excess > 0.1 and its z-score (standard error
     from the spread over SNPs, conservatively treating each SNP as one
-    unit) exceeds 3. In a row-scaled (weighted) model the correlations of
-    scaled genotypes average sum v^2 / (sum v)^2 without structure, so the
-    sample size is the Kish size of the working weights, less q.
-    ``samples`` (row indices) restricts the correlations to those samples,
-    e.g. a maximal unrelated set; the reference size scales with them.
+    unit) exceeds 3. n_eff is n - q unweighted. In a row-scaled (weighted)
+    model it is tr(PV)^2 / tr(PVPV), with V the working weights and P the
+    projector off the scaled covariates: 1 / E r^2 of independent variants
+    to first order, 2-5% low with lognormal weights and 150 samples, and
+    near the Kish size of the weights less q when q is small.
+    ``samples`` (integer row indices) restricts the test to those samples, e.g. a
+    maximal unrelated set. The covariates are projected out again within
+    them, a variant counts only if its calls vary there beyond the
+    covariates, and n_eff is theirs. The working weights and the means
+    imputed for no-calls stay those of every sample, so a binary trait with
+    covariates differs from the subset fitted alone.
     Rows of more than ``_STRUCTURE_WORK_BYTES`` (512 SNPs at 131,072
-    samples) are not formed at once: the cross-products and the samples'
-    row sums are accumulated over sample tiles, and the centring is
-    applied to the sums. The statistic then differs only by rounding.
+    samples) are not formed at once: the cross-products and the rows'
+    products with the subset's covariate basis are accumulated over sample
+    tiles, and the projection is applied to the sums. The statistic then
+    differs only by rounding. Without a pair of usable variants on
+    different chromosomes the excess and z are NaN.
     """
     rng = np.random.default_rng(0) if rng is None else rng
     m = st.lg.m
@@ -1195,44 +1273,77 @@ def structure_test(st: _Setup, n_snps: int = 512, rng=None, samples=None) -> dic
     jitter = rng.uniform(-0.5, 0.5, k) * (m / k)
     sel = np.unique(np.clip(np.round(base + jitter), 0, m - 1).astype(np.int64))
     n = st.lg.n
-    n_ref = st.n_eff if st.n_struct is None else st.n_struct
-    if samples is not None:
-        samples = np.asarray(samples, dtype=np.int64)
-        n_ref = n_ref * samples.size / n
+    tile = max(1, (_STRUCTURE_WORK_BYTES // 8) // (8 * sel.size))  # an eighth of the budget
+    # A SNP with no variance left after covariates (or within ``samples``)
+    # has no correlations; scoring its pairs as r^2 = 0 would hide structure.
+    valid = st.lg.zz[sel] > 0
+    keep = None
+    if samples is None:
+        n_ref = _reference_size(st.v, st.lg.Q)
+    else:
+        samples = np.asarray(samples)
+        if samples.dtype == bool:
+            raise TypeError("samples holds row indices; pass np.flatnonzero(mask) for a mask")
+        if samples.size == 0:
+            raise ValueError("samples is empty")
+        if samples.ndim != 1 or samples.dtype.kind not in "iu":
+            raise TypeError("samples must be a one-dimensional array of integer row indices")
+        if samples.min() < 0 or samples.max() >= n:
+            raise IndexError("samples holds a row index outside 0..n-1")
+        keep = np.zeros(n, dtype=bool)
+        keep[samples] = True
+        samples = np.flatnonzero(keep)
+        B = _subset_basis(st.lg.Q[samples])
+        n_ref = _reference_size(None if st.v is None else st.v[samples], B)
     if 8 * sel.size * n <= _STRUCTURE_WORK_BYTES:
         Z = st.lg.rows(sel)
         if samples is not None:
             Z = Z[:, samples]
-            Z -= Z.mean(axis=1, keepdims=True)
-        norms = np.sqrt(np.einsum("ij,ij->i", Z, Z))
+            within = np.einsum("ij,ij->i", Z, Z)
+            ZB = Z @ B
+            Z -= ZB @ B.T
+        norms2 = np.einsum("ij,ij->i", Z, Z)
         cross = Z @ Z.T
         del Z
     else:
-        tile = max(1, (_STRUCTURE_WORK_BYTES // 8) // (8 * sel.size))  # an eighth of the budget
-        keep = None
-        if samples is not None:
-            keep = np.zeros(n, dtype=bool)
-            keep[samples] = True
+        if keep is not None:
+            ZB = np.zeros((sel.size, B.shape[1]))
+            first = 0
         cross = np.zeros((sel.size, sel.size))
-        sums = np.zeros(sel.size)
         for start in range(0, n, tile):
             stop = min(n, start + tile)
             Z = st.lg.rows(sel, start=start, stop=stop)
             if keep is not None:
                 Z = Z[:, keep[start:stop]]
-                sums += Z.sum(axis=1)
+                ZB += Z @ B[first : first + Z.shape[1]]
+                first += Z.shape[1]
             cross += Z @ Z.T
         del Z
         if keep is not None:
-            cross -= np.outer(sums, sums) / samples.size
-        norms = np.sqrt(np.maximum(np.diag(cross), 0.0))
-    norms[norms == 0] = 1.0
+            within = np.diag(cross).copy()
+            cross -= ZB @ ZB.T
+        norms2 = np.maximum(np.diag(cross), 0.0)
+    if keep is not None:
+        # The stored rows are rounded to float32 before the covariates are
+        # removed and after, each time by at most 2**-24 of the row's norm
+        # then. A variant constant on the samples (beyond the covariates)
+        # keeps only that rounding there, so a residue above 1e-3 of those
+        # norms varies; the rest are judged on their calls. z_S = Z_S + c Q_S'
+        # and Q_S c' lies in span(B): |z_S|^2 = |residue|^2 + |Z_S B + c Q_S' B|^2.
+        decoded = norms2 + np.sum((ZB + st.lg._projection[sel] @ (st.lg.Q[samples].T @ B)) ** 2, axis=1)
+        close = np.flatnonzero(valid & (norms2 <= 1e-6 * (within + decoded)))
+        if close.size:
+            valid[close] = _varies_within(st.lg, sel[close], keep,
+                                          B if st.s is None else _subset_basis(st.Q_raw[samples]), tile)
+    norms = np.where(valid, np.sqrt(norms2), 1.0)
     R = cross / np.outer(norms, norms)
     chrom = np.asarray(st.lg.gt.chromosome)[sel]
-    diff = chrom[:, None] != chrom[None, :]
-    r2 = np.where(diff, R * R, np.nan)
-    per_snp = n_ref * np.nanmean(r2, axis=1)
-    per_snp = per_snp[np.isfinite(per_snp)]
+    use = (chrom[:, None] != chrom[None, :]) & valid[:, None] & valid[None, :]
+    count = use.sum(axis=1)
+    has = count > 0
+    if not has.any():
+        return {"excess": np.nan, "z": np.nan, "strong": False, "n_snps": int(sel.size)}
+    per_snp = n_ref * (np.where(use, R * R, 0.0).sum(axis=1)[has] / count[has])
     excess = float(np.mean(per_snp) - 1.0)
     se = float(np.std(per_snp) / np.sqrt(max(per_snp.size, 1)))
     z = excess / se if se > 0 else np.inf
@@ -1867,7 +1978,11 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     uses empirical genotype frequencies. It gives both tails
     beyond +-|u| (``spa_two_sided="distance"``, as in SAIGE and REGENIE) or
     twice the tail beyond u (``"doubled"``, LDAK's default). The latter
-    targets half the level per tail. lambda multiplies the statistic.
+    targets half the level per tail. A tail it cannot give has p = NaN,
+    counted by reason in ``extra["spa_unavailable"]``: a score that the
+    rescaling to the calibrated z (by lambda times the null genotype
+    variance over the test's) moves beyond every attainable value, or an
+    unresolved root. lambda multiplies the statistic.
     Effects are weighted least-squares slopes, multiplied by lambda under
     strong structure without ``relatedness`` (as LDAK-KVIK's step 2 reports
     lambda beta-hat; the per-dataset lambda is not in the standard errors).
@@ -1888,9 +2003,11 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     logistic model per LOCO group with the logit-scale LOCO polygenic score
     as a covariate, its coefficient kept in [0, 1] as above
     (``extra["offset_slope"]``). A slope above one or a divergent fit
-    triggers a retry with a fixed offset. If that also fails, or the
-    score is collinear or has a nonpositive slope, the score is dropped
-    (counted in ``offsets_dropped``). In-sample scores are fixed offsets.
+    with a positive slope score at zero triggers a retry with a fixed
+    offset. If that also fails, or the score is collinear, has a
+    nonpositive slope or diverges with a slope score at zero that is not
+    positive, the score is dropped (counted in ``offsets_dropped``).
+    In-sample scores are fixed offsets.
     At convergence the adjusted score reduces to
     z'a, a = w (y - mu) (w = 1 without weights). Check
     ``extra["null_converged"]`` before interpreting the retrospective test.
@@ -2109,8 +2226,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                 f"{rel_opt['unrelated_min_phi']:g}) has {keep.size} of {n} samples, under "
                 f"relatedness_options['unrelated_min_n'] = {rel_opt['unrelated_min_n']}; the "
                 "structure test uses every sample instead, which relatives can trip (a "
-                "possibly spurious ancestry-PC warning; the LOCO refit is on with relatives "
-                "anyway)", RuntimeWarning, stacklevel=2)
+                "possibly spurious ancestry-PC warning)", RuntimeWarning, stacklevel=2)
             struct = {**struct_all, "on": "all (unrelated set too small)",
                       "n_unrelated": int(keep.size), "all_samples": struct_all}
         else:
@@ -2259,8 +2375,10 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                     f"relatedness_options['crossfit_folds'] = 'family': the largest family "
                     f"(connected pairs with phi > {relatedness_threshold:g}) has {largest:,} of "
                     f"{n:,} samples, over n / (2 k) = {n / (2 * int(loco_folds)):,.0f}, so whole "
-                    "families cannot balance the folds; using random folds (with the LOCO "
-                    "refit) instead. Random folds put relatives in each other's training "
+                    "families cannot balance the folds; using random folds instead, with the "
+                    "relatives LOCO refit unless loco_refit is False, or the stage-1 fit is the "
+                    "block-exact 'ldpred3-inf' and loco_refit is not True. Random folds put "
+                    "relatives in each other's training "
                     "folds, which biases effects toward zero (see "
                     "extra['relatedness']['crossfit_leak']); a stricter "
                     "relatedness_threshold splits the component", RuntimeWarning, stacklevel=2)
@@ -2546,8 +2664,8 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
     variants gives the same values. ``rsU`` holds the step-1 panel's own
     statistics when computed for lambda, including any spectral factors.
     ``cache`` keeps what depends only on the samples (the
-    projected residuals, the binary null fits, the GLS covariance inverses)
-    across calls on further variants.
+    projected residuals, the binary null fits, the GLS P w and, while still
+    needed, the covariance inverses) across calls on further variants.
     """
     extra = dict(state["extra"])
     rel, rel_opt = state["rel"], state["rel_opt"]
@@ -2590,11 +2708,11 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
         # also the saddlepoint's variance ratio, per LOCO group)
         lam_g = np.full(st.lg.n_groups, lam) if kap_g is None else 1.0 / (kap_g * c_X)
         lam_j = lam_g[st.lg.groups]
-        p, chi2, n_spa = _genotype_tails(st, rsU["A"], rsU["num"], rsU["V"],
-                                         lam_j * rsU["chi2_retro"], lam_g if kap_g is not None
-                                         else lam, spa_threshold, n_threads, spa_two_sided)
+        p, chi2, n_spa, unavailable = _genotype_tails(
+            st, rsU["A"], rsU["num"], rsU["V"], lam_j * rsU["chi2_retro"],
+            lam_g if kap_g is not None else lam, spa_threshold, n_threads, spa_two_sided)
         extra.update({"spa_threshold": float(spa_threshold), "spa_two_sided": spa_two_sided,
-                      "n_spa": n_spa})
+                      "n_spa": n_spa, "spa_unavailable": unavailable})
         with np.errstate(divide="ignore", invalid="ignore"):
             ok = (rsU["zz"] > 0) & (rsU["V"] > 0)
             scale = lam if kap_g is None else 1.0
@@ -3276,8 +3394,8 @@ def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_th
         lam_j = lam_spa[st.lg.groups]
     with np.errstate(divide="ignore", invalid="ignore"):
         chi2_normal = np.where(valid, lam_j * U * U / V, np.nan)
-    p, chi2, n_spa = _genotype_tails(st, A, U, V, chi2_normal, lam_spa, spa_threshold, n_threads,
-                                     two_sided)
+    p, chi2, n_spa, unavailable = _genotype_tails(st, A, U, V, chi2_normal, lam_spa, spa_threshold,
+                                                  n_threads, two_sided)
     with np.errstate(divide="ignore", invalid="ignore"):
         beta_z = np.where(valid, U / J, np.nan)
         # Uncertainty of the null-score linearization, independent of the
@@ -3289,7 +3407,8 @@ def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_th
                   "null_converged": bool(all(f["converged"] for f in fits.models)),
                   "mu0_clipped": st.mu0_clipped, "offset_sd": fits.offset_sd,
                   "spa_threshold": float(spa_threshold), "spa_two_sided": two_sided,
-                  "n_spa": n_spa, "effect_method": "one-step-logistic"})
+                  "n_spa": n_spa, "spa_unavailable": unavailable,
+                  "effect_method": "one-step-logistic"})
     if crossfit:
         extra.update({"offset_slope": np.array([f["slope"] for f in fits.models]),
                       "offsets_dropped": int(sum(f["dropped"] for f in fits.models))})

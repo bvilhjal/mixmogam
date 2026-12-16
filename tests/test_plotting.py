@@ -40,9 +40,9 @@ def test_qq_quantiles():
     assert exp.size == obs.size == 500
     assert np.all(np.diff(exp) < 0)  # expected -log10 quantiles decrease with i
     assert np.isfinite(exp).all() and np.isfinite(obs).all()
-    # non-finite and out-of-range p-values are dropped
+    # non-finite and out-of-range p-values are dropped; p = 0 is censored
     exp2, obs2 = qq_quantiles(np.array([0.5, np.nan, 0.0, -1.0, 2.0, 0.25]))
-    assert exp2.size == 2
+    assert exp2.size == 3
 
 
 def test_result_plot_methods(result, tmp_path):

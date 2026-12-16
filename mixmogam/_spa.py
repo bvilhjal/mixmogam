@@ -16,11 +16,19 @@ found. This is the same order
 as Lugannani-Rice, cannot go negative, and yields log p directly. It
 corrects the skew of low-frequency variants and of heavy-tailed residuals
 (rare outcomes, variable weights), where a few samples carry the score.
+
+At the edge of the support (within rounding) the tail is exact: the
+probability that every sample takes its extreme value. A score beyond the
+support, an invalid variance ratio or an unresolved root leaves the tail
+unavailable: its p-value is NaN, and its reason is counted
+(:data:`SPA_UNAVAILABLE`).
 """
 
 from __future__ import annotations
 
 import math
+import os
+import sys
 import warnings
 
 import numpy as np
@@ -32,6 +40,9 @@ if HAS_NUMBA:
     from numba import njit, prange
 else:
     prange = range
+
+# Why a requested tail is unavailable: status codes 1, 2 and 3 (0 is a result).
+SPA_UNAVAILABLE = ("invalid_rescaling", "unresolved_root", "beyond_support")
 
 
 def _cgf(t, a, v, p):
@@ -175,17 +186,36 @@ def _support(a, v, p):
     return lo, hi
 
 
-def _rstar(cgf, support, a, v, p, x):
-    """r* of the tail at x: P(S >= x) = Phi(-r*) for x > 0 and
-    P(S <= x) = Phi(r*) for x < 0. Returns +inf (or -inf) when x lies
-    beyond the support of S, nan when the root cannot be bracketed.
-    ``cgf`` and ``support`` are :func:`_cgf` and :func:`_support` or
-    their binomial counterparts."""
-    lo_sup, hi_sup = support(a, v, p)
-    if x >= hi_sup:
-        return math.inf
-    if x <= lo_sup:
-        return -math.inf
+def _endpoint(a, v, p, upper):
+    """log P(S = sup S) (``upper``) or log P(S = inf S): the product over
+    samples of the probability of the value that maximizes (minimizes)
+    a_i v, tied support values summed; a_i = 0 contributes one. Also the
+    distance from that edge to the nearest other value of S (inf if none)."""
+    total, gap = 0.0, math.inf
+    for i in range(a.size):
+        if a[i] == 0.0:
+            continue
+        pi = p[i] if p.ndim == 2 else p
+        high = (a[i] > 0.0) == upper
+        best = -math.inf if high else math.inf
+        for k in range(v.size):
+            if pi[k] > 0:
+                best = max(best, v[k]) if high else min(best, v[k])
+        mass = 0.0
+        for k in range(v.size):
+            if pi[k] > 0:
+                if v[k] == best:
+                    mass += pi[k]
+                else:
+                    gap = min(gap, abs(a[i] * (v[k] - best)))
+        total += math.log(mass)
+    return total, gap
+
+
+def _rstar(cgf, a, v, p, x):
+    """r* of the tail at x, inside the support of S: P(S >= x) = Phi(-r*)
+    for x > 0 and P(S <= x) = Phi(r*) for x < 0; nan when the root cannot
+    be bracketed. ``cgf`` is :func:`_cgf` or a counterpart."""
     # Bracket the root of K'(t) = x, then Newton steps kept inside it.
     lo, hi = 0.0, 0.0
     if x > 0:
@@ -228,18 +258,13 @@ def _rstar(cgf, support, a, v, p, x):
     return w + math.log(t * math.sqrt(k2) / w) / w
 
 
-def _rstar_newton(cgf, cgf12, support, a, v, p, x, t0):
+def _rstar_newton(cgf, cgf12, a, v, p, x, t0):
     """:func:`_rstar` with the root of K'(t) = x found by Newton's method
     from ``t0`` (the normal approximation's root x / K''(0)), evaluating K'
     and K'' only (``cgf12``) until the root and the full ``cgf`` once there:
     about three evaluations per tail instead of seven. A step that leaves
     the bracket bisects it, or doubles t while the bracket is open. The root
     is the same to rounding; the tail formula is :func:`_rstar`'s."""
-    lo_sup, hi_sup = support(a, v, p)
-    if x >= hi_sup:
-        return math.inf
-    if x <= lo_sup:
-        return -math.inf
     lo, hi = (0.0, math.inf) if x > 0 else (-math.inf, 0.0)
     t = t0
     for _ in range(200):
@@ -276,21 +301,39 @@ def _rstar_newton(cgf, cgf12, support, a, v, p, x, t0):
     return w + math.log(t * math.sqrt(k2) / w) / w
 
 
-def _tail(cgf, cgf12, support, a, v, p, x, k2_0, newton):
-    """r* of one tail: :func:`_rstar_newton` from x / K''(0) (``k2_0``), or
-    :func:`_rstar`'s bracket search if Newton fails or is disabled."""
+def _tail(cgf, cgf12, support, endpoint, a, v, p, x, k2_0, newton):
+    """One tail at x as (r*, nan) inside the support of S: r* from
+    :func:`_rstar_newton` from x / K''(0) (``k2_0``), or :func:`_rstar`'s
+    bracket search if Newton fails or is disabled. At or beyond the edge
+    on x's side it is (nan, the exact log tail): ``endpoint``'s log P(S =
+    edge) when x equals the edge to rounding of the support's width, -inf
+    beyond it. Inside the edge x is the edge only while no other value of
+    S lies nearer. ``support`` and ``endpoint`` are :func:`_support` and
+    :func:`_endpoint` or their binomial counterparts."""
     if math.isnan(x):
-        return math.nan
+        return math.nan, math.nan
     if x == 0.0:
-        return 0.0  # Both two-sided tests give p = 1 at the null center.
+        return 0.0, math.nan  # Both two-sided tests give p = 1 at the null center.
+    lo_sup, hi_sup = support(a, v, p)
+    # A bound on the rounding of the n-term sums behind x and the edge.
+    tol = 4.0 * (a.size + 1) * 2.220446049250313e-16 * (hi_sup - lo_sup)
+    past = x - hi_sup if x > 0 else lo_sup - x  # how far x lies past its edge
+    if past > tol:
+        return math.nan, -math.inf
+    if past >= -tol:
+        log_edge, gap = endpoint(a, v, p, x > 0)
+        # A tiny a_i puts atoms within the tolerance; the edge mass alone
+        # would leave them out of the tail.
+        if past >= -0.5 * gap:
+            return math.nan, log_edge
     if not newton:
-        return _rstar(cgf, support, a, v, p, x)
+        return _rstar(cgf, a, v, p, x), math.nan
     t0 = x / k2_0 if k2_0 > 0 and math.isfinite(k2_0) else math.copysign(1.0, x)
     if math.isfinite(t0):
-        rstar = _rstar_newton(cgf, cgf12, support, a, v, p, x, t0)
+        rstar = _rstar_newton(cgf, cgf12, a, v, p, x, t0)
         if not math.isnan(rstar):
-            return rstar
-    return _rstar(cgf, support, a, v, p, x)
+            return rstar, math.nan
+    return _rstar(cgf, a, v, p, x), math.nan
 
 
 def _binomial_cgf(t, a, af, called):
@@ -373,6 +416,18 @@ def _binomial_support(a, af, called):
     return lo, hi
 
 
+def _binomial_endpoint(a, af, called, upper):
+    """:func:`_endpoint` of :func:`_binomial_support`: a called genotype is
+    2 with probability af^2 and 0 with (1 - af)^2, one allele from the next
+    genotype; an uncalled one is fixed."""
+    total, gap = 0.0, math.inf
+    for i in range(a.size):
+        if called[i] and a[i] != 0.0:
+            total += 2.0 * (math.log(af[i]) if (a[i] > 0.0) == upper else math.log1p(-af[i]))
+            gap = min(gap, abs(a[i]))
+    return total, gap
+
+
 def _binomial_boundary(a, af, called, x, both):
     """Flag scores too near a support boundary for stable comparison."""
     out = np.empty(af.shape[0], dtype=np.bool_)
@@ -389,22 +444,32 @@ def _binomial_boundary(a, af, called, x, both):
     return out
 
 
-def _rows(cgf, cgf12, support, a, values, freqs, x, k2_0, out_up, out_lo, both, newton):
+def _rows(cgf, cgf12, support, endpoint, a, values, freqs, x, k2_0, out_up, out_lo, exact_up,
+          exact_lo, both, newton):
+    """:func:`_tail` of each row: r* into ``out_up`` (``out_lo``), the exact
+    log tail into ``exact_up`` (``exact_lo``)."""
     for r in range(values.shape[0]):
         if both:
-            out_up[r] = _tail(cgf, cgf12, support, a, values[r], freqs[r], abs(x[r]), k2_0[r], newton)
-            out_lo[r] = _tail(cgf, cgf12, support, a, values[r], freqs[r], -abs(x[r]), k2_0[r], newton)
+            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
+                                           abs(x[r]), k2_0[r], newton)
+            out_lo[r], exact_lo[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
+                                           -abs(x[r]), k2_0[r], newton)
         else:
-            out_up[r] = _tail(cgf, cgf12, support, a, values[r], freqs[r], x[r], k2_0[r], newton)
+            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
+                                           x[r], k2_0[r], newton)
 
 
-def _rows_parallel(cgf, cgf12, support, a, values, freqs, x, k2_0, out_up, out_lo, both, newton):
+def _rows_parallel(cgf, cgf12, support, endpoint, a, values, freqs, x, k2_0, out_up, out_lo,
+                   exact_up, exact_lo, both, newton):
     for r in prange(values.shape[0]):
         if both:
-            out_up[r] = _tail(cgf, cgf12, support, a, values[r], freqs[r], abs(x[r]), k2_0[r], newton)
-            out_lo[r] = _tail(cgf, cgf12, support, a, values[r], freqs[r], -abs(x[r]), k2_0[r], newton)
+            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
+                                           abs(x[r]), k2_0[r], newton)
+            out_lo[r], exact_lo[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
+                                           -abs(x[r]), k2_0[r], newton)
         else:
-            out_up[r] = _tail(cgf, cgf12, support, a, values[r], freqs[r], x[r], k2_0[r], newton)
+            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
+                                           x[r], k2_0[r], newton)
 
 
 if HAS_NUMBA:
@@ -414,9 +479,11 @@ if HAS_NUMBA:
     _cgf_empirical4 = njit(cache=True)(_cgf_empirical4)
     _cgf12_empirical4 = njit(cache=True)(_cgf12_empirical4)
     _support = njit(cache=True)(_support)
+    _endpoint = njit(cache=True)(_endpoint)
     _binomial_cgf = njit(cache=True)(_binomial_cgf)
     _binomial_cgf12 = njit(cache=True)(_binomial_cgf12)
     _binomial_support = njit(cache=True)(_binomial_support)
+    _binomial_endpoint = njit(cache=True)(_binomial_endpoint)
     _binomial_boundary = njit(cache=True)(_binomial_boundary)
     _rstar = njit(cache=True)(_rstar)
     _rstar_newton = njit(cache=True)(_rstar_newton)
@@ -425,22 +492,61 @@ if HAS_NUMBA:
     _rows_parallel = njit(parallel=True, cache=True)(_rows_parallel)
 
 
-def _log_pvalues(up, lo, both, scores, variance):
-    if both:
-        with np.errstate(invalid="ignore"):
-            log_p = np.logaddexp(log_ndtr(-up), log_ndtr(lo))
-    else:  # r* carries the sign of the score
-        log_p = np.minimum(np.log(2.0) + log_ndtr(-np.abs(up)), 0.0)
-    failed = np.count_nonzero(np.isnan(log_p) & np.isfinite(scores) & (scores != 0) & (variance > 0))
-    if failed:
-        warnings.warn(f"saddlepoint approximation failed for {failed} score(s)",
-                      RuntimeWarning, stacklevel=3)
+def _log_pvalues(up, lo, exact_up, exact_lo, both, scores, status):
+    """log p of each score from its tails' r* or exact log tails. A tail
+    beyond the support on the score's own side, or an unresolved one, makes
+    log p NaN and records its reason in ``status`` (int8, the code of each
+    :data:`SPA_UNAVAILABLE` reason plus one), which keeps earlier codes."""
+    with np.errstate(invalid="ignore"):
+        if both:
+            log_p = np.logaddexp(np.where(np.isnan(exact_up), log_ndtr(-up), exact_up),
+                                 np.where(np.isnan(exact_lo), log_ndtr(lo), exact_lo))
+            own = np.where(scores < 0, exact_lo, exact_up)
+        else:  # r* carries the sign of the score
+            own = exact_up
+            log_p = np.minimum(np.log(2.0) + np.where(np.isnan(own), log_ndtr(-np.abs(up)), own), 0.0)
+    status[(status == 0) & (own == -np.inf)] = 3
+    status[(status == 0) & np.isnan(log_p) & np.isfinite(scores)] = 2
+    log_p[status != 0] = np.nan
     return log_p
 
 
+_UNAVAILABLE_WARNING = "saddlepoint approximation failed for "
+
+
+def _caller_level() -> int:
+    """``stacklevel`` of the innermost frame outside mixmogam, for a warning
+    issued by the function that calls this (``skip_file_prefixes`` before
+    Python 3.12): the user's call, however deep the package code below it."""
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    frame, level = sys._getframe(1), 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def _warn_unavailable(counts):
+    """One RuntimeWarning, at the user's call, naming the unavailable tails
+    counted in ``counts`` (reason: count); none when every count is zero."""
+    if any(counts.values()):
+        detail = ", ".join(f"{reason}={count}" for reason, count in counts.items() if count)
+        warnings.warn(f"{_UNAVAILABLE_WARNING}{sum(counts.values())} score(s) "
+                      f"({detail}); their p-values are NaN", RuntimeWarning, stacklevel=_caller_level())
+
+
+def _unavailable(status):
+    """Counts of unavailable tails by :data:`SPA_UNAVAILABLE` reason, and one
+    RuntimeWarning naming them."""
+    counts = dict(zip(SPA_UNAVAILABLE, np.bincount(status, minlength=4)[1:].tolist()))
+    _warn_unavailable(counts)
+    return counts
+
+
 def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
-                  two_sided="distance", n_threads=1, variance=None):
-    """SPA for conditional binomial calls and fixed mean-imputed missing calls."""
+                  two_sided="distance", n_threads=1, variance=None, status=None):
+    """SPA for conditional binomial calls and fixed mean-imputed missing calls.
+    Unavailable tails are NaN as in :func:`spa_pvalue`; ``status`` is its
+    ``_status``."""
     if two_sided not in ("distance", "doubled"):
         raise ValueError("two_sided must be 'distance' or 'doubled'")
     a = np.ascontiguousarray(a, dtype=np.float64)
@@ -455,7 +561,8 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
     scores = np.broadcast_to(np.asarray(u, dtype=np.float64), (k,))
     ratio = np.broadcast_to(np.asarray(var_ratio, dtype=np.float64), (k,))
     expected = (2.0 * af * called) @ a + missing_mean * ((~called) @ a)
-    x = np.ascontiguousarray((scores - expected) * np.sqrt(ratio))
+    with np.errstate(invalid="ignore"):  # spa_pvalue reports an invalid ratio
+        x = np.ascontiguousarray((scores - expected) * np.sqrt(ratio))
     both = two_sided == "distance"
     if variance is None:
         variance = (2.0 * af * (1.0 - af) * called) @ (a * a)
@@ -465,6 +572,7 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
     near = ((np.abs(x) <= 0.05 * np.sqrt(variance)) | ~np.isfinite(x) | (variance <= 0)
             | _binomial_boundary(a, af, called, x, both))
     p, log_p = np.empty(k), np.empty(k)
+    codes = np.empty(k, dtype=np.int8) if status is None else status
     good = ~near
     if np.any(good):
         all_good = bool(np.all(good))
@@ -473,16 +581,18 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
         scores_good = x if all_good else x[good]
         k2_0 = np.ascontiguousarray(variance if all_good else variance[good], dtype=np.float64)
         up, lo = np.empty(scores_good.size), np.empty(scores_good.size)
-        args = (_binomial_cgf, _binomial_cgf12, _binomial_support, a, probs, masks, scores_good,
-                k2_0, up, lo, both, True)
+        exact_up, exact_lo = np.empty(scores_good.size), np.empty(scores_good.size)
+        args = (_binomial_cgf, _binomial_cgf12, _binomial_support, _binomial_endpoint, a, probs,
+                masks, scores_good, k2_0, up, lo, exact_up, exact_lo, both, True)
         if n_threads > 1 and HAS_NUMBA:
             from mixmogam._vb import _numba_thread_limit
             with _numba_thread_limit(min(n_threads, scores_good.size)):
                 _rows_parallel(*args)
         else:
             _rows(*args)
-        log_good = _log_pvalues(up, lo, both, scores_good, k2_0)
-        p[good], log_p[good] = np.exp(log_good), log_good
+        good_codes = np.zeros(scores_good.size, dtype=np.int8)
+        log_good = _log_pvalues(up, lo, exact_up, exact_lo, both, scores_good, good_codes)
+        p[good], log_p[good], codes[good] = np.exp(log_good), log_good, good_codes
     if np.any(near):
         prob = af[near]
         mask = called[near]
@@ -491,15 +601,20 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
         count = int(np.count_nonzero(near))
         values = np.column_stack([np.zeros(count), np.ones(count), np.full(count, 2.),
                                   missing_mean[near]])
+        near_codes = np.empty(count, dtype=np.int8)
         # Conditional frequencies tell spa_pvalue to center the raw score.
         p[near], log_p[near] = spa_pvalue(scores[near], a, values, freqs, var_ratio=ratio[near],
                                          two_sided=two_sided, n_threads=n_threads,
-                                         _newton=False)
+                                         _newton=False, _status=near_codes)
+        codes[near] = near_codes
+    if status is None:
+        _unavailable(codes)
     return p, log_p
 
 
 def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance",
-               n_threads: int = 1, _newton: bool = True) -> tuple[np.ndarray, np.ndarray]:
+               n_threads: int = 1, _newton: bool = True,
+               _status: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Two-sided saddlepoint p-values (and their logs) of scores ``u``.
 
     ``a`` (n,) holds the coefficients shared by the scores and ``u`` (k,)
@@ -521,8 +636,15 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
     ``_newton=False`` keeps the earlier bracket search for the saddlepoint;
     :func:`_binomial_spa` uses it for scores near zero and support
     boundaries, where the tail formula amplifies rounding. A zero centered
-    score gives p = 1. A finite, nonzero score with positive variance whose
-    tail cannot be computed gets a NaN p-value and triggers a RuntimeWarning.
+    score gives p = 1. A score at the edge of its support (to rounding)
+    gets the exact tail, the probability that every sample takes its
+    extreme value. A tail that cannot be computed is unavailable, never
+    replaced by another approximation: the score lies beyond the support
+    on its own side, ``var_ratio`` is not finite and positive, or the
+    saddlepoint root is unresolved. Its p-value is NaN, and one
+    RuntimeWarning counts the reasons (:data:`SPA_UNAVAILABLE`). A given
+    ``_status`` (int8, (k,)) instead receives each score's code (0 for a
+    result, else the reason's index plus one) and nothing is warned.
     """
     if two_sided not in ("distance", "doubled"):
         raise ValueError("two_sided must be 'distance' or 'doubled'")
@@ -551,18 +673,25 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
         k2_0 = np.sum(freqs * values * values, axis=1) * float(np.sum(a2))
     values = np.ascontiguousarray(values)
     k2_0 = np.ascontiguousarray(k2_0, dtype=np.float64)
-    x = np.ascontiguousarray(scores * np.sqrt(
-        np.broadcast_to(np.asarray(var_ratio, dtype=np.float64), (k,))))
+    ratio = np.broadcast_to(np.asarray(var_ratio, dtype=np.float64), (k,))
+    status = np.empty(k, dtype=np.int8) if _status is None else _status
+    status[...] = ~(np.isfinite(ratio) & (ratio > 0)) & ~np.isnan(scores)  # code 1
+    with np.errstate(invalid="ignore"):
+        x = np.ascontiguousarray(np.where(status == 1, np.nan, scores * np.sqrt(ratio)))
     up, lo = np.empty(k), np.empty(k)
+    exact_up, exact_lo = np.empty(k), np.empty(k)
     both = two_sided == "distance"
     cgf, cgf12 = ((_cgf_empirical4, _cgf12_empirical4)
                   if not conditional and values.shape[1] == 4 else (_cgf, _cgf12))
-    args = (cgf, cgf12, _support, a, values, freqs, x, k2_0, up, lo, both, bool(_newton))
+    args = (cgf, cgf12, _support, _endpoint, a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo,
+            both, bool(_newton))
     if n_threads > 1 and HAS_NUMBA:
         from mixmogam._vb import _numba_thread_limit
         with _numba_thread_limit(min(n_threads, max(k, 1))):
             _rows_parallel(*args)
     else:
         _rows(*args)
-    log_p = _log_pvalues(up, lo, both, x, k2_0)
+    log_p = _log_pvalues(up, lo, exact_up, exact_lo, both, x, status)
+    if _status is None:
+        _unavailable(status)
     return np.exp(log_p), log_p
