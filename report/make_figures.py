@@ -40,34 +40,10 @@ def save(fig, name):
 
 
 def geometry():
+    """Table rows of the known-covariance experiment; make_paper_figures.py draws its figure."""
     data = rows(GEOMETRY)
-    fig, axes = plt.subplots(2, 3, figsize=(6.6, 4.7), sharex=True, sharey='row')
     names = [('exact', 'Exact denominator'), ('constant', 'One calibration constant'),
              ('spectral', 'Calibrated rank-4 + bulk')]
-    q = np.arange(1, 6)
-    for col, theta in enumerate((0.0, 0.05, 0.2)):
-        for color, (method, label), marker in zip(COLORS, names, ['o', 's', '^']):
-            part = [next(r for r in data if float(r['theta']) == theta and
-                         r['method'] == method and r['bin'] == f'q{i}') for i in q]
-            axes[0, col].plot(q, [100 * float(r['analytic_fpr_01']) for r in part],
-                              color=color, marker=marker, ms=3.5, label=label)
-            axes[1, col].plot(q, [float(r['analytic_fpr_5e8']) / 5e-8 for r in part],
-                              color=color, marker=marker, ms=3.5)
-        axes[0, col].set_title(rf'({chr(97 + col)}) $\theta={theta:g}$', fontsize=9)
-        for row in (0, 1):
-            axes[row, col].axhline(1, color='0.45', ls=':', lw=.8)
-            axes[row, col].grid(axis='y', alpha=.15)
-            axes[row, col].set_xticks(q)
-        axes[1, col].set_yscale('log')
-        axes[0, col].set_ylim(0, 2.5)
-        axes[1, col].set_ylim(.01, 50)
-        axes[1, col].set_xlabel('Structure-loading quintile')
-    axes[0, 0].set_ylabel('Rejection probability (%)\nnominal 1%')
-    axes[1, 0].set_ylabel('Rejection / nominal\n' + r'nominal $5\!\times\!10^{-8}$')
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, ncol=3, loc='lower center', frameon=False, fontsize=7.8)
-    fig.tight_layout(rect=(0, .065, 1, 1))
-    save(fig, 'geometry.pdf')
     lines = []
     for theta in (0.0, 0.05, 0.2):
         for method, label in names:
@@ -157,11 +133,11 @@ if __name__ == '__main__':
     historical_calibration()
     historical_s2()
     inputs = [GEOMETRY, CAL, SIM]
-    outputs = [HERE / 'figures' / p for p in ('geometry.pdf', 'calibration.pdf', 's2_loading.pdf')]
+    outputs = [HERE / 'figures' / p for p in ('calibration.pdf', 's2_loading.pdf')]
     outputs += [HERE / 'tables' / p for p in ('geometry.tex', 'calibration.tex', 's2.tex')]
     hashes = lambda paths: {str(p.relative_to(HERE.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     (HERE / 'figure_manifest.json').write_text(json.dumps({'inputs': hashes(inputs), 'outputs': hashes(outputs),
         'generator_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         'numpy': np.__version__, 'matplotlib': matplotlib.__version__,
         'historical_notice': 'The archived LDAK binary comparison is excluded. Historical panels do not validate the current package.'}, indent=2) + '\n')
-    print('Rebuilt three figures and their tables; input/output hashes saved.')
+    print('Rebuilt two figures and three tables; input/output hashes saved.')

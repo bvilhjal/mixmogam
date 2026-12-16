@@ -47,7 +47,7 @@ A kinship models covariance. It does not remove a systematic environmental
 mean along an ancestry axis, which needs explicit covariates (`X`) such as the
 top principal components (`mixmogam.pca`, or `--pcs` on the command line). In
 the historical S2 stress test (two demes, F_ST 0.02, an environment on deme
-carrying 50% of the variance; report Section 4.4), exact LOCO gave an all-variant
+carrying 50% of the variance; Section S4.3 of the report's supplement), exact LOCO gave an all-variant
 lambda_GC of 1.27, and QTL-free SNPs in the top 1% of environmental loading had
 mean chi2 2.27; with PC1 these fell to 1.11 and 1.13. Non-LOCO's 0.98 there is the same offset hidden by proximal-contamination
 deflation.
@@ -387,8 +387,8 @@ individuals and can split families. Cross-fitting therefore reduces
 self-prediction without making scores independent of held-out outcomes. In the
 pilots, it reduced effect attenuation and extreme null offsets.
 
-The [paired comparison](../report/mixmogam_report.pdf) gives the effects
-with and without outcome selection in Table 19. Under outcome selection
+The [paired comparison](../report/mixmogam_supplement.pdf) gives the effects
+with and without outcome selection in Table S17. Under outcome selection
 (S3) unweighted HRATT was 8.2% low and weighted HRATT was 5.4% low
 (MCSE 2.1), failing criterion F1.
 The REML median of 0.10 (up to 1.0) is archived in

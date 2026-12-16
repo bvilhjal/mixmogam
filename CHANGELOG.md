@@ -148,6 +148,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Research report
 
+- The report is now a paper of 19 pages (Introduction, Methods, Results,
+  Discussion) and a supplement of 49 pages with the detailed methods,
+  identities, evaluation design and remaining results. The two cite each
+  other by number, supplement numbers carry the prefix S, and
+  `make_report_manifest.py` builds and records both. The paper's Figures 2
+  to 5 are redrawn at print size from the archives by
+  `report/make_paper_figures.py`, which also writes their source data; they
+  replace `figures/geometry.pdf` and `figures/rerun_peak_rss.*`.
 - The methods text follows the 2026-12-15 fixes: the binary slope fallback,
   missing saddlepoint tails, LD-score eligibility, whole loci in the
   jackknife, the structure test's sample size and unrelated set, the

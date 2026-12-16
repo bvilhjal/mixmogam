@@ -1,56 +1,69 @@
 # Research report
 
-The [manuscript PDF](mixmogam_report.pdf) sets out the statistical argument
-behind mixmogam, the evidence for it and six research priorities; the
-[LaTeX source](mixmogam_report.tex) is the editable manuscript. The
-[design notes](../docs/design.md) describe the methods and the
+The report is a [paper](mixmogam_report.pdf) of 19 pages and a
+[supplement](mixmogam_supplement.pdf) of 49 pages, built from
+[mixmogam_report.tex](mixmogam_report.tex) and
+[mixmogam_supplement.tex](mixmogam_supplement.tex). The
+[design notes](../docs/design.md) describe the methods as implemented and the
 [changelog](../CHANGELOG.md) the release history.
 
-Figure 1 compares the four methods' predictors, variance fits and test
-denominators. Only HRATT accepts sampling weights and binary outcomes.
-The 14 December 2026 revision distinguishes mean QTL signal from discovery
-counts, separates pooled and frequency-specific tails and identifies when
-`bolt` used the mixture. The most recent benchmark archive is from
-mixmogam 2.3.0.dev5. The changelog records later software changes.
+The paper asks three questions about mixed-model association under population
+structure: when one calibration constant is enough for an approximate test
+denominator, how much of a test's miscalibration comes from an omitted
+environmental mean, and whether a two-step test with cross-fitted polygenic
+scores (HRATT) stays calibrated with case-control outcomes and sampling
+weights. Its sections are Introduction, Methods, Results and Discussion; the
+Discussion lists seven limitations and four lines of further work.
 
-The evidence includes simulations in which every mixmogam method reads the same
-inputs, paired workloads at 50,000 samples, repeated 100,000-sample timings of
-HRATT-HE and BOLT-style inf, the
-prespecified validation of HRATT's case-control and weighted tests
-(Sections 2.13, 4.11) and of cross-fitted scores and covariate-specific
-genotype distributions (2.14, 4.12), and a positive-control check on the
-bundled RegMap panel (4.13). Exact LOCO, BOLT-style inf, HRATT and OLS
-with ten PCs recovered six of seven prespecified trait–gene pairs
-covering five of six distinct genes. RPM1 occurs twice.
-All missed MOT1 on the raw scale. The abstract keeps the failed
-weighted-effect and runtime criteria. Section 4.14 reports the 29 October
-reruns with `2.0.0.dev8` at commit `d550c412`, in which the confounded
-calibration fits and four Atwell HRATT scans had non-converged stages. Their
+| Paper display | Shows | Evidence |
+|---|---|---|
+| Figure 1 | The four methods' predictors, variance fits and test denominators | Schematic |
+| Table 1 | The five experiments: data, replication and what was measured | |
+| Table 2, Figure 2 | Rejection rates by structure-loading quintile for the exact, one-constant and rank-4 denominators | `20261003-manuscript-geometry` |
+| Figure 3 | Calibration and QTL signal on matched panels with LD | `20261006-phensim-kvik-dev6` |
+| Figure 4 | HRATT's tails under selection, effect bias with and without cross-fitting, ancestry-specific genotype distributions | `20261005-hratt-weights-binary`, `20261006-hratt-followups` |
+| Table 3 | Seven prespecified trait–gene pairs on the RegMap panel, four methods | `20261017-atwell-controls` |
+| Figure 5 | Fit time and process peak memory from 1,000 to 100,000 samples | `20261119-dev5-rerun` |
+
+On the RegMap panel exact LOCO, BOLT-style inf, HRATT and OLS with ten PCs
+recovered six of seven prespecified trait–gene pairs covering five of six
+distinct genes (RPM1 occurs twice). All missed MOT1 on the raw scale. The
+abstract keeps the two failed criteria of the follow-up validation. At
+100,000 samples and 20,000 variants, three fresh fits gave median peaks of
+2.52 GiB for HRATT-HE and 3.68 GiB for BOLT-style inf (mixmogam); the single
+HRATT-REML fit peaked at 3.10 GiB ([Figure 5](figures/fig5_cost.pdf);
+[rerun evidence](../benchmarks/results/20261119-dev5-rerun/README.md)).
+
+The supplement numbers its sections, figures, tables and equations with the
+prefix S. It holds the supplementary methods (S1), three identities (S2), the
+evaluation design in full (S3), the supplementary results (S4), the relation
+to earlier work (S5), six research priorities (S6) and the evidence table,
+software and reproducibility notes (S7). The prespecified validations of
+case-control outcomes and sampling weights are in S1.9 and S4.10, and those
+of cross-fitted scores and covariate-specific genotype distributions in
+S1.10 and S4.11. Section S4.13 reports the 29 October reruns with
+`2.0.0.dev8` at commit `d550c412`, in which the confounded calibration fits
+and four Atwell HRATT scans had non-converged stages. Their
 [evidence bundle](../benchmarks/results/20261029-report-evidence/README.md)
 holds the selected raw measurements, per-fit convergence diagnostics and
 source and input identities.
 
-Section 4.15 reports the 19 November scalability study of 2.3.0.dev4.
+Section S4.14 reports the 19 November scalability study of 2.3.0.dev4.
 Starting from a saved HRATT fit, the scan of 1,024 variants in 500,000
 samples took 0.565 s with direct PGEN scoring and 1.650 s with the faster
-dense reader, including TSV output. Table 24 gives the panel sizes and
-paired timings, Figure 7 where direct PGEN scoring and Mailman products gain
-or lose time, and Figure 8 BOLT operator passes, Gram rebuilds and binary
-peak memory.
+dense reader, including TSV output. Table S21 gives the panel sizes and
+paired timings, Figure S5 where direct PGEN scoring and Mailman products gain
+or lose time, and Figure S6 BOLT operator passes, Gram rebuilds and binary
+peak memory. Table S22 (Section S4.15) compares peak RSS across three PGEN
+readers for the 500,000-sample scan from a saved fit.
 [Repetition records and reproduction commands](../benchmarks/results/20261119-scalability/README.md)
 
-[![Figure 7. Measured speed ratios by PGEN sparsity and Mailman product width.](figures/scalability_products.png)](figures/scalability_products.pdf)
+[![Figure S5. Measured speed ratios by PGEN sparsity and Mailman product width.](figures/scalability_products.png)](figures/scalability_products.pdf)
 
-[![Figure 8. Genotype passes, Gram rebuilds and binary scan memory.](figures/scalability_work.png)](figures/scalability_work.pdf)
+[![Figure S6. Genotype passes, Gram rebuilds and binary scan memory.](figures/scalability_work.png)](figures/scalability_work.pdf)
 
-Section 4.16 reports the rerun with 2.3.0.dev5. At 100,000 samples and
-20,000 variants, three fresh fits gave median peaks of 2.52 GiB for
-HRATT-HE and 3.68 GiB for BOLT-style inf (mixmogam); the single HRATT-REML
-fit peaked at 3.10 GiB. Table 25 compares peak RSS across three PGEN
-readers for the 500,000-sample scan from a saved fit.
-[Rerun evidence](../benchmarks/results/20261119-dev5-rerun/README.md)
-
-[![Figure 9. Process peak RSS for the 20,000-variant sample-size ladder in 2.3.0.dev5.](figures/rerun_peak_rss.png)](figures/rerun_peak_rss.pdf)
+The most recent benchmark archive is from mixmogam 2.3.0.dev5. The changelog
+records later software changes.
 
 Each result keeps the package version it ran with. The earlier phensim,
 HE/REML and 20,000-variant results are 2.0.0.dev6 reruns on the archived
@@ -61,7 +74,7 @@ Runs archived before HRATT was named keep its earlier name, so archive IDs
 containing `kvik` (for example `20261006-phensim-kvik-dev6`) hold mixmogam's
 HRATT runs; any external-program outputs inside them are provenance only.
 
-**Table 1. Evidence by archive and workload**
+**Evidence by archive and workload** (Table S23 of the supplement gives the same evidence by level)
 
 | Evidence | Archive under `benchmarks/results/` | Interpretation |
 |---|---|---|
@@ -88,7 +101,7 @@ HRATT runs; any external-program outputs inside them are provenance only.
 | Sample-size scaling | `20261026T161500Z-kvik-sample-scaling` | Fixed m = 20,000, n = 1,000 to 50,000, one run per size: both HRATT paths approximately linear in n (local exponents 0.85 and 0.97) with bounded sweep counts, BOLT-style inf (mixmogam) superlinear (1.21; CG iterations 10 to 22), exact run only to n = 2,500 (2.1 to 9.8 s; its dense factorizations scale as n^3); in that 26 October run (master `798518e5`, before dev8) single runs at n = 50,000 took 13.6 s (HRATT-HE), 24.2 s (HRATT-REML) and 47.0 s (BOLT-style inf (mixmogam)); the dev8 ladder gives 13.25, 22.94 and 45.10 s |
 | dev8 package reruns | [`20261029-report-evidence`](../benchmarks/results/20261029-report-evidence/README.md) | Compact copied evidence for the 100K sample ladder and repetitions, paired 50K HRATT fits, scale/calibration and Atwell reruns; full inputs and worker output remain local |
 | 2.3.0.dev4 scalability | [`20261119-scalability`](../benchmarks/results/20261119-scalability/README.md) | Paired compute and reader comparisons on warm synthetic panels, binary peak RSS and numerical checks. Cold chromosome scans and genome-wide fits at 500,000 samples remain open. |
-| 2.3.0.dev5 benchmark rerun | [`20261119-dev5-rerun`](../benchmarks/results/20261119-dev5-rerun/README.md) | Timings, process peak RSS and numerical checks on the matched synthetic workloads and Atwell panel. Table 25 uses separate fresh-process RSS measurements. |
+| 2.3.0.dev5 benchmark rerun | [`20261119-dev5-rerun`](../benchmarks/results/20261119-dev5-rerun/README.md) | Timings, process peak RSS and numerical checks on the matched synthetic workloads and Atwell panel. Table S22 uses separate fresh-process RSS measurements. |
 | Development release validation | `20261003-release-dev4`, `20261004-release-dev5` | Test suites, installed package checks and document verification for each release |
 | Historical structure scan | `20261003T081812Z-structure-calibration` | Diagnostic patterns from the earlier implementation |
 | Historical environmental and LD-block experiments | `20261003T122520Z-sim-study` | QTL-free blocks contain polygenic effects; their detections are not a strict-null false-positive rate |
@@ -117,9 +130,9 @@ The archive used `2.0.0.dev1` at commit `729c8532`. (The 20K archive records
 its timed code as `2.0.0.dev3` with uncommitted optimizations frozen in full;
 its computational modules match `2.0.0.dev4`.)
 
-## Rebuild the manuscript
+## Rebuild the paper and the supplement
 
-The manuscript and its generated displays cover mixmogam's own methods only.
+Both documents and their generated displays cover mixmogam's own methods only.
 Historical benchmark archives are kept unchanged for provenance; external-program
 runs inside them are not used.
 
@@ -131,20 +144,30 @@ Python `packaging` library for version comparison.
 python report/make_report_manifest.py --unreleased --rebuild-pdf
 ```
 
+The two documents cite each other by number, so the builder compiles the
+paper, the supplement and the paper again, and stops on an undefined
+reference in either.
+
 For a dated release, omit `--unreleased`. The default checks that the
 package version matches the latest dated changelog entry. Development
 builds require an `[Unreleased]` section and a newer development version.
 The manifest records the working version and the last release separately.
 
-To regenerate the November displays, run these Matplotlib generators
-before the build.
+To regenerate the paper's Figures 2 to 5, their source data
+(`figures/source_data/`) and the November displays of the supplement, run
+these Matplotlib generators before the build.
 
 ```sh
+python report/make_paper_figures.py
 python report/make_scalability_displays.py
 python report/make_rerun_displays.py
 ```
 
-To regenerate earlier displays from their own archives, use the following
+`make_paper_figures.py` draws at 135 mm in Arial and, where the
+`agent-skills` checkout is beside this one, refuses to save a figure that
+fails its print checks.
+
+To regenerate the other displays from their own archives, use the following
 scripts with matplotlib available. The HAPNEST input requirements are
 documented below.
 
@@ -160,10 +183,10 @@ python report/make_atwell_table.py
 python report/make_dev8_benchmark_tables.py
 ```
 
-For Table 19, `make_followup_tables.py` reads relative bias and Monte Carlo
+For Table S17, `make_followup_tables.py` reads relative bias and Monte Carlo
 SE from F1 for the stated estimand and mean QTL statistics from the 90
 mixed-case summaries. It checks all ten replicate identities per cell and
-hashes the summaries alongside `criteria.json` and `aggregate.csv`. Table 20
+hashes the summaries alongside `criteria.json` and `aggregate.csv`. Table S18
 uses the pooled null counts and rates for 30 replicates per cell.
 
 Figures and tables must stay beside the LaTeX source. The figure script reads
@@ -194,14 +217,14 @@ carried over from the earlier manifest, and the relabel did not change
 was regenerated independently and all mixmogam methods' p-values agreed
 exactly.
 
-`report_manifest.json` records the date on the manuscript, the package
+`report_manifest.json` records the date on the paper, the package
 version checked against the changelog, and the versions used for the
-archived benchmarks. It hashes the PDF, the LaTeX source and its displays,
+archived benchmarks. It hashes both PDFs, their LaTeX sources and displays,
 the benchmark manifests, and associated documentation and generators. Use
 the same build command without `--rebuild-pdf` to refresh those hashes
-after a metadata or documentation change. It checks both the PDF and its
+after a metadata or documentation change. It checks both PDFs and their
 LaTeX inputs against the recorded build. Use `--rebuild-pdf` after editing
-the manuscript or its displays.
+either document or its displays.
 
 `report_manifest_20261017.json` preserves the hashes from the earlier
 manuscript. `references.json` holds the verified bibliography identities

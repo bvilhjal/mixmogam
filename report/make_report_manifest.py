@@ -1,5 +1,9 @@
 #!/usr/bin/env python
-"""Build the manuscript and record its inputs, or refresh release metadata."""
+"""Build the paper and its supplement and record their inputs, or refresh release metadata.
+
+The two documents cite each other by number through ``xr-hyper``, so each
+build reads the other's ``.aux`` file from the staging directory.
+"""
 import argparse
 import datetime
 import hashlib
@@ -11,15 +15,40 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "report"
+DOCUMENTS = {"pdf": "mixmogam_report", "supplement": "mixmogam_supplement"}
 
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def update_report(rebuild_pdf, staging, *, unreleased=False):
-    source = REPORT / "mixmogam_report.tex"
+def document_sources(stem):
+    """A document's source and the generated tables and figures it reads."""
+    source = REPORT / f"{stem}.tex"
     tex = source.read_text()
+    paths = re.findall(r"\\(?:tabinput|includegraphics(?:\[[^]]*\])?)\{((?:tables|figures)/[^}]+)\}", tex)
+    return tex, [source] + [REPORT / path for path in paths]
+
+
+def compile_documents(staging):
+    """Paper, supplement, paper: the last pass resolves the paper's references to the supplement."""
+    for stem in ("mixmogam_report", "mixmogam_supplement", "mixmogam_report"):
+        run = subprocess.run(["tectonic", "-Z", f"search-path={staging}", "--keep-intermediates", "--keep-logs",
+                              "--outdir", str(staging), f"{stem}.tex"],
+                             cwd=REPORT, text=True, capture_output=True)
+        if run.returncode:
+            raise SystemExit(run.stderr)
+    for stem in DOCUMENTS.values():
+        log = (staging / f"{stem}.log").read_text(errors="replace")
+        undefined = sorted(set(re.findall(r"(?:Reference|Citation) `([^']+)' on page", log)))
+        if undefined:
+            raise SystemExit(f"{stem}: undefined references {undefined}")
+
+
+def update_report(rebuild_pdf, staging, *, unreleased=False):
+    documents = {key: document_sources(stem) for key, stem in DOCUMENTS.items()}
+    tex = documents["pdf"][0]
+    sources = sorted({path for _, paths in documents.values() for path in paths})
     revision = re.search(r"^\\date\{([^\\}\n]+)", tex, re.MULTILINE).group(1)
     version_text = (ROOT / "mixmogam/__init__.py").read_text()
     version = re.search(r'^__version__ = "([^"]+)"', version_text, re.MULTILINE).group(1)
@@ -36,9 +65,6 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
     elif release is None or release.group(1) != version:
         raise SystemExit(f"The latest release in CHANGELOG.md must match the package version ({version}).")
 
-    sources = [source]
-    for path in re.findall(r"\\(?:tabinput|includegraphics(?:\[[^]]*\])?)\{((?:tables|figures)/[^}]+)\}", tex):
-        sources.append(REPORT / path)
     inputs = [ROOT / name for name in (
         "CHANGELOG.md", "CITATION.cff", "README.md", "benchmarks/README.md", "benchmarks/DESIGN.md",
         "mixmogam/__init__.py",
@@ -59,27 +85,32 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
         raise FileNotFoundError([str(p) for p in inputs if not p.is_file()])
     hashes = {str(p.relative_to(ROOT)): sha256(p) for p in inputs}
     source_hashes = {str(p.relative_to(ROOT)): hashes[str(p.relative_to(ROOT))] for p in sources}
+    # Each document cites the other by number, so both depend on every source.
     source_digest = hashlib.sha256(json.dumps(source_hashes, sort_keys=True).encode()).hexdigest()
 
     manifest_path = REPORT / "report_manifest.json"
-    pdf = REPORT / "mixmogam_report.pdf"
-    built_pdf = staging / pdf.name if rebuild_pdf else pdf
     if rebuild_pdf:
-        subprocess.run(["tectonic", "--outdir", str(staging), source.name], cwd=REPORT, check=True)
+        compile_documents(staging)
         if any(sha256(ROOT / path) != digest for path, digest in source_hashes.items()):
             raise SystemExit("Manuscript inputs changed during the build. Rebuild the PDF again.")
-    pdfinfo = subprocess.check_output(["pdfinfo", str(built_pdf)], text=True)
-    pages = int(re.search(r"^Pages:\s+(\d+)", pdfinfo, re.MULTILINE).group(1))
-    pdf_record = {
-        "path": str(pdf.relative_to(ROOT)),
-        "sha256": sha256(built_pdf),
-        "pages": pages,
-        "source_sha256": source_digest,
-    }
+    records, built = {}, {}
+    for key, stem in DOCUMENTS.items():
+        pdf = REPORT / f"{stem}.pdf"
+        built[key] = (staging / pdf.name if rebuild_pdf else pdf, pdf)
+        pdfinfo = subprocess.check_output(["pdfinfo", str(built[key][0])], text=True)
+        text = documents[key][0]
+        records[key] = {
+            "path": str(pdf.relative_to(ROOT)),
+            "sha256": sha256(built[key][0]),
+            "pages": int(re.search(r"^Pages:\s+(\d+)", pdfinfo, re.MULTILINE).group(1)),
+            "source_sha256": source_digest,
+            "figures": len(re.findall(r"\\begin\{figure\}", text)),
+            "tables": len(re.findall(r"\\begin\{table\}", text)) + len(re.findall(r"\\captionof\{table\}", text)),
+        }
     if not rebuild_pdf:
         previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-        if previous.get("pdf") != pdf_record:
-            raise SystemExit("The PDF or its inputs differ from the last recorded build. Use --rebuild-pdf.")
+        if any(previous.get(key) != record for key, record in records.items()):
+            raise SystemExit("A PDF or its inputs differ from the last recorded build. Use --rebuild-pdf.")
 
     parent = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     scalability_path = REPORT / "scalability_display_manifest.json"
@@ -106,10 +137,7 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
             "commit": rerun["benchmark_code_commit"],
             "manifest": str(rerun_path.relative_to(ROOT)),
         },
-        "pdf": pdf_record,
-        "counts": {"figures": len(re.findall(r"\\begin\{figure\}", tex)),
-                   "tables": len(re.findall(r"\\begin\{table\}", tex))
-                   + len(re.findall(r"\\captionof\{table\}", tex))},
+        **records,
         "historical_manifest": "report/report_manifest_20261017.json",
         "historical_manifest_note": "Retained verbatim; its historical input hashes are not current-tree assertions.",
         "input_sha256": hashes,
@@ -117,13 +145,14 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
     staged_manifest = staging / manifest_path.name
     staged_manifest.write_text(json.dumps(manifest, indent=2) + "\n")
     if rebuild_pdf:
-        built_pdf.replace(pdf)
+        for staged, pdf in built.values():
+            staged.replace(pdf)
     staged_manifest.replace(manifest_path)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rebuild-pdf", action="store_true", help="Compile the manuscript with Tectonic.")
+    parser.add_argument("--rebuild-pdf", action="store_true", help="Compile the paper and its supplement with Tectonic.")
     parser.add_argument("--unreleased", action="store_true", help="Record a development build after the last dated release.")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=REPORT) as staging:
