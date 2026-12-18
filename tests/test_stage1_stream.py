@@ -248,6 +248,7 @@ def test_moments_reuse_matches_preparation():
         LocoGenotypes(sub, groups[idx], Q, n_groups=3, moments=(full.mean, full.sd, full._projection, full.zz))
 
 
+@pytest.mark.skipif(not hasattr(mmap.mmap, "madvise"), reason="read-ahead advice needs mmap.madvise (POSIX)")
 def test_readahead_bounds_and_passes(tmp_path):
     """Drop-behind advice: the mapping behind the current slice is released,
     and a jump back (a new pass) restarts the markers; values unchanged."""
@@ -304,6 +305,7 @@ def test_prefetch_thread_and_advice_bitwise(tmp_path, n_threads):
         _stream.stream_options({"prefetch": "magic"})
 
 
+@pytest.mark.skipif(not hasattr(os, "preadv"), reason="the prefetch thread reads with os.preadv (POSIX)")
 def test_prefetcher_reads_ahead_restarts_and_stops(tmp_path):
     import gc
     import threading
@@ -331,6 +333,8 @@ def test_prefetcher_reads_ahead_restarts_and_stops(tmp_path):
         os.fstat(fd)                   # closed with the prefetcher
 
 
+@pytest.mark.skipif(not (hasattr(mmap.mmap, "madvise") and hasattr(os, "preadv")),
+                    reason="the read-ahead thread needs mmap.madvise and os.preadv (POSIX)")
 def test_readahead_thread_on_temp_cache(tmp_path, monkeypatch):
     gt, y, idx = _panel(n=4001, m=303, seed=2)
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
