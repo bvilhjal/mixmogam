@@ -542,7 +542,10 @@ def test_bolt_inf_shares_null_fit_and_preserves_each_trait(slq_tol, batch_size, 
     gt = Genotypes(G, chromosome=1 + np.arange(m) % 4, packed=True)
     X = rng.normal(size=(n, 2))
     Y = rng.normal(size=(n, 3)) + G[:, :8] @ rng.normal(size=(8, 3)) * [.1, .6, 1.2]
-    opts = dict(method="bolt-inf", slq_tol=slq_tol, random_state=141, genome_build="GRCh38")
+    # A tight CG tolerance: batched and per-trait solves stop at different
+    # iterates, which differ near cg_tol (beta by 1e-7 at the 1e-6 default).
+    opts = dict(method="bolt-inf", slq_tol=slq_tol, cg_tol=1e-10, random_state=141,
+                genome_build="GRCh38")
     ref = [gwas(y, gt, X, **opts) for y in Y.T]
     calls = []
     original = twostep._spectral_basis
