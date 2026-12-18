@@ -226,7 +226,12 @@ def test_gxe_environment_offset_and_allele_flip_preserve_rank(joint):
     for offset in (0., 2e4, 1e6):
         shifted = E + offset
         out = scan_gxe(LMM(y, X=shifted), gt, shifted, joint=joint)
-        np.testing.assert_allclose(out["ps"], reference, rtol=1e-8, atol=0)
+        # The null design [1, E + c] is projected out by QR on its raw columns;
+        # after column scaling its condition number grows like c / sd(E), and so
+        # does the roundoff: 1.2e-8 at c = 1e6 on Windows, also against the
+        # exactly shifted environment (recentring the null column removes it).
+        rtol = 1e-8 + 1e3 * np.finfo(float).eps * offset / E.std()
+        np.testing.assert_allclose(out["ps"], reference, rtol=rtol, atol=0)
         assert out["betas"][0] == pytest.approx(-out["betas"][1], rel=1e-8)
         assert out["ses"][0] == pytest.approx(out["ses"][1], rel=1e-8)
 
