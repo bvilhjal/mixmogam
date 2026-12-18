@@ -79,6 +79,7 @@ JSON layout; nothing is unpickled).
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -89,8 +90,12 @@ import numpy as np
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover - non-POSIX: single-writer use only
+except ImportError:  # pragma: no cover - Windows locks with msvcrt
     fcntl = None
+try:
+    import msvcrt
+except ImportError:  # POSIX
+    msvcrt = None
 
 __all__ = ["LD_KINDS", "LDCache", "build_blocks", "hardcall_block", "quantize_d8",
            "ld_cache_key", "cover_nbytes", "sample_fingerprints", "reuse_check", "split_parts", "build_split_blocks",
@@ -394,16 +399,38 @@ def _key_lock(base: str):
     with different payloads; without the lock their fixed-name temp files
     share inodes and their multi-file publishes interleave (one cohort's
     payload with another's meta). The lock file is kept: unlinking it would
-    race. No-op where fcntl is unavailable (non-POSIX)."""
-    if fcntl is None:
+    race. flock, or on Windows a msvcrt byte lock, also excludes other
+    threads, which open their own handles. A directory this process cannot
+    write is read without the lock."""
+    try:
+        fh = open(base + ".lock", "a")
+    except OSError as e:
+        if e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise
+        fh = None
+    if fh is None:
         yield
         return
-    with open(base + ".lock", "a") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    with fh:
+        if fcntl is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:
+            fh.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError as e:  # LK_LOCK gives up after ten one-second tries
+                    if e.errno not in (errno.EDEADLOCK, errno.EACCES):
+                        raise
         try:
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            elif msvcrt is not None:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 class LDCache:

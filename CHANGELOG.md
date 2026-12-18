@@ -29,6 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Streamed stage-1 subsets (`model_snps_stream`, `--model-snps-stream`)
+  work on Windows. A temporary subset is opened delete-on-close rather
+  than unlinked while mapped, which raised WinError 32. A kept key is
+  checked, published and mapped under its key lock, and checked again
+  after extraction, so a writer reuses rows another published meanwhile.
+  A writer that cannot replace a file mapped elsewhere maps its rows
+  privately instead of failing.
+- The cache key lock works on Windows (a msvcrt byte lock); it was a
+  no-op without fcntl, so concurrent LD-cache puts of one key could
+  interleave their files. It retries only on contention, and a cache
+  directory this process cannot write is read without it.
 - `bolt` checks the LD Score regression intercepts and their ratio by
   deleting contiguous genomic blocks. If calibration fails, it warns and
   returns the infinitesimal test. `ldsc_intercept` flags rank-deficient fits.

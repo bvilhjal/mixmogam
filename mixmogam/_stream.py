@@ -41,6 +41,7 @@ from typing import Optional
 
 import numpy as np
 
+from mixmogam._ld8 import _key_lock
 from mixmogam._packed import PackedCalls
 
 __all__ = ["Prefetcher", "Readahead", "stream_options", "open_subset_cache",
@@ -322,8 +323,8 @@ def open_subset_cache(gt, idx: np.ndarray, mean: np.ndarray, sd: np.ndarray,
 
     ``mean``/``sd`` are the panel's prepared moments of ``idx`` (validation
     of a reused cache). With ``options["cache_dir"]`` the file is kept and
-    reused; without it, it lives in the temp directory and is unlinked once
-    mapped."""
+    reused; without it, it lives in the temp directory until unmapped
+    (unlinked at once on POSIX, opened delete-on-close on Windows)."""
     idx = np.ascontiguousarray(idx, dtype=np.int64)
     n = int(gt.n_samples)
     nb = (n + 3) // 4
@@ -340,58 +341,102 @@ def open_subset_cache(gt, idx: np.ndarray, mean: np.ndarray, sd: np.ndarray,
     directory = options["cache_dir"] if keep else tempfile.gettempdir()
     path = os.path.join(directory, f"mixmogam-stage1-{key}.bed")
     info = {"path": path, "bytes": k * nb, "kept": keep, "key": key}
-    hit = False
-    if keep and os.path.exists(path) and os.path.exists(path + ".json"):
-        try:
-            with open(path + ".json") as fh:
-                old = json.load(fh)
-            same = all(old.get(f) == meta[f] for f in meta)
-            hit = same and os.path.getsize(path) == HEADER_BYTES + k * nb
-            if hit and options.get("verify"):
-                hit = _file_sha(path) == old.get("data_sha256")
-            info["reason"] = "hit" if hit else "stale"
-        except (OSError, ValueError):
-            info["reason"] = "unreadable"
-    else:
-        info["reason"] = "new"
+    size, verify = HEADER_BYTES + k * nb, options.get("verify")
     t0 = time.perf_counter()
-    if not hit:
-        if not keep:
-            fd, path = tempfile.mkstemp(prefix="mixmogam-stage1-", suffix=".bed", dir=directory)
-            os.close(fd)
-            info["path"] = path
-        # Unique temp names: concurrent same-key writers (parallel traits
-        # sharing a cache_dir) must not truncate each other's in-progress
-        # file. Same-key content is identical, so the last publish wins.
-        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp",
-                                   dir=directory)
+    if not keep:
+        fd, path = tempfile.mkstemp(prefix="mixmogam-stage1-", suffix=".bed", dir=directory)
         os.close(fd)
+        info.update(path=path, reason="new")
         try:
-            meta["data_sha256"] = _write_rows(gt, idx, nb, tmp)
-            os.replace(tmp, path)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-        if keep:
-            fd, jtmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".json.tmp",
-                                        dir=directory)
+            meta["data_sha256"] = _write_rows(gt, idx, nb, path)
+        except BaseException:
+            os.unlink(path)
+            raise
+        hit, mm = False, _map_rows(path, k, nb, temporary=True)
+    else:
+        # Checking, publishing and mapping a kept key hold its lock: Windows
+        # fails a rename onto a name that another thread is opening or
+        # renaming. Extraction does not, so same-key writers overlap it.
+        with _key_lock(path):
+            hit, info["reason"] = _cached(path, meta, size, verify)
+            mm = _map_rows(path, k, nb) if hit else None
+        if not hit:
+            # Unique temp names: concurrent same-key writers (parallel traits
+            # sharing a cache_dir) must not truncate each other's in-progress file.
+            fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp",
+                                       dir=directory)
+            os.close(fd)
             try:
-                with os.fdopen(fd, "w") as fh:
-                    json.dump(meta, fh, indent=1, sort_keys=True)
-                os.replace(jtmp, path + ".json")
+                meta["data_sha256"] = _write_rows(gt, idx, nb, tmp)
+                with _key_lock(path):
+                    hit, reason = _cached(path, meta, size, verify)
+                    if hit:  # another writer published these rows meanwhile
+                        info["reason"] = reason
+                        mm = _map_rows(path, k, nb)
+                    else:
+                        try:
+                            os.replace(tmp, path)
+                        except PermissionError:
+                            # Windows refuses to replace a file mapped elsewhere:
+                            # map our rows privately instead of publishing them.
+                            mm, tmp = _map_rows(tmp, k, nb, temporary=True), None
+                            info.update(kept=False, reason="in use")
+                        else:
+                            _publish_meta(path, meta, directory)
+                            mm = _map_rows(path, k, nb)
             finally:
-                if os.path.exists(jtmp):
-                    os.unlink(jtmp)
+                if tmp is not None and os.path.exists(tmp):
+                    os.unlink(tmp)
+    if "data_sha256" in meta:
         info["data_sha256"] = meta["data_sha256"]
     info["extract_seconds"] = time.perf_counter() - t0
     info["cache_hit"] = hit
-    mm = np.memmap(path, dtype=np.uint8, mode="r", offset=HEADER_BYTES, shape=(k, nb))
-    fd = os.open(path, os.O_RDONLY)  # for a prefetch thread; closed with the mapping
-    mm._mixmogam_fd = fd
-    weakref.finalize(mm, os.close, fd)
-    if not keep:
-        os.unlink(path)  # the mapping (and fd) keep the data until they go
     return PackedCalls(mm, n), info
+
+
+def _cached(path: str, meta: dict, size: int, verify) -> tuple:
+    """(hit, reason) for the published subset file ``path`` against ``meta``."""
+    if not (os.path.exists(path) and os.path.exists(path + ".json")):
+        return False, "new"
+    try:
+        with open(path + ".json") as fh:
+            old = json.load(fh)
+        hit = all(old.get(f) == meta[f] for f in meta) and os.path.getsize(path) == size
+        if hit and verify:
+            hit = _file_sha(path) == old.get("data_sha256")
+        return hit, "hit" if hit else "stale"
+    except (OSError, ValueError):
+        return False, "unreadable"
+
+
+def _publish_meta(path: str, meta: dict, directory: str) -> None:
+    fd, jtmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".json.tmp",
+                                dir=directory)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump(meta, fh, indent=1, sort_keys=True)
+        os.replace(jtmp, path + ".json")
+    finally:
+        if os.path.exists(jtmp):
+            os.unlink(jtmp)
+
+
+def _map_rows(path: str, k: int, nb: int, temporary: bool = False) -> np.memmap:
+    """Read-only mapping of the ``k`` rows; a temporary file goes once unmapped."""
+    if temporary and hasattr(os, "O_TEMPORARY"):
+        # Windows cannot unlink a mapped file: open it delete-on-close, so the
+        # mapping's release removes it. No prefetch descriptor: no madvise there.
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_BINARY | os.O_TEMPORARY), "rb") as fh:
+            return np.memmap(fh, dtype=np.uint8, mode="r", offset=HEADER_BYTES, shape=(k, nb))
+    try:
+        mm = np.memmap(path, dtype=np.uint8, mode="r", offset=HEADER_BYTES, shape=(k, nb))
+        fd = os.open(path, os.O_RDONLY)  # for a prefetch thread; closed with the mapping
+        mm._mixmogam_fd = fd
+        weakref.finalize(mm, os.close, fd)
+    finally:
+        if temporary:
+            os.unlink(path)  # the mapping (and fd) keep the data until they go
+    return mm
 
 
 def _file_sha(path: str) -> str:
