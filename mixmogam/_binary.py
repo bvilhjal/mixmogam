@@ -13,9 +13,13 @@ as fixed offsets (coefficient one).
 
 from __future__ import annotations
 
+from functools import cached_property
+
 import numpy as np
 from scipy import linalg
 from scipy.special import expit
+
+from mixmogam._fast import HAS_NUMBA
 
 
 def _loglik(y, eta, w):
@@ -184,6 +188,17 @@ class LocoNulls:
             variance += np.var(offset)
         self.offset_sd = float(np.sqrt(variance / len(self.models)))
 
+    @cached_property
+    def strata(self):
+        """Stratum labels if the design fits one mean per distinct row."""
+        n, q = self.X.shape
+        if q == 1:
+            return np.zeros(n, dtype=np.intp)
+        if np.unique(self.X[:q + 1], axis=0).shape[0] > q:
+            return None  # typically enough to rule out continuous covariates
+        levels, labels = np.unique(self.X, axis=0, return_inverse=True)
+        return labels.reshape(-1) if levels.shape[0] == q else None
+
     def __getitem__(self, g):
         model = self.models[g]
         design = self.X
@@ -219,7 +234,8 @@ def score_pass(lg, y, X, fits, weights=None, s=None, Q=None, cache=None) -> dict
     squared-tile weights by s^2. ``cache`` (a dict) keeps the per-group
     sample-side matrices of the most recent group for later calls on
     further variants of the same samples. With compact LOCO nulls the
-    residual columns in A are accessed as A(group).
+    residual columns in A are accessed as A(group). Rows flagged by
+    ``masked`` require a called-only fit before testing.
     """
     from mixmogam.twostep import _ancestry_moments, _ancestry_ratio
 
@@ -249,6 +265,7 @@ def score_pass(lg, y, X, fits, weights=None, s=None, Q=None, cache=None) -> dict
 
     m = lg.m
     U, J, zvar, rho = np.zeros(m), np.zeros(m), np.zeros(m), np.zeros(m)
+    masked = np.zeros(m, dtype=bool)
     tile = max(1, (16 * 1024**2) // max(8 * n, 1))
     for idx, g, Z64 in lg.wide_slices(tile):
         if cache.get("binary_group") != g:
@@ -260,6 +277,12 @@ def score_pass(lg, y, X, fits, weights=None, s=None, Q=None, cache=None) -> dict
         cu = Z64 @ basis
         # Z64 is wide_slices()'s scratch tile and is not used unsquared again.
         Z2 = np.square(Z64, out=Z64) if Z64.flags.writeable else Z64 * Z64
+        # No-call lookup entries are exactly zero. A called heterozygote
+        # can also be zero at mean one. Only those ties need raw calls.
+        masked[idx] = (Z2.min(axis=1) == 0) & (lg.sd[idx] > 0)
+        ties = idx[masked[idx] & (lg.mean[idx] == 1)]
+        if ties.size:
+            masked[ties] = (lg.gt.G[:, ties] == -1).any(axis=0)
         S = Z2 @ sq
         zr, H = P[:, 0], P[:, 1:]
         MH = H @ M
@@ -269,4 +292,227 @@ def score_pass(lg, y, X, fits, weights=None, s=None, Q=None, cache=None) -> dict
         rho[idx] = _ancestry_ratio(cu, S[:, 1], Q, lg.mean[idx], lg.sd[idx], a2,
                                    moments=ancestry)
         del side, sq, M, Xr, a2, ancestry
-    return {"U": U, "J": J, "zvar": zvar, "rho": rho, "A": A}
+    return {"U": U, "J": J, "zvar": zvar, "rho": rho, "A": A, "masked": masked}
+
+
+def _mask_blocks(lg, masked):
+    """Yield one LOCO group and call mask at a time, retaining only a tile."""
+    tile = min(512, max(1, (4 * 1024**2) // (8 * lg.n)))
+    for idx, g in lg.slices(tile):
+        js = idx[masked[idx]]
+        if not js.size:
+            continue
+        calls = np.asarray(lg.gt.G[:, js]).T
+        groups = {}
+        for j, bits in enumerate(np.packbits(calls >= 0, axis=1)):
+            groups.setdefault(bits.tobytes(), []).append(j)
+        for rows in groups.values():
+            obs = calls[rows[0]] >= 0
+            yield js[rows], g, obs, calls[rows][:, obs]
+
+
+def _called_null(st, fits, g, obs, crossfit, rel, kappa_floor):
+    """Fit the same LOCO predictor on the called samples. A stratum can
+    disappear altogether, so restrict the design to its remaining span."""
+    from mixmogam.twostep import _kappa_guard, _subset_basis
+
+    y = st.y_raw[obs]
+    if not y.size or y.min() == y.max():
+        return None
+    Q = (np.full((y.size, 1), 1 / np.sqrt(y.size)) if st.Q_raw.shape[1] == 1
+         else _subset_basis(st.Q_raw[obs]))
+    df = y.size - Q.shape[1]
+    if df <= 0:
+        return None
+    w = None if st.w is None else st.w[obs]
+    offset = (fits.prediction[:, g] * fits.factor)[obs]
+    if not offset.any() and fits.strata is not None:
+        # Saturated strata: each binomial MLE is the weighted proportion
+        # on that stratum's called samples. Empty strata have no entries.
+        labels = fits.strata[obs]
+        mass = np.bincount(labels, weights=w)
+        count = np.bincount(labels, weights=y if w is None else y * w)
+        mu = count[labels] / mass[labels]
+        if mu.min() < expit(-30.) or mu.max() > expit(30.):
+            return None
+        design = Q
+    else:
+        try:
+            fit = _group_null(y, Q, offset, w, crossfit)
+        except ValueError:  # (quasi-)separation on this subset
+            return None
+        if not fit["converged"]:
+            return None
+        mu, design = fit["mu"], fit.get("X", Q)
+    w = 1.0 if w is None else w
+    a = w * (y - mu)
+    root = np.sqrt(w * mu * (1.0 - mu))
+    weighted = linalg.qr(design * root[:, None], mode="economic")[0]
+    factor = 1.0
+    if rel is not None:
+        # Zero extension restricts Phi to called pairs in both quadratics.
+        padded = np.zeros((obs.size, Q.shape[1] + 1))
+        padded[obs, 0], padded[obs, 1:] = a, Q
+        kappa = _kappa_guard(rel.kappa(padded[:, :1]), kappa_floor)[0]
+        den = df - rel.quad(padded[:, 1:]).sum()
+        factor = kappa * (df / den if den > 0 else 1.0)
+    return Q, a, root, weighted, factor
+
+
+def called_tests(st, fits, masked, crossfit, lam, rel, kappa_floor, threshold, two_sided,
+                 n_threads, status, beta_z, se_z, p, chi2, sparse):
+    """Replace masked rows in place. The screen, slope and tail must all
+    use the same centred score on the same samples."""
+    from mixmogam._spa import _binomial_spa, spa_pvalue
+    from mixmogam.twostep import _allele_probabilities, _saddlepoint_tails
+
+    n_spa, failed = 0, False
+    for js, g, obs, calls in _mask_blocks(st.lg, masked):
+        null = _called_null(st, fits, g, obs, crossfit, rel, kappa_floor)
+        if null is None:
+            failed = True
+            continue
+        Q, a, root, weighted, factor = null
+        n, q = Q.shape
+        mean, sd = st.lg.mean[js], st.lg.sd[js]
+        z = calls - mean[:, None]
+        w = z * root
+        w -= (w @ weighted) @ weighted.T
+        J = np.einsum("ij,ij->i", w, w)
+        cu = z @ Q
+        zz = np.einsum("ij,ij->i", z, z)
+        z -= cu @ Q.T
+        rss = np.einsum("ij,ij->i", z, z)
+        V = factor * rss / (n - q)
+        if q > 1:
+            af = _allele_probabilities(cu, zz, Q, mean, np.ones(js.size))
+            pi = 2 * af * (1 - af)
+            variance = pi @ (a * a)
+            V *= variance / pi.mean(axis=1)
+            U = (calls - 2 * af) @ a
+        else:
+            U = z @ a
+            V *= a @ a
+            variance = (a @ a) * sd**2
+        tiny = np.finfo(float).eps * zz
+        ok = (rss > tiny) & (J > tiny * np.mean(root**2)) & (V > 0)
+        beta_z[js[ok]] = sd[ok] * U[ok] / J[ok]
+        se_z[js[ok]] = sd[ok] * np.sqrt(V[ok] / lam) / J[ok]
+
+        def spa(rows):
+            codes = np.empty(rows.size, dtype=np.int8)
+            ratio = lam * variance[rows] / V[rows]
+            if q > 1:
+                probs = af[rows]
+                raw = U[rows] + (2 * probs) @ a
+                out = _binomial_spa(raw, a, probs, np.ones_like(probs, dtype=bool), 0.,
+                                    variance=variance[rows], var_ratio=ratio, two_sided=two_sided,
+                                    n_threads=n_threads, status=codes)
+            else:
+                freq = np.column_stack([(calls[rows] == k).mean(axis=1) for k in range(3)])
+                out = spa_pvalue(U[rows], a, np.broadcast_to(np.arange(3.), freq.shape), freq,
+                                 var_ratio=ratio, two_sided=two_sided, n_threads=n_threads, _status=codes)
+            status[js[rows]] = codes
+            return out
+
+        normal = np.full(js.size, np.nan)
+        normal[ok] = lam * U[ok]**2 / V[ok]
+        exact = sparse.select(mean, st.y_raw[obs], ok, lambda rows: calls[rows])
+        p[js], chi2[js], count = _saddlepoint_tails(normal, threshold, spa, exact=exact)
+        n_spa += count
+    return n_spa, failed
+
+
+def _conditional_logp(calls, y, cases, doubled):
+    """Case labels sampled without replacement given all three call counts.
+
+    For i heterozygotes and j minor homozygotes in the smaller arm of size d,
+    mass is proportional to C(n1,i) C(n2,j) C(n0,d-i-j). Accumulate log
+    ratios of neighbouring binomial coefficients to avoid subtracting
+    log-factorials of biobank-sized counts. Integer distances retain ties.
+    """
+    n = y.size
+    d = min(cases, n - cases)
+    out = np.full(calls.shape[0], np.nan)
+    # At most 65,536 cells per site and 512 KiB of shared scratch.
+    zero = np.empty(min(d + 1, 65536))
+    for r in range(calls.shape[0]):
+        het = hom = observed = 0
+        for k in range(n):
+            x = int(calls[r, k])
+            het += x == 1
+            hom += x == 2
+            if (y[k] == 1) == (cases == d):
+                observed += x
+        if het + 2 * hom > n:
+            hom, observed = n - het - hom, 2 * d - observed
+        n0 = n - het - hom
+        if (min(het, d) + 1) * (min(hom, d) + 1) > 65536:
+            continue
+        shift = d * (het + 2 * hom)
+        delta = n * observed - shift
+        if delta == 0:
+            out[r] = 0.
+            continue
+        first = max(0, d - n0)
+        zero[first] = 0.
+        for k in range(first, min(het + hom, d)):
+            zero[k + 1] = zero[k] + np.log((d - k) / (n0 - d + k + 1))
+        total = tail = -np.inf
+        li = 0.
+        for i in range(min(het, d) + 1):
+            if i:
+                li += np.log((het - i + 1) / i)
+            lj = 0.
+            for j in range(min(hom, d - i) + 1):
+                if j:
+                    lj += np.log((hom - j + 1) / j)
+                if i + j < first:
+                    continue
+                mass = li + lj + zero[i + j]
+                total = np.logaddexp(total, mass)
+                val = n * (i + 2 * j) - shift
+                own = val >= delta if delta > 0 else val <= delta
+                include = own if doubled else abs(val) >= abs(delta)
+                if include:
+                    tail = np.logaddexp(tail, mass)
+        out[r] = min(0., tail - total + (np.log(2.) if doubled else 0.))
+    return out
+
+
+if HAS_NUMBA:
+    from numba import njit
+    _conditional_logp = njit(cache=True)(_conditional_logp)
+
+
+class SparseTails:
+    """Track exact and approximate sparse tests across groups and call masks."""
+
+    def __init__(self, st, fits, lam, rel, extra, threshold, two_sided):
+        self.exact = (np.isfinite(threshold) and lam == 1 and rel is None and "relatedness" not in extra
+                      and not extra.get("structure", {}).get("strong") and extra.get("h2", 0.) == 0
+                      and fits.offset_sd == 0 and st.X_raw.shape[1] == 1
+                      and (st.w is None or np.ptp(st.w) == 0))
+        self.doubled = two_sided == "doubled"
+        self.n_exact = self.n_approx = 0
+
+    def select(self, mean, y, valid, read):
+        n = y.size
+        cases = int(y.sum())
+        mac = np.rint(n * np.minimum(mean, 2 - mean))
+        sparse = valid & ((mac <= 50) | (mac * min(cases, n - cases) <= 5 * n))
+        if not self.exact:
+            self.n_approx += int(sparse.sum())
+            return None
+        rows = np.flatnonzero(sparse)
+        if not rows.size:
+            return None
+        log_p = np.empty(rows.size)
+        tile = max(1, (4 * 1024**2) // n)
+        for start in range(0, rows.size, tile):
+            s = slice(start, start + tile)
+            log_p[s] = _conditional_logp(np.ascontiguousarray(read(rows[s])), y, cases, self.doubled)
+        ok = np.isfinite(log_p)
+        self.n_exact += int(ok.sum())
+        self.n_approx += int((~ok).sum())
+        return rows[ok], log_p[ok]

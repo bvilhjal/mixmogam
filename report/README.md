@@ -1,11 +1,20 @@
 # Research report
 
 The report is a [paper](mixmogam_report.pdf) of 20 pages and a
-[supplement](mixmogam_supplement.pdf) of 51 pages, built from
+[supplement](mixmogam_supplement.pdf) of 53 pages, built from
 [mixmogam_report.tex](mixmogam_report.tex) and
 [mixmogam_supplement.tex](mixmogam_supplement.tex). The
 [design notes](../docs/design.md) describe the methods as implemented and the
 [changelog](../CHANGELOG.md) the release history.
+
+Section 3.8 and Supplementary Section S4.17 add
+[paired checks with 2.3.0.dev13](../benchmarks/results/20261220-dev13-checks/README.md).
+The earlier experiments retain their original software versions. Their
+binary results predate conditional enumeration and the called-sample refit.
+For Figure 4b,c, the pooled rates are unchanged. Approximate
+95% intervals now use variation across 30 independent panels. The earlier
+Wilson intervals treated variants as independent. Figure 4a shows residual
+bias under outcome selection even with cross-fitted scores.
 
 The paper asks three questions about mixed-model association under population
 structure: when one calibration constant is enough for an approximate test
@@ -14,6 +23,8 @@ environmental mean, and whether a two-step test with cross-fitted polygenic
 scores (HRATT) stays calibrated with case-control outcomes and sampling
 weights. Its sections are Introduction, Methods, Results and Discussion; the
 Discussion lists seven limitations and four lines of further work.
+
+**Table 1. Evidence for the main displays**
 
 | Paper display | Shows | Evidence |
 |---|---|---|
@@ -65,8 +76,16 @@ readers for the 500,000-sample scan from a saved fit.
 The [December rerun](../benchmarks/results/20261216-dev11-rerun/README.md)
 uses 2.3.0.dev11 and LDAK 6.3. Section S4.16 gives the matched replay,
 weighted and binary checks, and exact-solver comparison. Figures S7 and S8
-show individual timing and memory repeats. The new table reports paired
+show individual timing and memory repeats. Table S23 reports paired
 null calibration with randomized and built-in ancestry PCs.
+
+Table S24 gives the detection and null rejection rates on held-out
+panels. At a common target error rate, the adaptive BOLT-style test
+detected more targets than HRATT-REML under independence. With LD,
+the paired interval included zero. The same section shows how a
+correction based on chromosome size can become conservative when
+effects cluster, and measures step 2 working allocations separately
+from the memory of the whole process.
 
 Each result keeps the package version it ran with. The earlier phensim,
 HE/REML and 20,000-variant results are 2.0.0.dev6 reruns on the archived
@@ -77,7 +96,7 @@ Runs archived before HRATT was named keep its earlier name, so archive IDs
 containing `kvik` (for example `20261006-phensim-kvik-dev6`) hold mixmogam's
 HRATT runs; any external-program outputs inside them are provenance only.
 
-**Evidence by archive and workload** (Table S24 of the supplement gives the same evidence by level)
+**Table 2. Evidence by archive and workload** (Table S25 of the supplement groups the evidence by level)
 
 | Evidence | Archive under `benchmarks/results/` | Interpretation |
 |---|---|---|
@@ -106,6 +125,7 @@ HRATT runs; any external-program outputs inside them are provenance only.
 | 2.3.0.dev4 scalability | [`20261119-scalability`](../benchmarks/results/20261119-scalability/README.md) | Paired compute and reader comparisons on warm synthetic panels, binary peak RSS and numerical checks. Cold chromosome scans and genome-wide fits at 500,000 samples remain open. |
 | 2.3.0.dev5 benchmark rerun | [`20261119-dev5-rerun`](../benchmarks/results/20261119-dev5-rerun/README.md) | Timings, process peak RSS and numerical checks on the matched synthetic workloads and Atwell panel. Table S22 uses separate fresh-process RSS measurements. |
 | 2.3.0.dev11 benchmark rerun | [`20261216-dev11-rerun`](../benchmarks/results/20261216-dev11-rerun/README.md) | Matched LDAK-KVIK replay, exact solver pairs, large-panel timings and sampling-weight and case-control checks on the archived inputs. |
+| 2.3.0.dev13 checks | [`20261220-dev13-checks`](../benchmarks/results/20261220-dev13-checks/README.md) | Paired detection, LOCO sensitivity with unequal groups, sparse-test eligibility and step 2 working memory. |
 | Development release validation | `20261003-release-dev4`, `20261004-release-dev5` | Test suites, installed package checks and document verification for each release |
 | Historical structure scan | `20261003T081812Z-structure-calibration` | Diagnostic patterns from the earlier implementation |
 | Historical environmental and LD-block experiments | `20261003T122520Z-sim-study` | QTL-free blocks contain polygenic effects; their detections are not a strict-null false-positive rate |
@@ -158,12 +178,18 @@ The manifest records the working version and the last release separately.
 
 To regenerate the paper's Figures 2 to 5 and the November and December
 supplementary displays, run these Matplotlib generators before the build.
-Figure source data are under `figures/source_data/`. The December generator
-uses pandas, XlsxWriter and the publication-figure kit from the sibling
-`agent-skills` checkout or the directory named by `FIGKIT`.
+Figure source data are under `figures/source_data/`. The tested print environment is pinned in
+[requirements-figures.txt](requirements-figures.txt) for Python 3.10.
+It uses Arial and the publication-figure kit from the sibling `agent-skills`
+checkout (tested at `c0b172ea77746854ce1ba7f2abd3b8512ec686cb`) or the
+directory named by `FIGKIT`. The supplementary generators require this kit.
+Set `PROOFS` to a separate directory for the main paper's print, greyscale
+and deuteranopia proofs and Excel source data.
 
 ```sh
 python report/make_paper_figures.py
+python report/make_figures.py
+python report/make_phensim_figures.py --figures-only
 python report/make_scalability_displays.py
 python report/make_rerun_displays.py
 python report/make_dev11_displays.py
@@ -178,7 +204,6 @@ scripts with matplotlib available. The HAPNEST input requirements are
 documented below.
 
 ```sh
-python report/make_figures.py
 python report/make_phensim_figures.py
 python report/make_efficiency_tables.py
 python report/make_dev5_tables.py
@@ -203,21 +228,19 @@ extensions frozen per archive. Large-n BED inputs were kept local and out of
 Git, with hashes, generating references and seeds retained. We regenerated
 and verified the 50,000-sample HAPNEST panels for the December run.
 `make_phensim_figures.py` verifies reused archive files before rendering.
-Its HAPNEST step needs those BED inputs at the archived paths. A public
-checkout requires the panels to be regenerated to run that step.
+Use `--figures-only` to regenerate Figures S1 and S4 from the checkout.
+The full command also rebuilds the HAPNEST tables and needs the BED inputs
+at the archived paths. A public checkout requires the panels to be
+regenerated for that step.
 For the HAPNEST dev6 reruns, read `rerun.json` (`original_args`) and each
 panel's `case.json` for the generation settings. The `args` in
 `environment.json` record rerun command defaults, including an unused
 800-sample panel. The actual panels had 10,000 or 50,000 samples and
 12,000 markers.
 
-The HAPNEST table in this revision was rendered from the archived
-`replicates.csv` files with the reruns' recorded hash checks. After the
-BOLT-style relabel only the generator hash in `hapnest_manifest.json` was
-updated: the HAPNEST association runs were not rerun, the rerun verification
-of the two archives (`20261006-hapnest-kvik-dev6-n10000` and `-n50000`) is
-carried over from the earlier manifest, and the relabel did not change
-`hapnest_association.tex` or `hapnest_simulator.tex`. The primary matched case
+We rebuilt both HAPNEST tables from the archived records and verified
+75 reused inputs at each sample size against `rerun.json`. Both tables
+matched the previous versions byte for byte. The primary matched case
 was regenerated independently and all mixmogam methods' p-values agreed
 exactly.
 

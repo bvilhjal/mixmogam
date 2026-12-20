@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from typing import Optional
 import warnings
 
 import numpy as np
 
+from mixmogam._packed import _map_readonly
 from mixmogam.genotypes import Genotypes, MISSING, PackedCalls
 
 __all__ = ["read_plink", "write_plink", "read_tped"]
@@ -84,15 +86,16 @@ def read_plink(prefix: str, max_variants: Optional[int] = None, packed: bool = F
         magic = fh.read(3)
         if magic != _BED_MAGIC:
             raise ValueError(f"{prefix}.bed is not a SNP-major PLINK bed file")
+        stat = os.fstat(fh.fileno())
+        expected = 3 + nbytes_row * rs.size  # validate all BIM rows before any prefix read
+        if stat.st_size != expected:
+            problem = "truncated" if stat.st_size < expected else "has surplus data"
+            raise ValueError(f"bed file {problem}: expected {expected} bytes from BIM/FAM, "
+                             f"found {stat.st_size}")
         if packed or mmap:
-            fh.seek(0, 2)
-            if fh.tell() < 3 + nbytes_row * m:
-                raise ValueError("bed file truncated")
             if mmap and m * nbytes_row:
-                data = np.memmap(f"{prefix}.bed", dtype=np.uint8, mode="r", offset=3,
-                                 shape=(m, nbytes_row))
+                data = _map_readonly(fh, 3, (m, nbytes_row), stat=stat)
             else:
-                fh.seek(3)
                 data = np.fromfile(fh, dtype=np.uint8, count=m * nbytes_row).reshape(m, nbytes_row)
             return Genotypes(PackedCalls(data, n), **meta)
         # BED is variant-major. Keep each decoded variant contiguous, both

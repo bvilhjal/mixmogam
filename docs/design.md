@@ -428,9 +428,23 @@ BOLT-LMM's gate is Delta R^2 >= 0.01 (1 - R^2_inf), mixmogam's
 Delta R^2 > 0.01 R^2_inf. For positive R^2_inf below 0.5 the latter
 threshold is smaller (0.001 versus 0.009 at R^2_inf = 0.1).
 
-Passing the prediction threshold still leaves a calibration problem.
-The in-sample LD scores leave out variants with no variance after
-covariates; each would otherwise lower its neighbours' scores by 1/(n-2).
+Each BOLT-style training fold fits the covariate regressions for both
+phenotype and markers, then applies the fitted coefficients to the held-out
+samples. Pooled prediction R² uses the training-fitted covariate-only model
+as its baseline. The folds share genotype standardization and the full-sample
+REML fit, so this is a tuning criterion. Evaluate prediction in an independent
+sample. A custom grid without the infinitesimal reference gets `(0.5, 0.5)`
+prepended. Inspect `extra["cv_grid"]` for the order tested.
+
+Calibration still depends on LD. Projection leaves `d = n − rank(X)`
+dimensions, counting the intercept. Independent isotropic residual directions
+have mean squared correlation `1/d`. The adjusted contribution
+`r² − (1 − r²)/(d − 1)` therefore has mean zero and equals one at perfect
+correlation. Weighted rows retain the earlier approximation `d = n − 1`.
+A marker with no residual variance contributes nothing. Near the covariate
+span, the code projects the original calls in double precision before
+rounding to storage precision, avoiding cancellation in the LD products
+and calibration scores.
 When LD scores have little variation (CV below 0.2), `bolt` matches the
 median test statistic to that of `bolt-inf`. Otherwise it divides the raw
 mixture statistic by the ratio of the mixture and infinitesimal LDSC
@@ -657,8 +671,24 @@ at first order: a per-allele participation log odds ratio of -0.1 at a 5%
 allele makes the true null variance 1.18 times the modeled one, and -0.3 makes
 it 1.64 times (exact quadrature, 16 November review, not archived).
 
-In weighted and binary analyses a saddlepoint approximation gives the tail
-above |z| = 2. With covariates it draws each called genotype independently
+For binary outcomes with missing calls the logistic null is fitted again
+on each called subset within a LOCO group. The predictor stays fixed.
+The calculation drops lost covariate directions, restricts family corrections
+to called pairs and uses the same centered score in the screen and tail.
+An unfit null gives missing values. Sharing fits by call mask within a
+bounded tile limits memory, though many unique masks can be expensive.
+
+For sparse binary markers with exchangeable labels the test enumerates
+allocations of the smaller arm to the three genotype classes at fixed
+margins. Their probabilities are multivariate hypergeometric. The default
+two-sided p-value sums probabilities at least as far from the conditional
+mean allele count as observed. A finite SPA threshold enables this branch.
+See [eligibility and counts](quickstart.md#sparse-binary-tests). The
+eligibility checks cannot establish exchangeability from the data alone.
+
+Otherwise weighted and binary analyses use a saddlepoint approximation
+above |z| = 2. Near the center (within 0.05 null standard deviations),
+the local normal limit avoids cancellation in the root calculation. With covariates it draws each called genotype independently
 from Binomial(2, p_ij), conditional on the observed missing-call mask. This
 uses the whole conditional distribution, not only its variance, and assumes
 Hardy-Weinberg equilibrium given the covariates; an intercept-only design
@@ -889,6 +919,39 @@ FPR at p < 0.01 follows suit (strong simulated structure: BOLT-style inf (mixmog
 2.45% → 0.11%, spectral 1.06-1.37%, exact 1.11-1.31%). Through HRATT's lambda
 rule the transferred correction flattens the gradient but leaves about 7%
 overall inflation under strong simulated structure.
+
+### Sensitivity to the omitted group
+
+A small `calibration_cv` says the ratios agree with each other. They can
+still share a scale error. BOLT-style scans estimate variance components
+on the full panel, then normalize the remaining kinship separately after
+omitting each group. Suppose the omitted group contributes a fraction
+$f$ of genetic variance as independent noise. For $H=K_{-g}+(v_e/v_g)I$
+and $v=H^{-1}z$ in the covariate-residual space, the score variance is
+
+$$
+\operatorname{Var}(v^\top y\mid z,K_{-g})
+= (1-f)v_g z^\top v + f(v_g+v_e)\lVert v\rVert^2 . \tag{5}
+$$
+
+The first term at $f=0$ gives the usual prospective denominator.
+`extra["loco_omitted_fraction"]` gives each group's fraction of markers.
+Using these fractions for $f$ in Equation (5) gives `calibration_omitted`,
+which the code compares with `calibration_constant` on the same solved
+markers. Both refer to the infinitesimal model even in a mixture or
+spectral scan. A relative shift above 5% triggers a warning. This is a
+sensitivity check only. Linkage, family structure and a concentration of
+effects in one group can all violate the assumptions. Check null markers
+in simulations with effects elsewhere and compare with per-group REML
+refits before interpreting small p-values.
+
+In the [paired simulations](../benchmarks/results/20261220-dev13-checks/README.md),
+changing from two to sixteen equal LOCO groups reduced rejection of null
+markers at the 1% threshold from 2.44% to 1.16%. In a separate sibling
+design with the eight target effects on the smallest of four chromosomes,
+applying the alternative scale reduced detection from 29.88% to 20.31%.
+The first experiment varies the omitted fraction. The second shows why
+that fraction alone cannot determine a correction.
 
 ## Other analyses
 

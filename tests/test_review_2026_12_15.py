@@ -457,8 +457,9 @@ def test_m1_public_beyond_support_is_nan_counted_and_warned():
             res = hratt_step2(fit, marker)
         failed = [str(w.message) for w in caught if "saddlepoint approximation failed" in str(w.message)]
         unavailable = res.extra.get("spa_unavailable")
-        if relatives is None:  # inside the support: a saddlepoint result
-            assert np.isfinite(res.p[0]) and res.extra["n_spa"] == 1 and failed == []
+        if relatives is None:  # One case among 128 exchangeable carriers and noncarriers.
+            assert res.p[0] == pytest.approx(1 / 128)
+            assert res.extra["n_exact"] == 1 and res.extra["n_spa"] == 0 and failed == []
             assert unavailable == {"invalid_rescaling": 0, "unresolved_root": 0, "beyond_support": 0}
         else:
             assert np.isnan(res.p[0]) and np.isnan(res.f_stat[0]) and res.extra["n_spa"] == 0
@@ -572,7 +573,7 @@ def test_m2_zero_variance_neighbours_leave_ld_scores_unchanged(packed):
     R2 = (Z.T @ Z) ** 2 / np.outer(np.sum(Z * Z, 0), np.sum(Z * Z, 0))
     c, p = chrom[valid], pos[valid]
     near = (c[:, None] == c[None, :]) & (np.abs(p[:, None] - p[None, :]) <= 5000)
-    oracle = np.sum(np.where(near, R2 - (1.0 - R2) / (n - 2), 0.0), axis=1)
+    oracle = np.sum(np.where(near, R2 - (1.0 - R2) / (n - Q.shape[1] - 1), 0.0), axis=1)
     np.testing.assert_allclose(ell[valid], oracle, rtol=1e-10, atol=1e-12)
     np.testing.assert_allclose(ell[valid], ld_scores(lg(valid), window_bp=5000, block=8),
                                rtol=1e-12, atol=1e-12)

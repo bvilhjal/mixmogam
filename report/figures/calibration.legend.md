@@ -1,0 +1,1 @@
+Fig. S2 | Historical strong-structure diagnostics by variant quintile. a, Genomic inflation factor. b, Rejection at the nominal 1% level, in percent. Points are means over six phenotype replicates on one genotype panel, with error bars giving 95% Student-t intervals. Dotted lines indicate the reference on each scale. Only mixmogam results from the historical archive are shown.

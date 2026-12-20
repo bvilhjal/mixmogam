@@ -21,6 +21,13 @@ from mixmogam.genotypes import MISSING
 
 __all__ = ["loco_groups", "LocoGenotypes"]
 
+
+def _residual_cutoff(n, dtype):
+    """Squared projected norm below which storage rounding can dominate."""
+    return n * np.sqrt(np.finfo(dtype).eps)
+
+
+
 # Unprojected rows decoded per slice by one-pass consumers (products,
 # predictions, statistics), whatever the parent block size. A 16 MiB slice
 # stays in cache between decoding and its two
@@ -237,6 +244,13 @@ class LocoGenotypes:
         for array in (self.mean, self.sd, self._projection, self.zz):
             array.flags.writeable = False
         self.trace = float(self.zz.sum()) / max(self.m, 1)
+        # A Gram entry subtracts terms of order n. Once that costs half
+        # the working precision, form the affected residuals directly.
+        self._small_residual = None
+        if self.Q.shape[1]:
+            small = (self.zz > 0) & (self.zz <= _residual_cutoff(self.n, self.dtype))
+            if small.any():
+                self._small_residual = small
         # Lookup rows indexed by call & 3: the standardized values of calls
         # 0, 1 and 2 (float64 as in preparation, then storage rounding) and
         # 0 for a no-call (-1).
@@ -295,7 +309,7 @@ class LocoGenotypes:
             # cancellation threatens rank do we need the actual residuals.
             if not self.Q.shape[1]:
                 return
-            idx = idx[(self.sd[idx] > 0) & (self.zz[idx] <= np.sqrt(np.finfo(float).eps) * self.n)]
+            idx = idx[(self.sd[idx] > 0) & (self.zz[idx] <= _residual_cutoff(self.n, self.dtype))]
             if not idx.size:
                 return
         tile = self._tile_size()
@@ -508,6 +522,24 @@ class LocoGenotypes:
             out[first : first + take.size] = z[first : first + take.size] - corr
         return out
 
+    def _projected64(self, idx, start=0, stop=None):
+        """Project from the original calls, before any storage rounding."""
+        z = self.centred_calls(idx, start, stop)
+        z /= np.where(self.sd[idx] > 0, self.sd[idx], 1.0)[:, None]
+        if self.row_scale is not None:
+            z *= self.row_scale[start:stop]
+        return self._project_into(idx, z, z, start)
+
+    def _repair_rows(self, idx, out, start=0):
+        """Replace cancellation-prone rows, including in sample tiles."""
+        if self._small_residual is not None:
+            which = np.flatnonzero(self._small_residual[idx])
+            tile = self._tile_size()
+            for first in range(0, which.size, tile):
+                sel = which[first:first + tile]
+                out[sel] = self._projected64(idx[sel], start, start + out.shape[1])
+        return out
+
     def blocks(self):
         """Yield ``(variant_indices, group, Z_block)`` with projected Z (k, n)
         in the storage precision, one whole block at a time.
@@ -518,12 +550,13 @@ class LocoGenotypes:
         self._check_source()
         for idx, g in self._blocks:
             out = np.empty((idx.size, self.n), dtype=self.dtype)
-            yield idx, g, self._project_into(idx, self._decode(idx, out=out), out)
+            self._project_into(idx, self._decode(idx, out=out), out)
+            yield idx, g, self._repair_rows(idx, out)
 
     def rows(self, variant_idx: np.ndarray, start: int = 0, stop: Optional[int] = None) -> np.ndarray:
         """Projected rows (k, stop - start) of samples start:stop (default
-        all) as float64, equal to those of :meth:`blocks` (storage
-        precision), preserving order and repeated indices; only the
+        all) as float64, matching :meth:`blocks` except that near-zero
+        residuals stay float64, preserving order and repeated indices; only the
         requested variants are decoded."""
         self._check_source()
         variant_idx = np.asarray(variant_idx)
@@ -541,7 +574,7 @@ class LocoGenotypes:
             take = variant_idx[first : first + tile]
             z = self._decode(take, start=start, stop=stop)
             out[first : first + take.size] = self._project_into(take, z, z, start=start)
-        return out
+        return self._repair_rows(variant_idx, out, start)
 
     # ------------------------------------------------------------------
     def _products(self, P: np.ndarray, col_group: Optional[np.ndarray],

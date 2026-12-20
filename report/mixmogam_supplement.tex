@@ -47,7 +47,7 @@
 \large Mixed-model association under population structure:\\
 per-variant calibration and a cross-fitted two-step test in mixmogam}
 \author{mixmogam contributors}
-\date{16 December 2026}
+\date{20 December 2026}
 
 % After the macros: the other document's captions use them.
 \externaldocument[M-]{mixmogam_report}[mixmogam_report.pdf]
@@ -247,6 +247,11 @@ without variance after covariates has no LD score and adds nothing to its
 neighbours'. The jackknife blocks keep each position whole. The current
 implementation warns and returns the infinitesimal test if calibration
 fails. Both branches report infinitesimal effects and standard errors.
+In 2.3.0.dev13 each training fold fits the covariate effects on the
+phenotype and genotypes and checks convergence separately. The folds
+share genotype standardization and the full-sample REML fit. The
+prediction criterion thus serves internal tuning. Unweighted LD scores
+now use the residual dimension $n-\operatorname{rank}(\X)$.
 
 \subsection{Numerical implementation and ancillary inference}
 \label{sec:numerical}
@@ -1157,13 +1162,13 @@ and Table~\ref{tab:phensim} gives their values.
 
 \begin{figure}[htbp]
  \centering
- \includegraphics[width=\textwidth]{figures/phensim.pdf}
- \caption{Matched phensim simulations at 800 samples and 6,000 markers;
- reruns with 2.0.0.dev6 on the original inputs.
- Bars show one Monte Carlo standard error across six independent panels.
- Dashed lines indicate nominal 1\% rejection. The middle row uses only
- the chromosome without generating effects; the last row measures ten
- causal markers at $0.05/m$. Omitted environmental effects create
+ \includegraphics{figures/phensim.pdf}
+ \caption{Matched phensim simulations at 800 samples and 6,000 markers
+ with 2.0.0.dev6. Left, independent markers. Right, linked markers.
+ (a, b) Global genetic null. (c, d) Chromosome without generating effects
+ in a mixed trait. (e, f) Detection of ten causal markers at $0.05/m$.
+ Points show means and bars one Monte Carlo standard error across six
+ independent panels. Dashed lines indicate nominal 1\% rejection. Omitted environmental effects create
  associations under the genetic null. Detection in inflated cells is
  not calibrated power. Columns share scales within each row.}
  \label{fig:phensim}
@@ -1216,11 +1221,11 @@ Method & $\lgc$, all & q1 & q5 & q1 & q5 \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{figures/calibration.pdf}
+\includegraphics{figures/calibration.pdf}
 \caption{Historical strong-structure diagnostics. Points are means over
-six phenotype replicates on one fixed genotype panel; bars are 95\%
-Student-$t$ intervals for those means. The median statistic and the
-nominal 1\% rejection fraction show why reporting only a genome-wide
+six phenotype replicates on one fixed genotype panel with 95\%
+Student-$t$ intervals for those means. (a) Genomic inflation factor.
+(b) Rejection at the nominal 1\% level. The two summaries show why reporting only a genome-wide
 summary can obscure differences among variant groups. No external
 program results are included.}
 \label{fig:historical}
@@ -1265,7 +1270,7 @@ Method & $\lgc$, QTL-free & Bottom half & Top 1\% & detections & power \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=.84\textwidth]{figures/s2_loading.pdf}
+\includegraphics{figures/s2_loading.pdf}
 \caption{Historical S2 statistics by environmental loading in QTL-free
 blocks. Large points and lines show means; small points show the three
 simulation seeds. A logarithmic vertical axis accommodates the large
@@ -1365,9 +1370,11 @@ do not identify a sample-size complexity exponent.
 
 \begin{figure}[htbp]
  \centering
- \includegraphics[width=\textwidth]{figures/phensim_scaling.pdf}
+ \includegraphics{figures/phensim_scaling.pdf}
  \caption{End-to-end time and process peak RSS across three controlled
- workloads. Points are medians; bars span the observed range across six
+ workloads. (a, b) Wall time. (c, d) Peak resident memory. Left, no
+ structure. Right, structure and environment with adjustment for two PCs.
+ Points are medians and bars span the observed range across six
  replicates at n=800 and two at n=2,000 or 4,000. Cost axes are logarithmic.
  Sample and marker counts increase together. Points are 2.0.0.dev6
  reruns.}
@@ -1848,6 +1855,16 @@ Excluding the saddlepoint, the weighted paths took 1.32 and 1.28 times as
 long as HRATT-HE, against prespecified limits of 1.3 and 1.6; the saddlepoint
 took a median 1.2--1.7 seconds per fit, about as long as an HRATT-HE fit.
 
+\paragraph{Uncertainty in Figure~\ref{M-fig:extensions}b,c.}
+For each of 30 independent panels let $k_i$ count rejections among $n_i$
+eligible null variants. We pooled counts to estimate the rejection rate
+$\hat p=\sum_i k_i/\sum_i n_i$. Its linearized standard error is the
+sample standard deviation of $k_i-\hat p n_i$ divided by
+$\sqrt{30}\,\bar n$. We used the 97.5th percentile of Student's $t$
+distribution with 29 degrees of freedom for the interval on each side,
+then divided both limits by the nominal rate. This calculation allows
+tests from the same panel to be dependent.
+
 \begin{table}[htbp]
  \centering\small
  \caption{Weighted quantitative tests: rejection rates of null variants over
@@ -2194,13 +2211,13 @@ tolerance. The solver therefore retains packed BLAS.
 
 \begin{figure}[htbp]
  \centering
- \includegraphics[width=\textwidth]{figures/scalability_products.pdf}
+ \includegraphics{figures/scalability_products.pdf}
  \caption{The benefit of a compressed representation depends on sparsity
  and on the number of vectors in a product. Open circles give individual
  reference-to-new time ratios for three paired repetitions. Diamonds divide
- the two median times. The dashed line marks equal time. In A, all panels
+ the two median times on a log scale. The dashed line marks equal time. In (a), all panels
  have 16,385 samples, 4,096 markers and four traits. Each panel uses its
- faster dense reader as reference. In B, packed BLAS is the reference on
+ faster dense reader as reference. In (b), packed BLAS is the reference on
  65,537 samples and 257 markers. Times exclude one-time pattern encoding.
  Daggers identify relative product errors above $4\times10^{-6}$.}
  \label{fig:scalability-products}
@@ -2230,13 +2247,13 @@ and group.
 
 \begin{figure}[htbp]
  \centering
- \includegraphics[width=\textwidth]{figures/scalability_work.pdf}
- \caption{Work and memory in three fixed workloads. A counts full-genotype
+ \includegraphics{figures/scalability_work.pdf}
+ \caption{Work and memory in three fixed workloads. Panel (a) counts full-genotype
  and LOCO operator passes for four quantitative phenotypes. Counts agreed
- in all four repetitions. B compares two ways to use a 2,000,000-byte RAM
+ in all four repetitions. Panel (b) compares two ways to use a 2,000,000-byte RAM
  budget with a full RAM cache. Parentheses count Gram blocks rebuilt
- during sweeps. C gives process peak RSS for a binary score scan testing
- one of 22 fitted groups. Circles in B and C are three measured runs per
+ during sweeps. Panel (c) gives process peak RSS for a binary score scan testing
+ one of 22 fitted groups. Circles in (b) and (c) are three measured runs per
  setting. Lines span their observed range and diamonds mark medians.}
  \label{fig:scalability-work}
 \end{figure}
@@ -2417,6 +2434,109 @@ the low-frequency rejection rate closer to its nominal value
  \bottomrule
  \end{tabular}
 \end{table}
+
+\FloatBarrier
+
+\subsection{Calibration, detection and working memory in 2.3.0.dev13}
+\label{sec:dev13-checks}
+
+These exploratory checks use simulated traits and genotypes. They
+postdate the archived experiments. In each quantitative panel we counted
+detections at eight target variants. We counted false positives only in
+blocks containing neither a target nor a background effect. Each panel,
+including all its variants and the two methods being compared, was
+one unit of replication.
+
+\paragraph{Comparing detection at a common target error rate.}
+We simulated 128 panels of 384 people and 960 variants per design.
+The first design used independent genotypes. In the second, each allele
+copied the first allele of its five-marker haplotype block with probability
+0.70 and otherwise came from an independent draw. Allele frequencies
+and trait means varied across two equally sized ancestry groups.
+We included group membership as a covariate. Each target had squared
+effect 0.038 on the standardized genotype scale. In the linked design
+80 additional variants had squared effects summing to 0.20.
+
+For each method, we estimated the 0.1\% lower quantile of null $p$-values
+in 64 panels, tested on the other 64 and exchanged the halves.
+In each of 2,000 paired bootstrap draws we resampled panels within
+each half and re-estimated both cutoffs. The interval in
+Section~\ref{M-sec:res-dev13} uses the 2.5th and 97.5th percentiles
+of the paired differences. Table~\ref{tab:dev13-detection} gives the
+achieved rates. This design does not test genome-wide error control.
+
+\begin{table}[htbp]
+ \centering\small
+ \caption{Detection and false positives on held-out panels. Detection
+ is the percentage of target variants passing the fitted cutoff.
+ Rejection is the percentage of markers in null blocks passing it.
+ Both rates combine the two held-out halves.}
+ \label{tab:dev13-detection}
+ \begin{tabular}{@{}llrr@{}}
+ \toprule
+ Design & Test & Detection (\%) & Rejection (\%) \\
+ \midrule
+ Independent & BOLT-style adaptive & 83.59 & 0.1044 \\
+             & HRATT-REML          & 81.15 & 0.1002 \\
+ Linked and structured & BOLT-style adaptive & 81.05 & 0.0931 \\
+             & HRATT-REML          & 82.91 & 0.1067 \\
+ \bottomrule
+ \end{tabular}
+\end{table}
+
+\paragraph{How much variance does a chromosome carry?}
+On 128 further linked panels we varied the number of equal LOCO groups,
+keeping blocks intact. At the nominal 1\% level, the infinitesimal test
+rejected 2.441\%, 1.558\% and 1.160\% of null markers with two, four
+and sixteen groups (Monte Carlo SE 0.113, 0.072 and 0.054 percentage
+points). We used the same calibration solves to ask what would happen
+if the excluded markers contributed independent noise in proportion to
+their number. A relative shift above 5\% in the infinitesimal calibration
+constant triggers a warning. A smaller shift cannot certify calibration.
+
+We challenged that assumption using 64 panels per layout with 160
+sibling pairs, four-marker blocks and 12 background effects. Siblings
+independently inherited one of two haplotypes from each parent per block.
+In the first layout the four groups had 480, 240, 160 and 80 variants.
+All eight targets lay in the last group. In the second, we rounded
+the autosomal marker proportions in the bundled HapMap3 map to whole
+blocks and placed the targets on chromosomes 20--22. Only these
+proportions came from observed data.
+
+With four groups, rescaling changed null rejection at 1\% from 1.420\%
+to 0.684\% and detection at $0.05/960$ from 29.88\% to 20.31\%.
+Per-group REML refits gave 1.149\% rejection and 31.45\% detection.
+With 22 groups, rescaling changed rejection from 0.962\% to 0.874\%
+and detection from 28.13\% to 27.34\% (paired change $-0.78$ percentage
+points, SE 0.38). These detection comparisons use the same nominal
+threshold, so they also reflect changes in false-positive rates.
+
+\paragraph{Sparse case-control tests.}
+The current binary test fits the null and evaluates the score and tail
+on the same called samples. With a finite saddlepoint threshold, a
+minor allele count at most 50 or an expected count at most five in the
+smaller arm triggers a check for conditional enumeration. The test
+conditions on the three genotype counts and the number of cases. It
+requires exchangeable labels under the null. The implementation limits
+enumeration to intercept-only models with equal weights, constant offset,
+zero fitted genetic variance, unit calibration, no relatedness correction
+or strong-structure flag, and at most 65,536 table cells. These guards
+cannot establish exchangeability. Discreteness can make the conditional
+test conservative. For example, among 5,000 people with 50 cases,
+25 heterozygotes and no minor homozygotes, summing the hypergeometric
+probabilities of allocations rejected at $5\times10^{-8}$ gave
+$2.71\times10^{-9}$. With five cases and 15 heterozygotes the sum was
+$2.62\times10^{-10}$. Sparse approximations can still overreject.
+
+\paragraph{Working memory.}
+For 512 samples and 524,288 mapped markers, grouping markers by scoring
+block reduced peak traced allocations through the first 16 markers
+from 21.5~MB to 93~kB. Every result field agreed with the earlier runner
+at \code{ae8db811} in a complete scan with 1,024-marker blocks. The
+measurement excludes inputs, the saved fit and untraced native buffers.
+It measures a different quantity from the process peaks in Figure~\ref{M-fig:cost}.
+The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261220-dev13-checks}{simulation and allocation checks}
+include the generators, panel counts and bootstrap procedure.
 
 \FloatBarrier
 
@@ -2655,56 +2775,54 @@ Historical archives keep their original versions.}
 \toprule
 Evidence & Established here & Remaining boundary \\
 \midrule
-Initial review, 2.0.0.dev1 & Regression and independent numerical checks;
-117 local tests passed; installed-artifact checks & Test coverage does
-not establish population calibration. \\
-New denominator experiment & Analytic conditional rejection probabilities,
-checked by independent phenotype replicates & Known Gaussian covariance,
-small fixed genotype panels, exact leading eigenvectors. \\
-Archived simulations & Descriptive patterns under earlier versions &
-Later changes need fresh runs. \\
-Matched phensim benchmark & Independent BED decoding checks; null
-calibration, QTL detection and process resource measurements; mixmogam
-methods rerun with 2.0.0.dev6 on the same inputs &
-Six independent panels per cell; small quantitative-trait simulations,
-controlled LD and three discrete populations. \\
-Computational extension, 2.0.0.dev3 and later reruns & Projected-moment validation;
-paired implementation, thread and storage comparisons; at 50,000 samples and
-20,000 markers, 12 cross-fitted mixmogam fits with threaded fold products,
-12 with in-sample scores and 12 storage fits & Two fixed timing panels;
-strict thread-tolerance failures retained. \\
-Work reduction, 2.0.0.dev5 & Paired fresh-process fits against frozen
-2.0.0.dev4 on five workloads, with result agreement; a same-day check at
-50,000 samples; Lanczos steps and probes against dense REML on six panels &
-Two repetitions on a loaded host; simulated panels; two-step results move
-by Monte Carlo amounts. \\
+Initial review, 2.0.0.dev1 & 117 local tests, independent numerical
+checks and installed-package checks & Population calibration requires
+separate evidence. \\
+Denominator experiment & Analytic rejection probabilities checked by
+phenotype simulation & Known Gaussian covariance, small fixed panels and
+exact leading eigenvectors. \\
+Archived simulations & Patterns in earlier versions & Later changes
+need fresh runs. \\
+Matched phensim benchmark & Independent BED decoding, null rejection,
+QTL detection and resources on identical inputs with 2.0.0.dev6 &
+Six small panels per cell, quantitative traits, controlled LD and three
+populations. \\
+Computational extension, 2.0.0.dev3 and later & At 50,000 samples and
+20,000 markers, 12 fits each for threaded cross-fitting, in-sample
+scores and storage comparisons & Two fixed timing panels. We retained
+failures of the strict thread tolerance. \\
+Work reduction, 2.0.0.dev5 & Five paired workloads against dev4,
+a same-day check at 50,000 samples and six Lanczos comparisons with
+dense REML & Two repetitions on a loaded host. Simulated panels and
+Monte Carlo variation in two-step results. \\
 Genotype streaming, 12aa504 to e4089d8 & Three paired repetitions of
-2.0.0.dev5 and d51b4c3 per path. Same-day check at 50,000 samples &
+2.0.0.dev5 and d51b4c3 per path, with a same-day check at 50,000 samples &
 Simulated panels on one host. \\
-Case-control and weighted HRATT & Planned simulation of 30 null and 10
-mixed replicates per cell, six selection scenarios, prevalence 1--20\% &
+Case-control and weighted HRATT & Six selection scenarios, prevalence
+1--20\%, 30 null and 10 mixed replicates planned per cell &
 Independent markers and discrete populations. Two binary failures.
 Two of seven criteria passed. \\
-Cross-fitted scores and covariate-specific genotype distributions &
-Prespecified simulation on the same samples, with $F_{ST}=0.05$ cells with
-and without principal components; 660 cases; the principal-component cells
-rerun with the built-in components (130 cases) & Five of seven criteria
-passed; weighted effects 5.4\% low under selection on the outcome. \\
+Cross-fitting and genotype distributions & 660 cases including
+$F_{ST}=0.05$ with and without PCs. We repeated 130 cases with built-in PCs. &
+Five of seven criteria passed. Weighted effects remained 5.4\% low
+under outcome selection. \\
 RegMap controls, 17 October & Six of seven prespecified trait--gene pairs
 recovered. A1 failed and A2 passed. & Large effects in 84--166 accessions.
 Tail calibration remains untested. \\
-Scalability, 2.3.0.dev4 & Paired timings and numerical agreement for
-streamed scores, shared fits and dosage decoding
-(Section~\ref{sec:scalability}). & Synthetic panels on warm storage.
-The 500,000-sample scan tests 1,024 markers from a saved fit. \\
-Matched rerun, 2.3.0.dev5 & Wall time and peak resident memory on the
-sample ladder, standard workloads and three PGEN readers
-(Section~\ref{sec:rerun-memory}). & One host. Three memory repetitions
-per PGEN reader and for two methods at 100,000 samples. \\
-December rerun, 2.3.0.dev11 & Matched LDAK-KVIK replay, exact solver
-pairs, large-panel timings and sampling-weight and case-control checks
-(Section~\ref{sec:dev11-rerun}). & Timings from one host under variable
-load. The weighted and binary validation passed two of seven criteria. \\
+Scalability, 2.3.0.dev4 & Paired timings and numerical checks of streaming,
+shared fits and dosage decoding (Section~\ref{sec:scalability}) &
+Warm storage and synthetic data. At 500,000 samples we tested 1,024
+markers from a saved fit. \\
+Matched rerun, 2.3.0.dev5 & Wall time and peak memory by sample size,
+workload and reader (Section~\ref{sec:rerun-memory}) & One host.
+Three memory runs per PGEN reader and for two methods at 100,000 samples. \\
+December rerun, 2.3.0.dev11 & LDAK-KVIK replay, exact solver pairs,
+large panels and weighted and case-control tests
+(Section~\ref{sec:dev11-rerun}) & One host with variable load.
+Two of seven weighted and binary criteria passed. \\
+LOCO checks, 2.3.0.dev13 & Detection at a common target error rate
+and sensitivity to omitted variance (Section~\ref{sec:dev13-checks})
+& Synthetic LD and effects. The scale change is diagnostic. \\
 \bottomrule
 \end{tabularx}
 \end{table}

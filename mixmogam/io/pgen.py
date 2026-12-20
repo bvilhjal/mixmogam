@@ -111,6 +111,11 @@ def read_pgen(prefix, *, packed=False, max_variants=None):
     return Genotypes(out, sample_ids=samples, **meta)
 
 
+def _pvar_path(prefix):
+    return next((p for suffix in (".pvar", ".pvar.zst", ".pvar.gz")
+                 if (p := Path(prefix + suffix)).is_file()), Path(prefix + ".pvar"))
+
+
 @contextmanager
 def _pgen_reader(prefix, max_variants):
     """Open and check the fileset once for either whole-file or streamed IO."""
@@ -122,8 +127,7 @@ def _pgen_reader(prefix, max_variants):
     prefix = str(prefix)
     if prefix.endswith(".pgen"):
         prefix = prefix[:-5]
-    pvar_path = next((p for suffix in (".pvar", ".pvar.zst", ".pvar.gz")
-                      if (p := Path(prefix + suffix)).is_file()), Path(prefix + ".pvar"))
+    pvar_path = _pvar_path(prefix)
     samples = _samples(prefix + ".psam")
     autosomes = _autosomes(pvar_path)
     with pgenlib.PvarReader(bytes(pvar_path)) as pvar:

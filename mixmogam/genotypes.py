@@ -388,18 +388,21 @@ class Genotypes:
 
     @classmethod
     def load_bgen(cls, path, **kwargs) -> "Genotypes":
+        """Read BGEN hard calls using the supplied probability threshold."""
         from mixmogam.io.bgen import read_bgen
 
         return read_bgen(path, **kwargs)
 
     @classmethod
     def load_plink(cls, prefix: str, **kwargs) -> "Genotypes":
+        """Read a PLINK BED, BIM and FAM file set by common prefix."""
         from mixmogam.io.plink import read_plink
 
         return read_plink(prefix, **kwargs)
 
     @classmethod
     def load_eigenstrat(cls, prefix: str) -> "Genotypes":
+        """Read EIGENSTRAT genotypes, variants and individuals by prefix."""
         from mixmogam.io.eigenstrat import read_eigenstrat
 
         return read_eigenstrat(prefix)
@@ -454,10 +457,12 @@ class Dosages:
 
     @property
     def n_samples(self) -> int:
+        """Number of samples in the dosage matrix."""
         return self.values.shape[0]
 
     @property
     def n_variants(self) -> int:
+        """Number of variants in the dosage matrix."""
         return self.values.shape[1]
 
     def __repr__(self):

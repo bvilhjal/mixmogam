@@ -47,7 +47,7 @@
 \title{Mixed-model association under population structure:\\
 per-variant calibration and a cross-fitted two-step test in mixmogam}
 \author{mixmogam contributors}
-\date{16 December 2026}
+\date{20 December 2026}
 
 % After the macros: the other document's captions use them.
 \externaldocument[S-]{mixmogam_supplement}[mixmogam_supplement.pdf]
@@ -73,12 +73,13 @@ simulations at $n=800$, an omitted environmental effect of ancestry
 mattered more than the choice of method: exact leave-one-chromosome-out
 (LOCO) analysis rejected 1.34\% under the genetic null and HRATT, our
 two-step test after LDAK-KVIK, 0.64\%. Two genotype principal components
-brought both to 0.92--0.94\%. Cross-fitted LOCO scores reduced the bias of
-HRATT's effect estimates from 28--34\% attenuation to between $-2.0\%$ and
-$+0.9\%$. With sampling weights and selection on the outcome, a
-retrospective variance with a saddlepoint tail stayed calibrated where the
-sandwich variance rejected 12 times too often at $10^{-3}$ for minor
-allele frequency 1--5\%. On the \emph{Arabidopsis thaliana} RegMap panel
+brought both to 0.92--0.94\%. Without selection on the outcome,
+unweighted HRATT effects were 28--34\% too small with in-sample
+scores. Cross-fitting reduced the bias to between $-2.0\%$ and $+0.9\%$. Under outcome selection, bias remained $-8.2\%$ without
+weights and $-5.4\%$ with weights. For weighted tests at $10^{-3}$,
+the retrospective variance with a saddlepoint tail gave 0.90 times the
+nominal rejection rate, compared with 12.3 times for the sandwich
+variance, at minor allele frequency 1--5\%. On the \emph{Arabidopsis thaliana} RegMap panel
 exact LOCO, the BOLT-style infinitesimal test, HRATT and linear regression
 with PCs each recovered six of seven known trait--gene pairs. In a
 December replay on a panel of 100,000 samples and 20,000 markers,
@@ -547,8 +548,8 @@ residual, and the weights enter only through $\mathbf a_g$. For an
 unweighted quantitative trait this reproduces the ordinary statistic. In
 weighted and binary analyses a few samples can carry most of
 $\|\mathbf a_g\|^2$, and the score of a low-frequency variant is then far
-from normal. Above $|z|=2$ a saddlepoint approximation therefore replaces
-the normal tail. It treats the called genotypes as independent draws given
+from normal. In the archived analyses a saddlepoint approximation replaced
+the normal tail above $|z|=2$. It treats the called genotypes as independent draws given
 $\mathbf a_g$, the retrospective counterpart of the empirical saddlepoint
 of SPACox \citep{bi2020}, and adds both tails at $\pm|u|$ as SAIGE and
 REGENIE do \citep{dey2017,zhou2018,mbatchou2021}.
@@ -572,7 +573,10 @@ must therefore be among the covariates, and the package computes them from
 a thinned marker panel. Two common alternatives failed in pilots and are
 not used: the Huber--White sandwich variance, and the model-based logistic
 variance of score tests with saddlepoint tails. Section~\ref{sec:res-weights}
-shows both failures. Quantitative effects are weighted least-squares
+shows both failures. The current implementation also evaluates sparse
+tables exactly when case labels are exchangeable under the null
+and the table meets the conditions in \supp{sec:dev13-checks}.
+Quantitative effects are weighted least-squares
 slopes, and binary effects are one-step log odds ratios
 (\supp{sec:weights-binary}).
 
@@ -583,7 +587,8 @@ All four methods share genotype handling. Hard calls are stored two bits
 each, as PLINK BED rows, in memory or memory-mapped. Products with the
 standardized, covariate-projected genotype matrix decode calls by table
 lookup in bounded slices and apply the covariate projection to the
-operands, so no projected genotype block is formed
+operands. Nearly collinear markers are projected in double precision
+before rounding
 (\supp{sec:streaming-methods}). The exact scan factorizes $\Hm$ by
 Cholesky once per likelihood evaluation and whitens genotype blocks by
 triangular solves. The streaming methods use conjugate gradients for
@@ -600,7 +605,7 @@ samples that differ from its common homozygote
 \subsection{Evaluation design}
 \label{sec:m-design}
 
-Table~\ref{tab:design} lists the five experiments behind the results.
+Table~\ref{tab:design} lists the five primary experiments.
 \supp{sec:evaluation} gives each design in full, and
 \supp{sec:reproducibility} lists the archives.
 
@@ -749,7 +754,8 @@ variants under structure. (a) Analytic rejection probability at a nominal
 three leading background eigenvectors. (b) The same at a nominal
 $5\times10^{-8}$, relative to nominal, on a log scale. Each column is one
 fixed panel of 256 samples. The spectral method uses four exact
-eigenvectors and a flat bulk. Dashed lines mark nominal calibration.
+eigenvectors and a flat bulk. Symbols are offset within quintiles for
+visibility. Dashed lines mark nominal calibration.
 Archive \code{20261003-manuscript-geometry}.}
 \label{fig:geometry}
 \end{figure}
@@ -824,7 +830,7 @@ designated QTL, $\lgc$ was 11.90 without kinship adjustment, 1.24 with
 dense LOCO and 1.09 when PC1 was added
 (\supp{sec:historicaldesign}, Supplementary Table~\ref{S-tab:s2}).
 
-\subsection{Cross-fitted scores remove the attenuation of effects}
+\subsection{Cross-fitting reduced bias in effect estimates}
 \label{sec:res-effects}
 
 With in-sample scores, HRATT's effect estimates at the simulated QTL were
@@ -835,9 +841,9 @@ cross-fitted scores, unweighted effects without selection on the outcome
 were within 1\% of the population slopes without structure ($-0.7\%$,
 $+0.9\%$ and $-0.6\%$ in S0--S2), 2.0\% below the within-population
 slopes at $F_{ST}=0.05$ without PCs and 1.0\% below them with PCs. Under
-selection on the outcome (S3) the unweighted estimate was 8\% low, which
-the design expects, because an unweighted analysis of a selected sample
-does not estimate the population slope. Binary one-step effects were
+selection on the outcome (S3), the unweighted estimate was still
+8.2\% low (Monte Carlo SE 1.1 percentage points). Selection changes
+the slope in the sampled population. Binary one-step effects were
 within about 3\% of the population marginal log odds ratios, with Monte
 Carlo standard errors of 4--9\%, against $-16\%$ and $-18\%$ with
 in-sample scores.
@@ -845,13 +851,15 @@ in-sample scores.
 \begin{figure}[tbp]
 \centering
 \includegraphics{figures/fig4_extensions.pdf}
-\caption{Cross-fitted scores remove the attenuation of effects, and the
-retrospective variance keeps weighted tests calibrated under selection.
-(a) Relative bias of per-allele effects at ten QTL against the population
-slopes, for unweighted HRATT; means over 10 replicates with 95\%
-confidence intervals. S0, random sample; S1, random weights; S2,
-selection on a covariate; S3, selection on the outcome; S4, selection on
-ancestry. (b) Rejection of null variants with minor allele frequency
+\caption{Cross-fitting reduced bias in effect estimates. Bias persisted
+under selection on the outcome.
+(a) Relative bias at ten QTL for unweighted HRATT with cross-fitted
+(diamonds) or in-sample scores (open circles). The targets are population
+slopes without structure and within-population slopes with structure
+($F_{ST}=0.05$). Bars show means over ten replicates $\pm 1.96$ Monte
+Carlo standard errors. S0 denotes random sampling and S1 random weights.
+Selection depended on a covariate in S2, the outcome in S3 and ancestry
+in S4. (b) Rejection of null variants with minor allele frequency
 (MAF) 1--5\% at $10^{-3}$, relative to nominal, for weighted quantitative
 tests at $F_{ST}=0$: the retrospective variance with a saddlepoint tail
 (diamonds), with a normal tail (open circles), and the sandwich variance
@@ -859,8 +867,9 @@ tests at $F_{ST}=0$: the retrospective variance with a saddlepoint tail
 $F_{ST}=0.05$: covariate-specific genotype distributions with ten PCs
 (diamonds), pooled frequencies with the PCs (open circles) and
 covariate-specific distributions without them (squares). In (b) and (c),
-30 replicates are pooled and error bars are 95\% Wilson confidence
-intervals. Dashed lines mark no bias and the nominal rate. Archives
+points pool the 30 panels. Approximate 95\% Student-$t$ intervals use
+the variation across independent panels, allowing dependence within each
+panel. Dashed lines mark no bias and the nominal rate. Archives
 \code{20261005-hratt-weights-binary} and \code{20261006-hratt-followups}.}
 \label{fig:extensions}
 \end{figure}
@@ -886,13 +895,14 @@ comparison cannot isolate its cause.
 \subsection{Weighted and case-control tests under selection}
 \label{sec:res-weights}
 
-Without structure, weighted quantitative tests were calibrated in all
-four selection scenarios: $\lgc$ was 0.995--1.003, with 0.94--1.00 times
+Without structure, weighted quantitative tests gave $\lgc$ of
+0.995--1.003 across four selection scenarios, with 0.94--1.00 times
 the nominal rate at $10^{-3}$ for MAF $\ge5\%$ and 0.90--1.05 for MAF
-1--5\% (Figure~\ref{fig:extensions}b). The alternatives were not. Under
-selection on the outcome, the sandwich variance rejected low-frequency
-variants 12 times too often at $10^{-3}$, and the retrospective variance
-with a normal tail 3.28 times too often. The reason is the one given in
+1--5\% (Figure~\ref{fig:extensions}b). For the latter markers under
+selection on the outcome, the ratio was 0.90 with the saddlepoint tail,
+3.28 with the normal tail and 12.33 with the sandwich variance. The
+respective panel-based intervals were 0.80--1.00, 2.28--4.28 and
+10.26--14.39. The reason is the one given in
 Section~\ref{sec:m-weights}. A few heavily weighted samples carry each
 score, the sandwich replaces each genotype's variance by its own square,
 and for a rare allele that estimate is unstable. Weighted HRATT also had
@@ -1059,6 +1069,30 @@ ancestry-dependent sampling, both the original and the built-in
 principal components brought low-frequency rejection rates closer to
 nominal (\supp{sec:dev11-rerun}).
 
+\subsection{Chromosome exclusion and detection at a common error rate}
+\label{sec:res-dev13}
+
+In a separate simulation with mixmogam 2.3.0.dev13, we varied how
+much of the genome the infinitesimal test excluded at once. Among
+markers in blocks without causal variants, rejection at a nominal
+1\% fell from 2.44\% with two equal groups to 1.16\% with sixteen.
+The calibration markers can agree with one another even when the
+common scale is wrong. Treating the excluded share of markers as the
+share of omitted genetic variance reduced this error in some designs.
+When the largest effects clustered on the smallest of four chromosomes,
+the same adjustment reduced detection by 9.57 percentage points
+(Monte Carlo SE 1.30). We therefore report the change in scale as a
+diagnostic and leave the test unchanged.
+
+We also estimated method-specific thresholds on separate panels,
+targeting a 0.1\% false-positive rate per null marker. The adaptive
+BOLT-style test detected 2.44 percentage points more target variants
+than HRATT-REML with independent markers (95\% bootstrap interval
+0.68 to 4.10). With linked markers the difference was $-1.86$ points
+($-3.52$ to 0.98). The linked panels also included ancestry differences
+and additional small effects, so the comparison cannot isolate LD
+(\supp{sec:dev13-checks}).
+
 \section{Discussion}
 \label{sec:discussion}
 
@@ -1088,13 +1122,14 @@ whenever an environmental exposure may follow ancestry. For HRATT's
 weighted and binary tests the PCs are required, because the
 covariate-specific genotype distributions are built from them.
 
-The third answer concerns what a two-step test can deliver beyond $p$
-values. Cross-fitted LOCO scores brought the bias of quantitative effects
-from about a third to within 2\% in unrelated samples. Fits took about
+In unrelated samples without selection on the outcome, cross-fitting
+brought the bias of unweighted quantitative effects from about a third
+to about 2\% or less. When selection depended on the outcome, both
+weighted and unweighted estimates remained low. Fits took about
 10\% longer and the mean test statistic changed by less than 1\%. For sampling weights
 and case-control outcomes, a retrospective variance with a saddlepoint
-tail was calibrated where the sandwich variance and the model-based
-logistic variance were not, and covariate-specific genotype distributions
+tail brought null rejection closer to nominal than the sandwich variance
+or the model-based logistic variance, and covariate-specific genotype distributions
 were needed once the weights depended on ancestry.
 
 \paragraph{Relation to earlier work.}

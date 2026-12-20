@@ -142,6 +142,9 @@ def test_plink_reads_bounded_chunks_with_same_calls_and_metadata(monkeypatch, tm
         def __exit__(self, *args):
             return self.stream.__exit__(*args)
 
+        def fileno(self):
+            return self.stream.fileno()
+
         def read(self, count):
             assert 0 <= count <= max(3, budget, (n + 3) // 4)
             reads.append(count)
@@ -164,15 +167,15 @@ def test_plink_reads_bounded_chunks_with_same_calls_and_metadata(monkeypatch, tm
     assert sum(reads) == 3 + m * ((n + 3) // 4)
 
 
-def test_plink_chunk_truncation_only_requires_requested_variants(monkeypatch, tmp_path):
-    prefix, expected = _independent_bed(tmp_path)
+def test_plink_chunk_truncation_invalidates_even_prefix_reads(monkeypatch, tmp_path):
+    prefix, _ = _independent_bed(tmp_path)
     path = prefix.with_suffix(".bed")
     path.write_bytes(path.read_bytes()[:-1])
     monkeypatch.setattr(plink, "_BED_READ_BYTES", 4)
     with pytest.raises(ValueError, match="truncated"):
         plink.read_plink(str(prefix))
-    actual = plink.read_plink(str(prefix), max_variants=6)
-    np.testing.assert_array_equal(actual.G, expected[:, :6])
+    with pytest.raises(ValueError, match="truncated"):
+        plink.read_plink(str(prefix), max_variants=6)
 
 
 @pytest.mark.parametrize("maximum", [-1, 0.5, "2"])

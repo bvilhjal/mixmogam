@@ -712,7 +712,8 @@ class VBEngine:
 
     def __init__(self, lg, folds: Optional[np.ndarray] = None, sub_block: int = 128,
                  gram_cache_bytes: float = 1e9, n_threads: int = 1,
-                 _warn_on_partial: bool = False, gram_cache_dir=None, rust: bool = False):
+                 _warn_on_partial: bool = False, gram_cache_dir=None, rust: bool = False,
+                 _fold_transform=None):
         self.n_threads = _validate_n_threads(n_threads, rust=rust)
         if rust:
             from mixmogam import _rust
@@ -727,6 +728,8 @@ class VBEngine:
         self.sub_block = int(sub_block)
         self.folds = None if folds is None else np.asarray(folds, dtype=np.int64)
         self.n_folds = 0 if self.folds is None else int(self.folds.max()) + 1
+        # BOLT tuning only. Q[train] @ transform[f] is orthonormal.
+        self._fold_transform = _fold_transform
         self.gram_cache_bytes = gram_cache_bytes
         self.gram_cache_dir = gram_cache_dir
         self._disk_bytes = 0
@@ -892,6 +895,8 @@ class VBEngine:
 
         Also returns S and each held-out fold's H = z_f Q_f, (folds + 1, k, q),
         which let the sweeps keep their residual unprojected (see :meth:`fit`).
+        BOLT tuning stores training-basis products in the fold slots instead
+        and adjusts the differences so the full slot remains reusable for LOCO.
 
         When the requested folds partition the samples (cross-fitting, and
         BOLT-LMM's cross-validation), the samples are gathered in fold order,
@@ -923,10 +928,18 @@ class VBEngine:
                 coefs[0] = Z64 @ Q
         if q:
             cross = coefs[0] @ c.T
-            full -= cross + cross.T - c @ c.T
+            correction = cross + cross.T - c @ c.T
+            full -= correction
         for i, f in enumerate(folds):
             if used is not None and i + 1 not in used:
                 held[i] = None
+            elif self._fold_transform is not None:
+                # All folds partition the samples. For BOLT's training
+                # Gram subtract the held raw Gram and the training fit
+                # C C' from the raw full Gram. Preserve the full slot for LOCO.
+                C = (coefs[0] - coefs[i + 1]) @ self._fold_transform[f]
+                coefs[i + 1] = C
+                held[i] += C @ C.T - correction
             elif held[i] is None:
                 held[i] = self._held_out(Zs, c, f, coefs[i + 1])
             elif q:
@@ -1021,6 +1034,9 @@ class VBEngine:
         rel = np.full(P, np.inf)
         zdt = self.lg.dtype
         gram_folds, gidx = self._prepare_grams(col_fold)
+        fold_fit = self._fold_transform is not None and mask is not None
+        if fold_fit:
+            finished = np.zeros(P, dtype=bool)
         cached_before = len(self._grams or [])
         sweep_gram_builds = 0
         used_slots = set(np.unique(gidx).tolist())  # Gram slots this fit reads
@@ -1054,7 +1070,12 @@ class VBEngine:
         # every correction is k x q x P: no n x P pass beyond the GEMMs.
         Q = self.lg.Q
         q = Q.shape[1]
-        if q:
+        if fold_fit:
+            # BOLT orders columns by grid point, then fold. Keep the
+            # fold views strided to avoid gathering them at every block.
+            column_sets = [(f + 1, slice(f, None, self.n_folds)) for f in range(self.n_folds)]
+            s_proj = np.empty((q, P))
+        elif q:
             A = np.zeros((q, P))
             s_proj = np.empty((q, P))  # Q' R~, re-anchored every sweep
             column_sets = []
@@ -1113,6 +1134,9 @@ class VBEngine:
                     # of the transposed residual rounds apart (as a GEMV
                     # with one covariate), here and in the sweeps after it.
                     np.matmul(Q.T, np.ascontiguousarray(R.T) if columns else R, out=s_proj)
+                    if fold_fit:
+                        for g_val, cols in column_sets:
+                            s_proj[:, cols] = self._fold_transform[gram_folds[g_val - 1]].T @ s_proj[:, cols]
                 for b, (idx, g, Zs) in enumerate(self._subblocks(decoded)):
                     if self._grams is not None and b < len(self._grams):
                         grams, coefs = self._grams[b], self._coefs[b]
@@ -1148,7 +1172,12 @@ class VBEngine:
                             Ub[:] = prod
                         else:
                             Ub[:] = gemm.forward(Zs, work, prod)
-                    if q:
+                    if fold_fit:
+                        # Masked R holds y - z'b. The training residual
+                        # after fitting nuisance effects is R - Q_train Q_train' R.
+                        for g_val, cols in column_sets:
+                            Ub[:, cols] -= coefs[g_val] @ s_proj[:, cols]
+                    elif q:
                         coef = self.lg._projection[idx]
                         if compiled:
                             _correct_products(Ub, coefs, coef, A, s_proj, train, gidx, qtmp)
@@ -1157,6 +1186,8 @@ class VBEngine:
                                 T = coefs[0] - coefs[g_val] if g_val else coefs[0]
                                 Ub[:, cols] += T @ A[:, cols] - coef @ (s_proj[:, cols] + train[g_val] @ A[:, cols])
                     skip = col_group == g
+                    if fold_fit:
+                        skip |= finished
                     bb = np.ascontiguousarray(beta[idx])
                     Db = D[:k]
                     sweep(Ub, bb, grams, slot, skip, prior_type, prior,
@@ -1182,7 +1213,13 @@ class VBEngine:
                         else:
                             gemm.backward(Zs, d, delta)
                         _refresh_residual(R, work, delta, mask_folds, col_fold, change)
-                    if q:
+                    if fold_fit:
+                        # Orthogonality leaves ||z'd||^2 - ||C'd||^2.
+                        for g_val, cols in column_sets:
+                            W = coefs[g_val].T @ d[:, cols]
+                            s_proj[:, cols] -= W
+                            change[cols] -= np.einsum("ij,ij->j", W, W)
+                    elif q:
                         # The applied update z' d leaves Q'R~ by (S - H)' d and
                         # A by c' d; the masked change of the projected fit is
                         # |mask z'd|^2 - 2 d'(S - H) e + e'(I - Q_f'Q_f) e.
@@ -1203,6 +1240,12 @@ class VBEngine:
                 rel = change / ynorm
                 if rel.max() < tol:
                     break
+                if fold_fit:
+                    # A different fold's outcomes must not determine how
+                    # many sweeps a converged training fit receives.
+                    for _, cols in column_sets:
+                        if rel[cols].max() < tol:
+                            finished[cols] = True
         # The sweep workspaces, before the prediction allocates its own.
         del R, work, delta, decoded
         out = {"beta": beta, "iterations": it, "converged": bool(rel.max() < tol),
@@ -1213,7 +1256,18 @@ class VBEngine:
         if _compute_prediction:
             # Exact residual from the final effects (one pass, float64).
             prediction = self.predict(beta)
-            R = Y - prediction
+            R = np.empty_like(prediction)
+            if fold_fit:
+                # Project the final prediction on the training design.
+                # This also cancels predict()'s full-panel Q correction.
+                np.multiply(prediction, mask, out=R)
+                coef = Q.T @ R
+                for g_val, cols in column_sets:
+                    T = self._fold_transform[gram_folds[g_val - 1]]
+                    coef[:, cols] = T @ (T.T @ coef[:, cols])
+                np.matmul(Q, coef, out=R)
+                prediction -= R
+            np.subtract(Y, prediction, out=R)
             if mask is not None:
                 R *= mask
             out.update(resid=R, prediction=prediction)

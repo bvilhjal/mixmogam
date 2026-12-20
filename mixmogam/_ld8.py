@@ -83,7 +83,7 @@ import errno
 import hashlib
 import json
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Optional
 
 import numpy as np
@@ -107,7 +107,8 @@ _Q8 = 127.0
 _MAX_EXACT_TILE = 2**22
 # Bytes of one float32 (k, T) tile of calls.
 _TILE_BYTES = 32 * 1024**2
-_FORMAT = "mixmogam-ld8-v2"
+# Older completion records may certify a torn payload and metadata pair.
+_FORMAT = "mixmogam-ld8-v3"
 
 # Decode tables (indexed by call & 3): the call with a no-call as -1, so one
 # decode gives both X = max(call, 0) and O = call >= 0.
@@ -392,7 +393,7 @@ def reuse_check(lg, meta: dict, min_overlap: float = 0.5, max_fst: float = 0.01)
 
 
 @contextmanager
-def _key_lock(base: str):
+def _key_lock(base: str, *, required=False):
     """Serialize a key's disk writes and reads across threads and processes.
 
     The 'all' key excludes samples, so two cohorts can write the same key
@@ -400,16 +401,16 @@ def _key_lock(base: str):
     share inodes and their multi-file publishes interleave (one cohort's
     payload with another's meta). The lock file is kept: unlinking it would
     race. flock, or on Windows a msvcrt byte lock, also excludes other
-    threads, which open their own handles. A directory this process cannot
-    write is read without the lock."""
+    threads, which open their own handles. Yield whether the lock is held.
+    Read-only clients can proceed unlocked when the caller permits it."""
     try:
         fh = open(base + ".lock", "a")
     except OSError as e:
-        if e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+        if required or e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise
         fh = None
     if fh is None:
-        yield
+        yield False
         return
     with fh:
         if fcntl is not None:
@@ -424,7 +425,7 @@ def _key_lock(base: str):
                     if e.errno not in (errno.EDEADLOCK, errno.EACCES):
                         raise
         try:
-            yield
+            yield True
         finally:
             if fcntl is not None:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
@@ -469,56 +470,70 @@ class LDCache:
 
     def _load(self, key):
         base = self._base(key)
-        with _key_lock(base):
-            js, mt = base + ".json", base + "-meta.npz"
-            if not (os.path.exists(js) and os.path.exists(mt)):
-                return None
-            with open(js) as fh:
+        js = base + ".json"
+        try:
+            with _key_lock(base) as locked, open(js) as fh:
                 layout = json.load(fh)
-            if layout.get("versions") != _versions():
-                return None
-            with np.load(mt, allow_pickle=False) as z:
-                meta = {"fingerprints": z["fingerprints"], "mean": z["mean"],
-                        "covariates": str(z["covariates"]), "n": int(z["n"])}
-            if layout["kind"] == "dense":
+                if layout.get("versions") != _versions() or layout["kind"] != "dense":
+                    return None
+                with np.load(base + "-meta.npz", allow_pickle=False) as z:
+                    meta = {"fingerprints": z["fingerprints"], "mean": z["mean"],
+                            "covariates": str(z["covariates"]), "n": int(z["n"])}
                 flat = np.load(base + ".npy", mmap_mode="r" if self.mmap else None, allow_pickle=False)
+                # Read-only clients can lack the lock. The open marker holds
+                # its inode until both components have been acquired.
+                if not locked and not os.path.samestat(os.fstat(fh.fileno()), os.stat(js)):
+                    return None
                 _validate_layout(layout, flat)
                 blocks = [(flat[off : off + k * k].reshape(k, k), np.arange(a, a + k))
                           for off, k, a in layout["blocks"]]
-            else:  # e.g. the retired FastLD covers
-                return None
-            return blocks, meta
+                return blocks, meta
+        except FileNotFoundError:
+            return None
 
     def put(self, key, blocks, meta: dict) -> None:
-        self._mem[key] = (blocks, meta)
         if self.directory is None:
+            self._mem[key] = (blocks, meta)
             return
         if not (blocks and all(isinstance(R, np.ndarray) for R, _ in blocks)
                 and len({R.dtype for R, _ in blocks}) == 1):
             raise ValueError("LDCache stores dense covers of one dtype")
         base = self._base(key)
-        with _key_lock(base):
-            np.savez(base + "-meta.tmp.npz", fingerprints=np.asarray(meta["fingerprints"], np.uint64),
-                     mean=np.asarray(meta["mean"], np.float64), covariates=np.str_(meta["covariates"]),
-                     n=np.int64(meta["n"]))
-            dt = blocks[0][0].dtype
-            total = sum(R.size for R, _ in blocks)
-            flat = np.lib.format.open_memmap(base + ".tmp.npy", mode="w+", dtype=dt, shape=(total,))
-            lay, off = [], 0
-            for R, idx in blocks:
-                k = R.shape[0]
-                flat[off : off + k * k] = np.ascontiguousarray(R).reshape(-1)
-                lay.append((off, k, int(idx[0])))
-                off += k * k
-            flat.flush()
-            del flat
-            os.replace(base + ".tmp.npy", base + ".npy")
-            layout = {"versions": _versions(), "kind": "dense", "dtype": str(dt),
-                      "size": int(total), "blocks": lay}
-            os.replace(base + "-meta.tmp.npz", base + "-meta.npz")
-            with open(base + ".json.tmp", "w") as fh:
-                json.dump(layout, fh)
-            os.replace(base + ".json.tmp", base + ".json")
+        js = base + ".json"
+        payload_tmp, meta_tmp, marker_tmp = base + ".tmp.npy", base + "-meta.tmp.npz", js + ".tmp"
+        with _key_lock(base, required=True):
+            try:
+                np.savez(meta_tmp, fingerprints=np.asarray(meta["fingerprints"], np.uint64),
+                         mean=np.asarray(meta["mean"], np.float64), covariates=np.str_(meta["covariates"]),
+                         n=np.int64(meta["n"]))
+                dt = blocks[0][0].dtype
+                total = sum(R.size for R, _ in blocks)
+                flat = np.lib.format.open_memmap(payload_tmp, mode="w+", dtype=dt, shape=(total,))
+                lay, off = [], 0
+                try:
+                    for R, idx in blocks:
+                        k = R.shape[0]
+                        flat[off : off + k * k] = np.ascontiguousarray(R).reshape(-1)
+                        lay.append((off, k, int(idx[0])))
+                        off += k * k
+                    flat.flush()
+                finally:
+                    del flat
+                layout = {"versions": _versions(), "kind": "dense", "dtype": str(dt),
+                          "size": int(total), "blocks": lay}
+                with open(marker_tmp, "w") as fh:
+                    json.dump(layout, fh)
+                # A crash while replacing either component must leave a miss.
+                with suppress(FileNotFoundError):
+                    os.unlink(js)
+                os.replace(payload_tmp, base + ".npy")
+                os.replace(meta_tmp, base + "-meta.npz")
+                os.replace(marker_tmp, js)
+                self._mem[key] = (blocks, meta)
+            finally:
+                for tmp in (payload_tmp, meta_tmp, marker_tmp):
+                    with suppress(FileNotFoundError):
+                        os.unlink(tmp)
 
     def disk_bytes(self) -> int:
         if self.directory is None:

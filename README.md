@@ -12,9 +12,11 @@ single fits on one 1,000 x 20,000 panel, the fallback took 4.8 times as long for
 BOLT-style inf, 68 times for HRATT-HE and 187 times for BOLT-style mixture
 ([measurements](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261029-report-evidence/scale-study/measurements.csv)).
 
-Working version 2.3.0.dev12; the latest dated release is 2.3.0.dev10 (2026-12-08). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
+Working version 2.3.0.dev13. The latest dated release is 2.3.0.dev10 (2026-12-08). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
 [design notes](https://github.com/bvilhjal/mixmogam/blob/master/docs/design.md), and the evidence in the
 [research report](https://github.com/bvilhjal/mixmogam/blob/master/report/README.md).
+
+**Table 1. Association methods**
 
 | `gwas(..., method=)` | Implementation |
 |---|---|
@@ -27,6 +29,15 @@ Working version 2.3.0.dev12; the latest dated release is 2.3.0.dev10 (2026-12-08
 Throughout these docs, *BOLT-style inf* and *BOLT-style mixture* mean mixmogam's
 `bolt-inf` and `bolt`, never the BOLT-LMM program.
 
+**When a chromosome accounts for much of the panel**, a single calibration
+constant can make many p-values too small even if the calibration markers
+agree closely. Check the [LOCO diagnostics](docs/quickstart.md#checking-loco-calibration)
+and compare with `method="exact"` where feasible. In
+[paired simulations](benchmarks/results/20261220-dev13-checks/README.md)
+at a common target false-positive rate, the adaptive mixture detected more
+targets than HRATT-REML under independence. With linked markers the evidence
+favored neither method clearly.
+
 For several quantitative traits measured in the same people, pass a complete
 samples-by-traits matrix to `gwas(Y, gt, X, method="bolt-inf")`. Two or more
 columns return a list of results in column order. One column returns a single
@@ -35,8 +46,74 @@ probes are shared. Each trait keeps its own convergence check, LOCO solves and
 calibration. `trait_batch_size` controls how many phenotype vectors enter a
 Lanczos pass together (default 8).
 
-New here? Jump to [Install](#install) and the [Quickstart](#quickstart); the HRATT
-and large-panel options below can wait until you need them.
+## Install
+
+This guide uses the **2.3 development checkout**. Run the following in
+the repository root with Python 3.10 or later. The older 2.0.1 package
+lacks the saved HRATT fits and `step2` command used here.
+
+```sh
+python -m pip install -e ".[fast,formats,bgen,plot,hdf5,dataframe,test,lint]"
+python -m mixmogam --version
+python -m mixmogam step2 --help
+```
+
+Every extra is optional: `fast` adds Numba and threadpoolctl,
+`formats` PGEN/BCF readers, `bgen` the upstream reader for BGEN hard calls and dosage fallback, `plot` matplotlib,
+`hdf5` h5py for legacy storage, `dataframe` pandas for `to_dataframe()`,
+`test` pytest and `lint` ruff.
+
+The optional Rust backend (`rust=True`, `mixmogam gwas --rust`) runs the
+variational sweeps of `hratt` and `bolt` and parses RegMap files. It needs a
+Rust toolchain and an x86-64 CPU with AVX2 and FMA:
+
+```sh
+python -m pip install ./native
+```
+
+See [native/README.md](native/README.md) for what it accelerates and by how much.
+
+## Quickstart
+
+Replace `data/cohort`, `phenotypes.csv` and `trait` with your PLINK prefix,
+phenotype file and column. For a complete analysis with simulated data,
+run `python docs/tutorial/tutorial.py`. See the [tutorial](docs/tutorial.md)
+and [examples](examples/).
+
+```python
+from mixmogam import Genotypes, gwas
+from mixmogam.io.phenofile import read_phenotypes
+
+gt = Genotypes.load_plink("data/cohort", mmap=True)
+pheno = read_phenotypes("phenotypes.csv")
+samples, y = pheno.complete("trait")
+gt, _ = gt.align_samples(samples)
+gt = gt.filter_variants(min_mac=5, max_missing=0.1)
+result = gwas(y, gt)
+result.write_csv("gwas.csv")
+```
+
+This shell example also adjusts for ten ancestry principal components (PCs).
+Both commands align rows by sample ID.
+
+```sh
+mixmogam pca  --geno data/cohort --k 10 --out pcs.txt
+mixmogam gwas --geno data/cohort --pheno phenotypes.csv --pheno-name trait \
+              --mmap --covar pcs.txt --out gwas.tsv.gz
+```
+
+`gwas` and HRATT's step 1 read integral hard calls 0/1/2 with -1 for missing; a
+separate step 2 can test imputed dosages (unweighted quantitative traits). PLINK 1 counts BIM A1, recorded as `result.effect_allele`,
+and the output `af` is that allele's frequency (it can exceed 0.5). VCF/BCF
+and PGEN hard calls load through `Genotypes.load(path)`; BGEN needs an
+explicit hard-call threshold. For repeated analyses, PLINK BED with
+`mmap=True` (CLI `--mmap`) reads the two-bit calls straight from the file.
+`genome_build="GRCh38"` (CLI `--genome-build`) labels the assembly in the
+output without converting coordinates. LOCO needs at least two chromosomes,
+and phenotype and covariate rows must follow the genotype sample order. The
+[quickstart](https://github.com/bvilhjal/mixmogam/blob/master/docs/quickstart.md) covers the rest of the API, including
+threads, two-bit storage and memory budgets for large HRATT fits, and
+[file formats](https://github.com/bvilhjal/mixmogam/blob/master/docs/formats.md) the input contracts.
 
 ## HRATT
 
@@ -66,7 +143,10 @@ nonpositive slope drops the score, as does a divergent fit whose slope
 score at zero is not positive. A slope above one or another divergent fit
 triggers a retry with a fixed offset. In-sample scores always enter as
 fixed offsets. Check `result.extra["null_converged"]` before interpreting
-the score tests. With covariates, the saddlepoint tail uses
+the score tests. Missing calls trigger a refit on the called samples.
+For sparse markers, check `n_exact` and `n_sparse_approx` in `result.extra`.
+The [binary test](docs/quickstart.md#sparse-binary-tests) can overreject when
+it relies on an approximation. With covariates, the saddlepoint tail uses
 sample-specific allele frequencies and assumes conditional Hardy-Weinberg equilibrium, so include
 ancestry covariates when weights or case fractions vary with ancestry. Binary
 effects are one-step approximations, not fitted logistic effects. The weighted
@@ -146,12 +226,19 @@ earlier versions.
 
 **What a subset costs.** Stage 1 sees only the polygenic signal its SNPs tag, so its LOCO
 scores can remove less of the signal that relatives share and of population stratification,
-and null statistics can inflate. No archived benchmark measures this cost yet. HRATT runs
-its structure test on every variant, not on the subset.
+and null statistics can inflate. In family simulations with 2,000 people,
+HapMap3+ reduced the excess mean null statistic compared with HapMap3.
+Those subset comparisons are described in the `hratt` docstring. The repository
+does not archive the runs. HRATT tests structure on every variant.
 
-If your sample contains relatives, you can pass them: `hratt(..., relatedness=...)` (CLI
-`--relatedness FILE|auto`) takes (i, j, 2 phi) pairs, a pedigree, a KING `.kin0` table, a
-GCTA sparse GRM or `"auto"` (KING-robust, n ≤ 50,000). `"auto"` is meant for
+**Subset storage.** Mapped packed panels keep their subsets mapped. For other
+panels, `--model-snps-stream on` writes a temporary two-bit subset to disk.
+`auto` does so above 8 GiB by default. See [disk space and cache reuse](docs/quickstart.md#model-snp-storage)
+for `--model-snps-cache` and `--model-snps-stream-threshold`.
+
+For relatives, the CLI accepts `--relatedness` with a KING `.kin0` table,
+a sparse GCTA GRM prefix or `auto` (KING-robust, n ≤ 50,000). Python also
+accepts `(i, j, 2 phi)` arrays or a [converted pedigree](docs/quickstart.md#relatives). `"auto"` is meant for
 samples without population structure; no archived benchmark tests it yet. Under structure the 4-SD MAD floor can sit
 above 0.125, or even above full-sib kinship (0.25), and drop those relatives from Phi (the LOCO refit may
 still fire on pre-floor pairs). In that case supply a pedigree or pairs
@@ -261,72 +348,6 @@ covers panel selection and memory budgets. Starting from a saved HRATT fit,
 direct PGEN scoring wrote results for 1,024 variants in 500,000 samples at a
 median process peak of 477 MiB. [Scan protocol and reader comparison](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261119-dev5-rerun/README.md#500000-sample-pgen-scan)
 
-## Install
-
-From PyPI:
-
-```sh
-python -m pip install "mixmogam[fast]"
-```
-
-or, for development, from this repository:
-
-```sh
-python -m pip install -e ".[fast,formats,bgen,plot,hdf5,dataframe,test,lint]"
-```
-
-Python >= 3.10. Every extra is optional: `fast` adds Numba and threadpoolctl,
-`formats` PGEN/BCF readers, `bgen` the upstream reader for BGEN hard calls and dosage fallback, `plot` matplotlib,
-`hdf5` h5py for legacy storage, `dataframe` pandas for `to_dataframe()`,
-`test` pytest and `lint` ruff.
-
-The optional Rust backend (`rust=True`, `mixmogam gwas --rust`) runs the
-variational sweeps of `hratt` and `bolt` and parses RegMap files. It needs a
-Rust toolchain and an x86-64 CPU with AVX2 and FMA:
-
-```sh
-python -m pip install ./native
-```
-
-See [native/README.md](native/README.md) for what it accelerates and by how much.
-
-## Quickstart
-
-```python
-from mixmogam import Genotypes, gwas
-from mixmogam.io.phenofile import read_phenotypes
-
-gt = Genotypes.load_plink("data/cohort", mmap=True)
-pheno = read_phenotypes("phenotypes.csv")
-samples, y = pheno.complete("trait")
-gt, _ = gt.align_samples(samples)
-gt = gt.filter_variants(min_mac=5, max_missing=0.1)
-result = gwas(y, gt)
-result.write_csv("gwas.csv")
-```
-
-The same scan from the shell (`mixmogam`, or `python -m mixmogam`), with rows
-aligned by sample ID and ancestry PCs built in:
-
-```sh
-mixmogam pca  --geno data/cohort --k 10 --out pcs.txt
-mixmogam gwas --geno data/cohort --pheno phenotypes.csv --pheno-name trait \
-              --mmap --covar pcs.txt --out gwas.tsv.gz
-```
-
-`gwas` and HRATT's step 1 read integral hard calls 0/1/2 with -1 for missing; a
-separate step 2 can test imputed dosages (unweighted quantitative traits). PLINK 1 counts BIM A1, recorded as `result.effect_allele`,
-and the output `af` is that allele's frequency (it can exceed 0.5). VCF/BCF
-and PGEN hard calls load through `Genotypes.load(path)`; BGEN needs an
-explicit hard-call threshold. For repeated analyses, PLINK BED with
-`mmap=True` (CLI `--mmap`) reads the two-bit calls straight from the file.
-`genome_build="GRCh38"` (CLI `--genome-build`) labels the assembly in the
-output without converting coordinates. LOCO needs at least two chromosomes,
-and phenotype and covariate rows must follow the genotype sample order. The
-[quickstart](https://github.com/bvilhjal/mixmogam/blob/master/docs/quickstart.md) covers the rest of the API, including
-threads, two-bit storage and memory budgets for large HRATT fits, and
-[file formats](https://github.com/bvilhjal/mixmogam/blob/master/docs/formats.md) the input contracts.
-
 ## Performance
 
 In the December rerun with 2.3.0.dev11, three fits per method on the same
@@ -337,12 +358,12 @@ the ten simulated causal variants. These timings come from one panel
 and a workstation under varying load.
 [December evidence](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261216-dev11-rerun/README.md)
 
-The November rerun used 2.3.0.dev5 on an Apple M2 Pro. Table 1 summarizes
+The November rerun used 2.3.0.dev5 on an Apple M2 Pro. Table 2 summarizes
 three fresh-process fits per method on one simulated 100,000 × 20,000
 founder-block panel. The fits requested one thread. The Accelerate thread
 pool size was unavailable to the measurement tool.
 
-**Table 1. Wall time and process peak RSS at 100,000 samples.**
+**Table 2. Wall time and process peak RSS at 100,000 samples.**
 
 | Method | Median wall time | Median peak RSS | Observed peaks |
 |---|---:|---:|---:|
@@ -389,6 +410,10 @@ The dense 2,000 × 100,000 benchmark peaked at 4.21 GiB with float64 input and
   more than 1% of that R² (`min_cv_gain`). BOLT-LMM v2.5 instead requires a 1% relative
   reduction in prediction error on its first CV fold, so `bolt` switches to the mixture more
   readily whenever the infinitesimal R² is below 0.5 (details in `docs/design.md`).
+- `bolt-inf` and `bolt` report [sensitivity to omitted variance](docs/design.md#sensitivity-to-the-omitted-group).
+  A large LOCO group can leave null markers miscalibrated even with little
+  variation in the calibration ratios. Check null markers in simulations with
+  signal elsewhere and compare with per-group REML refits.
 - A genome-wide lambda near one can hide miscalibration within SNP groups.
   The benchmarks are simulations on one host plus one real panel; the
   corrected permutation scheme and real-cohort calibration still need larger
@@ -399,6 +424,8 @@ The dense 2,000 × 100,000 benchmark peaked at 4.21 GiB with float64 input and
 Cite the software with [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/master/CITATION.cff) and the papers for the
 methods you use. Each paper's PMID and lookup URL is in
 [report/references.json](https://github.com/bvilhjal/mixmogam/blob/master/report/references.json).
+
+**Table 3. Method references**
 
 | If you use | Cite |
 |---|---|

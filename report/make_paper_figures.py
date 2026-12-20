@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Draw the main paper's data figures at their printed size.
 
-Nothing is simulated or fitted here: every plotted number is read from an
-archived result, and the same numbers are written to
+All points and uncertainty intervals are calculated from archived results.
+The plotted numbers are written to
 ``figures/source_data/<figure>.csv``. Figures are 135 mm wide with Arial
 lettering at 6-7 pt, so a bare ``\\includegraphics`` keeps that size in print.
 
@@ -14,9 +14,9 @@ also writes print-size, greyscale and colour-blind proofs there.
 import csv
 import hashlib
 import json
-import math
 import os
 import sys
+import tempfile
 from pathlib import Path
 from statistics import median
 
@@ -24,6 +24,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from scipy.stats import t  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.ticker import FixedLocator, NullFormatter, NullLocator  # noqa: E402
 
@@ -86,18 +87,34 @@ def reference(ax, y=1.0):
     ax.axhline(y, color=GREY, lw=0.5, ls=(0, (3, 2)), zorder=0)
 
 
-def wilson(count, n, z=1.959964):
-    p = count / n
-    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
-    return centre - half, centre + half
+def panel_interval(run, group, cell, method, variant, aggregate):
+    """Student interval for the pooled rate, allowing dependence within panels."""
+    counts, seeds = [], set()
+    for rep in range(1, 31):
+        path = run / f"{group}_rep{rep:02d}" / cell / "summary.json"
+        data = path.read_bytes()
+        INPUTS[str(path.relative_to(ROOT))] = hashlib.sha256(data).hexdigest()
+        panel = json.loads(data)
+        seeds.add(panel["config"]["population_seed"])
+        row = panel["methods"][method]["variants"][variant]["maf<0.05"]
+        counts.append((row["two_0.001"], row["n"]))
+    hits, n = np.asarray(counts).T
+    rate = hits.sum() / n.sum()
+    if (len(seeds) != 30 or n.sum() != int(aggregate["n_null"])
+            or not np.isclose(rate, float(aggregate["rate_0.001"]), rtol=1e-12, atol=0)):
+        raise ValueError(f"{cell} {method} {variant}: panel counts disagree with archive")
+    # Linearize the ratio of sums. A panel contributes its excess count,
+    # so markers within that panel need not be independent.
+    se = np.std(hits - rate * n, ddof=1) / (np.sqrt(n.size) * n.mean())
+    half = t.ppf(.975, n.size - 1) * se
+    return rate - half, rate + half
 
 
-def finish(fig, stem, legend, header, records):
+def finish(destination, fig, stem, legend, header, records):
     """Write the PDF and its source data; run the print checks when figkit is present."""
-    pdf = FIG / f"{stem}.pdf"
+    pdf = destination / f"{stem}.pdf"
     fig.savefig(pdf, metadata={"CreationDate": None})
-    source = FIG / "source_data" / f"{stem}.csv"
+    source = destination / "source_data" / f"{stem}.csv"
     source.parent.mkdir(exist_ok=True)
     with source.open("w", newline="") as fh:
         writer = csv.writer(fh, lineterminator="\n")
@@ -111,28 +128,32 @@ def finish(fig, stem, legend, header, records):
         if any(f.level == "FAIL" for f in findings):
             raise SystemExit(f"{stem}: print check failed")
         if os.environ.get("PROOFS"):
-            fk.save(fig, Path(os.environ["PROOFS"]) / f"{stem}.pdf", legend=legend, strict=False)
+            import pandas as pd
+            data = pd.DataFrame(records, columns=header)
+            sheets = ({panel: part for panel, part in data.groupby("panel")} if "panel" in data
+                      else {"data": data})
+            fk.save(fig, Path(os.environ["PROOFS"]) / f"{stem}.pdf", legend=legend, source=sheets)
     plt.close(fig)
     return [pdf, source]
 
 
 # ------------------------------------------------------------- Figure 2
-def geometry():
+def geometry(destination=FIG):
     data = rows(GEOMETRY)
     methods = [("exact", "Exact denominator", BLUE, "o"), ("constant", "One constant", GREEN, "s"),
                ("spectral", "Rank 4 and flat bulk", VERMILLION, "^")]
     fig, axes = plt.subplots(2, 3, figsize=(WIDTH * MM, 80 * MM), sharex=True, sharey="row")
-    fig.subplots_adjust(left=0.105, right=0.985, top=0.86, bottom=0.115, wspace=0.10, hspace=0.20)
+    fig.subplots_adjust(left=0.12, right=0.985, top=0.86, bottom=0.115, wspace=0.10, hspace=0.20)
     q = np.arange(1, 6)
     records = []
     for col, theta in enumerate((0.0, 0.05, 0.2)):
-        for method, _, color, marker in methods:
+        for offset, (method, _, color, marker) in zip((-.19, 0, .19), methods):
             part = [next(r for r in data if float(r["theta"]) == theta and r["method"] == method
                          and r["bin"] == f"q{i}") for i in q]
             at_01 = [100 * float(r["analytic_fpr_01"]) for r in part]
             at_gw = [float(r["analytic_fpr_5e8"]) / 5e-8 for r in part]
-            axes[0, col].plot(q, at_01, color=color, marker=marker)
-            axes[1, col].plot(q, at_gw, color=color, marker=marker)
+            axes[0, col].plot(q + offset, at_01, color=color, marker=marker)
+            axes[1, col].plot(q + offset, at_gw, color=color, marker=marker)
             records += [(theta, method, i, f"{a:.6g}", f"{b:.6g}") for i, a, b in zip(q, at_01, at_gw)]
         for row in (0, 1):
             reference(axes[row, col])
@@ -159,15 +180,15 @@ def geometry():
               "their loading on the three leading background eigenvectors, for frequency dispersion 0, 0.05 and 0.2. "
               "b, The same at a nominal 5e-8, relative to nominal, on a log scale. Blue circles, exact "
               "denominator; green squares, one calibration constant; vermillion triangles, four exact eigenvectors "
-              "and a flat bulk. Dashed lines mark nominal calibration. Each column is one fixed panel of 256 samples. "
+              "and a flat bulk. Points are offset within quintiles for visibility. Dashed lines mark nominal calibration. Each column is one fixed panel of 256 samples. "
               "Archive 20261003-manuscript-geometry.")
-    return finish(fig, "fig2_geometry", legend,
+    return finish(destination, fig, "fig2_geometry", legend,
                   ("theta", "denominator", "loading_quintile", "rejection_percent_at_0.01",
                    "rejection_over_nominal_at_5e-8"), records)
 
 
 # ------------------------------------------------------------- Figure 3
-def matched():
+def matched(destination=FIG):
     data = [r for r in rows(MATCHED) if r["stratum"] == "all" and float(r["rho"]) == 0.8]
     methods = [("exact", "Exact LOCO", *EXACT), ("bolt-inf", "BOLT-style inf", *INF), ("hratt", "HRATT", *HRATT)]
     cells = ["unstructured", "structured", "confounded", "confounded-pc"]
@@ -208,11 +229,11 @@ def matched():
               "LOCO; green squares, BOLT-style inf; pink diamonds, HRATT. Points are means over six independent "
               "panels and error bars one Monte Carlo standard error. Dashed lines mark the nominal rate. "
               "Archive 20261006-phensim-kvik-dev6.")
-    return finish(fig, "fig3_matched", legend, ("panel", "cell", "method", "percent", "mcse_percent"), records)
+    return finish(destination, fig, "fig3_matched", legend, ("panel", "cell", "method", "percent", "mcse_percent"), records)
 
 
 # ------------------------------------------------------------- Figure 4
-def extensions():
+def extensions(destination=FIG):
     criteria = json.loads((FOLLOWUP / "criteria.json").read_text())
     INPUTS[str((FOLLOWUP / "criteria.json").relative_to(ROOT))] = hashlib.sha256(
         (FOLLOWUP / "criteria.json").read_bytes()).hexdigest()
@@ -242,10 +263,10 @@ def extensions():
     ax.axvline(3.5, color=GREY, lw=0.5)
     ax.set_xticks(range(len(cells)), [label for _, label, _ in cells])
     ax.set_xlim(-0.6, len(cells) - 0.4)
-    ax.set_ylim(-45, 8)
+    ax.set_ylim(-45, 11)
     ax.set_ylabel("Bias of QTL effects (%)")
-    ax.text(1.5, 6.5, r"$F_{ST}$ = 0", ha="center", va="top", fontsize=6)
-    ax.text(5.0, 6.5, r"$F_{ST}$ = 0.05", ha="center", va="top", fontsize=6)
+    ax.text(1.5, 9.5, "No structure", ha="center", va="top", fontsize=6)
+    ax.text(5.0, 9.5, "Structure", ha="center", va="top", fontsize=6)
     ax.text(-0.45, -6.5, "Cross-fitted scores", color="#a4557f", fontsize=6, va="center")
     ax.text(-0.45, -41.5, "In-sample scores", color=MUTED, fontsize=6, va="center")
     letter(ax, "a", "Effect estimates")
@@ -264,7 +285,8 @@ def extensions():
                 raise ValueError("expected 30 null replicates")
             n = int(r["n_null"])
             count = float(r["rate_0.001"]) * n
-            lo, hi = wilson(count, n)
+            lo, hi = panel_interval(WEIGHTS.parent, "fst0", f"null_quantitative_{scenario}",
+                                    "hratt-w", variant, r)
             value.append(count / n / 1e-3), low.append(lo / 1e-3), high.append(hi / 1e-3)
             records.append(("b", f"{scenario}, FST 0, weighted quantitative", variant,
                             f"{value[-1]:.4f}", f"{low[-1]:.4f}", f"{high[-1]:.4f}"))
@@ -292,7 +314,9 @@ def extensions():
                 raise ValueError("expected 30 null replicates")
             n = int(r["n_null"])
             count = float(r["rate_0.001"]) * n
-            lo, hi = wilson(count, n)
+            cell = "null_" + ("quantitative" if trait == q else "binary0.05") + "_S4"
+            lo, hi = panel_interval(FOLLOWUP, "fst0.05", cell + ("_pcs" if covariates == "c+PCs" else ""),
+                                    method + suffix, "p", r)
             value.append(count / n / 1e-3), low.append(lo / 1e-3), high.append(hi / 1e-3)
             records.append(("c", f"S4, FST 0.05, weighted {trait}, {covariates}", method + suffix,
                             f"{value[-1]:.4f}", f"{low[-1]:.4f}", f"{high[-1]:.4f}"))
@@ -313,25 +337,25 @@ def extensions():
         ax.set_yticklabels(["0.5", "1", "2", "5", "10", "20"])
         ax.yaxis.set_minor_locator(NullLocator())
     axes[1].set_ylabel("Rejection / nominal at 10$^{-3}$, MAF 1-5%")
-    legend = ("Fig. 4 | Cross-fitted scores remove the attenuation of effects, and the retrospective variance keeps "
-              "weighted tests calibrated under selection. Samples of about 5,000 from populations of 40,000, with "
-              "20,000 independent markers. a, Relative bias of per-allele effects at ten QTL against the population "
-              "slopes, for unweighted HRATT with cross-fitted scores (pink diamonds) and in-sample scores (open grey "
-              "circles); means over 10 replicates with 95% confidence intervals. S0, random sample; S1, random "
-              "weights; S2, selection on a covariate; S3, selection on the outcome; S4, selection on ancestry. "
-              "b, Rejection of null variants with MAF 1-5% at 1e-3, relative to nominal, for weighted quantitative "
-              "tests: retrospective variance with a saddlepoint tail (pink diamonds), with a normal tail (open grey "
-              "circles) and the sandwich variance (vermillion triangles). c, The same rate under selection on ancestry "
-              "with ten principal components: covariate-specific genotype distributions (pink diamonds), pooled "
-              "frequencies (open grey circles) and covariate-specific distributions without the components (grey "
-              "squares). In b and c, 30 replicates are pooled and error bars are 95% Wilson confidence intervals. "
-              "Dashed lines mark no bias and the nominal rate. Archives 20261005-hratt-weights-binary and "
-              "20261006-hratt-followups.")
-    return finish(fig, "fig4_extensions", legend, ("panel", "cell", "method", "value", "ci_low", "ci_high"), records)
+    legend = ("Fig. 4 | Cross-fitting reduced effect bias. Selection on the outcome left residual bias. "
+              "Samples of about 5,000 from populations of 40,000 with 20,000 independent markers. "
+              "a, Relative bias of unweighted HRATT at ten QTL against population slopes without structure "
+              "and within-population slopes with structure (FST 0.05). Diamonds show cross-fitted scores "
+              "and open circles in-sample scores. Error bars span 1.96 Monte Carlo standard errors on either side "
+              "of each mean over ten replicates. S0, random sample. S1, random weights. Selection depended "
+              "on a covariate in S2, the outcome in S3 and ancestry in S4. "
+              "b, Rejection relative to nominal at 1e-3 for weighted quantitative tests at null markers "
+              "with MAF 1-5%. Diamonds and open circles use retrospective variance with saddlepoint and "
+              "normal tails, respectively. Triangles use sandwich variance. c, The same ratio under ancestry "
+              "selection with covariate-specific (diamonds) or pooled frequencies (open circles) and ten PCs, "
+              "or covariate-specific frequencies without PCs (squares). In b and c error bars give approximate 95% "
+              "Student t intervals for pooled rates, with 30 independent panels as sampling units. Dashed lines mark zero bias or nominal rates. "
+              "Archives 20261005-hratt-weights-binary and 20261006-hratt-followups.")
+    return finish(destination, fig, "fig4_extensions", legend, ("panel", "cell", "method", "value", "ci_low", "ci_high"), records)
 
 
 # ------------------------------------------------------------- Figure 5
-def cost():
+def cost(destination=FIG):
     manifest = json.loads((RERUN / "manifest.json").read_text())
     names = ("sample-ladder/measurements.csv", "n100k-repeats/measurements.csv")
     for name in names:
@@ -342,7 +366,7 @@ def cost():
     methods = [("hratt-he", "HRATT-HE", PINK, "D", "-", PINK), ("hratt-reml", "HRATT-REML", PINK, "D", (0, (3, 2)), "white"),
                ("bolt-inf", "BOLT-style inf", GREEN, "s", "-", GREEN), ("exact", "Exact LOCO", BLUE, "o", "-", BLUE)]
     fig, axes = plt.subplots(1, 2, figsize=(WIDTH * MM, 58 * MM))
-    fig.subplots_adjust(left=0.075, right=0.865, top=0.88, bottom=0.165, wspace=0.52)
+    fig.subplots_adjust(left=0.075, right=0.865, top=0.88, bottom=0.165, wspace=0.61)
     records = []
     for ax, field, text, title in zip(axes, ("wall_seconds", "peak_rss_gib"), "ab",
                                       ("Whole-process time", "Process peak memory")):
@@ -392,13 +416,21 @@ def cost():
               "in a fresh process with one requested thread, except HRATT-HE and BOLT-style inf at 100,000 samples, "
               "which are medians of three fits with error bars spanning the observed range. Panels of different "
               "sizes are different realizations. Version 2.3.0.dev5, archive 20261119-dev5-rerun.")
-    return finish(fig, "fig5_cost", legend, ("panel", "method", "samples", "value", "min_of_three", "max_of_three"),
+    return finish(destination, fig, "fig5_cost", legend, ("panel", "method", "samples", "value", "min_of_three", "max_of_three"),
                   records)
 
 
 def main():
     style()
-    outputs = geometry() + matched() + extensions() + cost()
+    # Validate the complete set before replacing a single paper figure.
+    FIG.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=FIG) as tmp:
+        stage = Path(tmp)
+        files = geometry(stage) + matched(stage) + extensions(stage) + cost(stage)
+        outputs = [FIG / src.relative_to(stage) for src in files]
+        for src, dst in zip(files, outputs):
+            dst.parent.mkdir(exist_ok=True)
+            src.replace(dst)
     generator = Path(__file__).resolve()
     INPUTS[str(generator.relative_to(ROOT))] = hashlib.sha256(generator.read_bytes()).hexdigest()
     manifest = {"purpose": "Render archived evidence only; no simulation or fitting",

@@ -131,9 +131,12 @@ class GwasResult:
 
         Variant columns and per-variant extras are concatenated; a
         per-variant extra missing from some parts is NaN there (False for a
-        flag). Counts over variants (``n_spa``, ``n_few_carrier_families``,
-        each reason of ``spa_unavailable``) are summed; other extras come
-        from the first part. The parts must share n, n_eff and genome_build."""
+        flag). Counts over variants (``n_spa``, ``n_exact``,
+        ``n_sparse_approx``, ``n_few_carrier_families``,
+        each reason of ``spa_unavailable``) are summed. All reported null
+        fits must converge for ``null_converged`` to be true. Other extras
+        come from the first part. The parts must share n, n_eff, genome_build,
+        trait, test and effect scale."""
         parts = list(parts)
         if not parts:
             raise ValueError("concat needs at least one result")
@@ -142,6 +145,9 @@ class GwasResult:
             if (other.n, other.n_eff, other.genome_build) != (first.n, first.n_eff,
                                                               first.genome_build):
                 raise ValueError("results to concatenate must share n, n_eff and genome_build")
+            for key in ("trait", "method", "effect_method", "statistic", "denominator", "use_mixture", "loco"):
+                if other.extra.get(key) != first.extra.get(key):
+                    raise ValueError(f"results to concatenate must share {key}")
 
         def cat(name):
             values = [getattr(part, name) for part in parts]
@@ -159,12 +165,15 @@ class GwasResult:
                     np.asarray(part.extra[key]) if key in part.extra
                     else np.full(len(part), fill) for part in parts])
         for key in _COUNT_EXTRAS:
-            if key in extra:
+            if any(key in part.extra for part in parts):
                 extra[key] = int(sum(int(part.extra.get(key, 0)) for part in parts))
-        if "spa_unavailable" in extra:
+        if any("null_converged" in part.extra for part in parts):
+            extra["null_converged"] = all(part.extra.get("null_converged", True) for part in parts)
+        reasons = dict.fromkeys(reason for part in parts for reason in part.extra.get("spa_unavailable", {}))
+        if reasons:
             extra["spa_unavailable"] = {
                 reason: sum(part.extra.get("spa_unavailable", {}).get(reason, 0) for part in parts)
-                for reason in extra["spa_unavailable"]}
+                for reason in reasons}
         return cls(chromosome=cat("chromosome"), position=cat("position"), p=cat("p"),
                    variant_ids=cat("variant_ids"), f_stat=cat("f_stat"), beta=cat("beta"),
                    se=cat("se"), rss=cat("rss"), af=cat("af"), var_perc=cat("var_perc"),
@@ -199,9 +208,25 @@ class GwasResult:
             n=self.n, n_eff=self.n_eff, genome_build=self.genome_build,
         )
 
+    def _causal_indices(self, causal, window):
+        if (isinstance(window, (bool, np.bool_)) or not isinstance(window, (int, np.integer))
+                or window < 0):
+            raise ValueError("window must be a non-negative integer in bp")
+        idx = np.asarray(causal)
+        if idx.dtype.kind == "b":
+            if idx.shape != self.p.shape:
+                raise ValueError("causal mask must have one entry per variant")
+            return np.flatnonzero(idx)
+        idx = np.atleast_1d(idx)
+        if idx.ndim != 1 or (idx.size and (idx.dtype.kind not in "iu" or
+                idx.min() < 0 or idx.max() >= len(self) or np.unique(idx).size != idx.size)):
+            raise ValueError("causal must contain unique, in-range integer indices")
+        return idx.astype(np.intp, copy=False)
+
     def power_analysis(self, causal, window: int = 0, alpha=None) -> dict:
         """SNP-level power summary against known causal variants.
 
+        ``causal`` accepts distinct zero-based indices or a boolean mask.
         ``discovered`` counts causal variants that are significant (or have
         a significant SNP within ``window`` bp). ``n_significant_noncausal``
         counts significant SNPs that are not themselves causal -- LD tags of
@@ -211,41 +236,39 @@ class GwasResult:
         if alpha is None:
             alpha = self.bonferroni_threshold()
         sig = self.p < alpha
-        causal = np.atleast_1d(causal)
-        discovered = 0
-        for c in causal:
-            hit = sig[c]
-            if not hit and window > 0:
-                lo = self.position[c] - window
-                hi = self.position[c] + window
-                near = (self.chromosome == self.chromosome[c]) & (
-                    (self.position >= lo) & (self.position <= hi)
-                )
-                hit = bool(sig[near].any())
-            discovered += int(hit)
-        noncausal = sig.copy()
-        noncausal[causal] = False
+        causal = self._causal_indices(causal, window)
+        direct = int(sig[causal].sum())
+        discovered = direct
+        if window and direct < causal.size:
+            hits = np.flatnonzero(sig)
+            chrom, pos = self.chromosome[hits], self.position[hits].astype(np.int64)
+            for c in causal[~sig[causal]]:
+                discovered += int(np.any((chrom == self.chromosome[c]) &
+                                         (np.abs(pos - int(self.position[c])) <= window)))
+        n_sig = int(sig.sum())
         return {
             "n_causal": int(causal.size),
             "discovered": discovered,
             "power": discovered / max(causal.size, 1),
-            "n_significant": int(sig.sum()),
-            "n_significant_noncausal": int(noncausal.sum()),
+            "n_significant": n_sig,
+            "n_significant_noncausal": n_sig - direct,
         }
 
     def locus_summary(self, causal, window: int, alpha=None) -> dict:
         """Locus-level power and false discoveries.
 
+        ``causal`` accepts distinct zero-based indices or a boolean mask.
         Significant SNPs are merged into loci by single linkage: same
         chromosome, consecutive significant SNPs at most ``window`` bp
         apart. A locus is true when a causal variant lies within ``window``
         bp of its span; a causal variant is discovered when a significant
-        SNP lies within ``window`` bp of it. ``fdr`` is false loci over all
+        SNP lies within ``window`` bp of it. ``fdr`` is the observed fraction of false
         loci (0 when nothing is significant).
         """
         if alpha is None:
             alpha = self.bonferroni_threshold()
-        causal = np.atleast_1d(np.asarray(causal, dtype=np.int64))
+        causal = self._causal_indices(causal, window)
+        window = int(window)
         sig = np.nonzero(self.p < alpha)[0]
         chrom = np.asarray(self.chromosome)
         pos = np.asarray(self.position, dtype=np.int64)
@@ -531,7 +554,7 @@ _SCORE_COLUMNS = {"beta": "beta_one_step", "se": "se_null_score"}
 # relatedness= (carrier families of variants with p < carrier_families_p).
 _EXTRA_COLUMNS = ("carrier_families", "few_carrier_families")
 # Counts over variants, summed when block results are concatenated.
-_COUNT_EXTRAS = ("n_spa", "n_few_carrier_families")
+_COUNT_EXTRAS = ("n_spa", "n_exact", "n_sparse_approx", "n_few_carrier_families")
 
 
 def _delimiter(path, delimiter):

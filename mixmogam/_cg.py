@@ -60,6 +60,14 @@ class SpectralPreconditioner:
         return out + U @ (P / (self.values[:, None] + delta))
 
 
+def _validate_cg_tol(tol):
+    # A nonzero RHS starts at relative residual one. A loose or NaN
+    # threshold can otherwise mark the zero iterate as converged.
+    if (not isinstance(tol, (int, float, np.integer, np.floating))
+            or isinstance(tol, (bool, np.bool_)) or not 0 < tol < 1):
+        raise ValueError("cg_tol must be finite and strictly between 0 and 1")
+
+
 def batched_pcg(
     apply_A: Callable[[np.ndarray, np.ndarray], np.ndarray],
     B: np.ndarray,
@@ -85,6 +93,7 @@ def batched_pcg(
     ``tol`` within ``max_iter`` iterations, and ``info["rechecked"]``,
     whether ``apply_exact`` ran.
     """
+    _validate_cg_tol(tol)
     B = np.asarray(B, dtype=np.float64)
     vec = B.ndim == 1
     if vec:

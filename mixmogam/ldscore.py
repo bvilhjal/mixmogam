@@ -14,12 +14,28 @@ import numpy as np
 __all__ = ["ld_scores", "ldsc_intercept", "ldsc_calibration_ratio"]
 
 
+def _repair_products(lg, C, left, right):
+    """Recompute pairs touching a small residual without subtracting Grams."""
+    which = np.flatnonzero(lg._small_residual[left])
+    tile = lg._tile_size()
+    for i in range(0, which.size, tile):
+        take = which[i:i + tile]
+        Z = lg._projected64(left[take])
+        for j in range(0, right.size, tile):
+            part = slice(j, j + tile)
+            C[take, part] = Z @ lg._projected64(right[part]).T
+
+
 def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
               max_memory_gib: float = 1.0) -> np.ndarray:
     """LD score of every variant from the standardized genotypes in ``lg``.
 
     l_j is the sum of bias-adjusted r^2 for same-chromosome variants within
-    ``window_bp``. Covariates leave products through the prepared
+    ``window_bp``. For independent isotropic residual directions in d
+    dimensions, E[r^2] = 1/d. The adjustment (d r^2 - 1)/(d - 1)
+    centers that null and leaves a perfect correlation at one. Weighted
+    rows retain the historical n - 1 approximation, since their null
+    directions need not be isotropic. Covariates leave products through the prepared
     coefficients, and each pair is credited once to both variants. A
     variant with no variance left after covariates has no correlations: it
     adds nothing to its neighbours' scores and its own score is NaN. Windows
@@ -42,9 +58,16 @@ def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
     pos = np.asarray(gt.position, dtype=np.int64)
     coef = lg._projection
     q = coef.shape[1]
+    d = n - max(q, 1)  # With no explicit Q, standardization still centers.
+    if d <= 1:
+        raise ValueError("LD scores need at least two residual dimensions")
+    if lg.row_scale is not None:
+        d = n - 1
     out = np.zeros(lg.m)
     budget = int(max_memory_gib * 1024**3)
     row_bytes = max(n * lg.dtype.itemsize, 1)
+    if lg._small_residual is not None:
+        row_bytes += 8 * n  # one direct float64 residual per decoded row at most
     # Reserve about a quarter of the budget for the target rows. Correlation
     # tiles below conservatively charge 64 float64 bytes per target variant.
     work_block = max(1, min(block, budget // (4 * row_bytes)))
@@ -71,12 +94,15 @@ def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
                 C = (target @ window.T).astype(np.float64)
                 if q:
                     C -= coef[idx[s:e]] @ coef[idx[a:b]].T
+                if lg._small_residual is not None:
+                    _repair_products(lg, C, idx[s:e], idx[a:b])
+                    _repair_products(lg, C.T, idx[a:b], idx[s:e])
                 C /= n
                 denom = np.sqrt(np.outer(norms[s:e], norms[a:b]))
                 r2 = (C / np.where(denom > 0, denom, 1.0)) ** 2
-                r2_adj = r2 - (1.0 - r2) / (n - 2)
+                r2_adj = r2 - (1.0 - r2) / (d - 1)
                 # A pair with a zero-variance variant has no r^2 to adjust:
-                # counting it as 0 would still subtract 1 / (n - 2).
+                # counting it as 0 would still subtract 1 / (d - 1).
                 near = (np.abs(p_c[s:e, None] - p_c[None, a:b]) <= window_bp) & (denom > 0)
                 r2_adj = np.where(near, r2_adj, 0.0)
                 out[idx[s:e]] += r2_adj.sum(axis=1)

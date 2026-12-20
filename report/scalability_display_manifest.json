@@ -1,18 +1,24 @@
 {
   "generator": "report/make_scalability_displays.py",
-  "matplotlib_version": "3.11.1",
+  "matplotlib_version": "3.10.9",
   "implementation_version": "2.3.0.dev4",
   "implementation_commit": "3e6c1cb167d9c8b0867c7b727b17e24679a996c3",
   "baseline_commit": "52d57957de72ec12908c62ee5264a9bbe0022974",
   "inputs": {
     "benchmarks/results/20261119-scalability/measurements.json": "025f3a73bec4bb551bf83627f874e84773e0c903ec7201c13937ee2bfe610948",
-    "benchmarks/results/20261119-scalability/timing_sources.zip": "8c21d2550c2ca75d216b26fe8c1212fd414a2ea676179c1bc41027925065dee2"
+    "benchmarks/results/20261119-scalability/timing_sources.zip": "8c21d2550c2ca75d216b26fe8c1212fd414a2ea676179c1bc41027925065dee2",
+    "report/make_figures.py": "d09f8caa95659a72d420707d4399212345bea3bb95c5066ba3e626b3d89e8b90",
+    "report/make_scalability_displays.py": "39fd8fb2e899d6d121290dd901a22679cd99693f0b5f848e43e0fad195453ca3"
   },
   "outputs": {
     "report/tables/scalability.tex": "3f7f30efb51ba58e5df6cb637b351e2b5e49e3da412981421fc80684d68e8447",
-    "report/figures/scalability_products.pdf": "23874a95c9d54462e2fb76b218e5ca7a243d0b18b1b4d21b2fb6dcf70e05d580",
-    "report/figures/scalability_products.png": "996c1f51b55120388389a86e4d946e28c821e5a9343f8afe6ff4db21b842a392",
-    "report/figures/scalability_work.pdf": "a9881622e86b4bf92cabf8efeaa7372e46b5e535781e27c7c1b53366361cd2d4",
-    "report/figures/scalability_work.png": "06ad995961c618df1d23f2c3bd2d691d10bb094135272bf96a925ecdfd0e4e4e"
+    "report/figures/scalability_products.pdf": "afaad270fd63db7b3e3d74cb3c3f658621b0675d7975d9241f573c6caf5532a8",
+    "report/figures/scalability_products.legend.md": "40d659c54ac63b292285d517872c06accd8d3e3d4ab57429ed97dbee39de179c",
+    "report/figures/source_data/scalability_products.xlsx": "c927c717f24c0e99232b4508d084e8a64be1f261895fc9e1841b2377aeb10476",
+    "report/figures/scalability_products.png": "0b733ab3a6082a69ba3bb117aaae8f73ed0ce80ed512b5a37286181e399bb3f1",
+    "report/figures/scalability_work.pdf": "143856ac41af0c376783266e3bcbc707115f4d9cdce0177e6fff09f81d2061b1",
+    "report/figures/scalability_work.legend.md": "55c22d9b5084d32cefd7ef02131d3fdb1aaf48fdf9762021dd18aaae93a7ad07",
+    "report/figures/source_data/scalability_work.xlsx": "643191a27892bccd6e94ae680eac2bbc70c41a70659609bfdf571eebb4856fb2",
+    "report/figures/scalability_work.png": "2e7c385d6f213ddc768269e450ca0badffae72065acf8c597552814415cd6949"
   }
 }

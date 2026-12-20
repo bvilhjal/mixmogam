@@ -1,0 +1,1 @@
+Fig. S3 | PC adjustment reduces the historical environmental-loading gradient. Large symbols and lines show means of the null mean χ² in QTL-free blocks. Small symbols show three simulation seeds with a small horizontal offset. The vertical axis is logarithmic and the dotted line marks χ² = 1.

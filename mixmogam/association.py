@@ -34,7 +34,7 @@ from mixmogam._chol import CholeskyREML, TridiagonalREML
 from mixmogam._loco import loco_groups
 from mixmogam._fast import standardize_block
 from mixmogam.kinship import _mirror_upper
-from mixmogam.lmm import _whitened_scan
+from mixmogam.lmm import _as_1d_float, _whitened_scan
 from mixmogam.results import GwasResult
 
 __all__ = ["gwas", "gwas_by_group", "loco_groups", "EXACT_N_AUTO"]
@@ -197,6 +197,7 @@ def gwas(
     ----------
     y : (n,) complete phenotype, or (n, traits) for BOLT-style inf. Multiple
         traits return one result per column and share genotype and REML work.
+        ``trait_batch_size`` limits simultaneous trait vectors (default 8).
     gt : Genotypes (variants need chromosome labels for LOCO)
     X : covariates (an intercept is always included)
     method : "auto", "exact", "bolt-inf", "bolt" or "hratt" (module docstring)
@@ -214,9 +215,8 @@ def gwas(
         search; ``"tridiagonal"`` (opt-in) reduces each group's kinship to
         tridiagonal form once and evaluates the same likelihoods by banded
         Cholesky factorizations, refactorizing densely only at the optimum
-        for the scan. Likelihoods agree to about 1e-9. It pays off on
-        larger panels: full scans of 6,144 markers ran 1.30 times faster
-        at n = 1,024 and 1.48 times at n = 2,048, at the same peak memory.
+        for the scan. Likelihoods agree to about 1e-9. The faster solver
+        depends on the panel and linear algebra library.
         ``extra["variance_solver"]`` records the choice. Binary
         (case-control) outcomes, ``trait="binary"``, sampling weights,
         ``sample_weights=w``, and the stage-1 predictor, ``stage1=``
@@ -238,11 +238,11 @@ def gwas(
     from mixmogam.results import _genome_build
     genome_build = _genome_build(genome_build)
     y = np.asarray(y, dtype=np.float64)
-    many = y.ndim == 2 and y.shape[0] == gt.n_samples and y.shape[1] > 1
-    if not many:
-        y = y.ravel()
-    if y.shape[0] != gt.n_samples or y.size == 0:
+    if y.ndim not in (1, 2) or y.shape[0] != gt.n_samples or y.size == 0:
         raise ValueError("y and genotypes disagree on the sample count or are empty")
+    many = y.ndim == 2 and y.shape[1] > 1
+    if y.ndim == 2 and not many:
+        y = y[:, 0]
     if gt.n_variants == 0:
         raise ValueError("GWAS requires at least one variant after filtering")
     if not isinstance(block, (int, np.integer)) or block <= 0:
@@ -376,8 +376,12 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
     """
     from scipy import stats
 
-    y = np.asarray(y, dtype=np.float64).ravel()
-    groups = np.asarray(groups).ravel()
+    y = _as_1d_float(y, "y")
+    groups = np.asarray(groups)
+    if groups.ndim == 2 and groups.shape[1] == 1:
+        groups = groups[:, 0]
+    if groups.ndim != 1:
+        raise ValueError("groups must have one label per sample")
     if groups.size != y.size or y.size != gt.n_samples:
         raise ValueError("y, groups and genotypes disagree on the sample count")
     labels = np.unique(groups)

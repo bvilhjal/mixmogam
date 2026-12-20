@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from mixmogam._fast import HAS_NUMBA
+from mixmogam._loco import _residual_cutoff
 from mixmogam._packed import PackedCalls
 from mixmogam.genotypes import Genotypes
 from mixmogam.io._hardcalls import block_variants
@@ -100,10 +101,10 @@ class _Scores:
             rows, calls = reader.read_sparse8(start + j, allele_idx=allele)
             mean[i], sd[i], zz[i] = _moments(rows, calls, allele == 0, remap,
                 self.Q, self.q_sum, self.W[group], self.w_sum[group], num[i])
-        # A nearly exact projection can change sign with summation order.
-        # Let the same dense kernel decide its rank and finite-value mask.
+        # The dense path projects nearly absorbed markers before rounding
+        # to float32. Send those same rows to it for rank and score parity.
+        keep = zz > _residual_cutoff(self.Q.shape[0], np.float32)
         tol = np.sqrt(np.finfo(float).eps)
-        keep = zz > tol * self.Q.shape[0]
         # Near zero, use the dense summation order so cancellation does
         # not change whether the reported score is exactly zero.
         for k, cache in enumerate(runner.caches):

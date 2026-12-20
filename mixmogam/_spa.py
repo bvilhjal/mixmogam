@@ -43,6 +43,7 @@ else:
 
 # Why a requested tail is unavailable: status codes 1, 2 and 3 (0 is a result).
 SPA_UNAVAILABLE = ("invalid_rescaling", "unresolved_root", "beyond_support")
+_CENTER_SD = 0.05
 
 
 def _cgf(t, a, v, p):
@@ -326,6 +327,11 @@ def _tail(cgf, cgf12, support, endpoint, a, v, p, x, k2_0, newton):
         # would leave them out of the tail.
         if past >= -0.5 * gap:
             return math.nan, log_edge
+    # Near the centre the O(t^2) deviance loses significant digits and
+    # r* divides its error by w twice. Use the local normal approximation
+    # inside the central binomial fallback, after the exact support checks.
+    if 0.0 < k2_0 < math.inf and abs(x) <= _CENTER_SD * math.sqrt(k2_0):
+        return x / math.sqrt(k2_0), math.nan
     if not newton:
         return _rstar(cgf, a, v, p, x), math.nan
     t0 = x / k2_0 if k2_0 > 0 and math.isfinite(k2_0) else math.copysign(1.0, x)
@@ -506,7 +512,8 @@ def _log_pvalues(up, lo, exact_up, exact_lo, both, scores, status):
             own = exact_up
             log_p = np.minimum(np.log(2.0) + np.where(np.isnan(own), log_ndtr(-np.abs(up)), own), 0.0)
     status[(status == 0) & (own == -np.inf)] = 3
-    status[(status == 0) & np.isnan(log_p) & np.isfinite(scores)] = 2
+    invalid = ~np.isfinite(log_p) | (log_p > 0)
+    status[(status == 0) & invalid & np.isfinite(scores)] = 2
     log_p[status != 0] = np.nan
     return log_p
 
@@ -569,7 +576,7 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
     # Retain the generic calculation near zero, at support boundaries, for
     # degenerate rows and for nonfinite inputs. In those regions even tiny
     # changes in rounding can materially change the saddlepoint result.
-    near = ((np.abs(x) <= 0.05 * np.sqrt(variance)) | ~np.isfinite(x) | (variance <= 0)
+    near = ((np.abs(x) <= _CENTER_SD * np.sqrt(variance)) | ~np.isfinite(x) | (variance <= 0)
             | _binomial_boundary(a, af, called, x, both))
     p, log_p = np.empty(k), np.empty(k)
     codes = np.empty(k, dtype=np.int8) if status is None else status

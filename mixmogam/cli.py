@@ -41,11 +41,16 @@ def _genotype_args(ap):
 
 
 def _read_genotypes(args):
-    from mixmogam.io import read_genotypes
+    from mixmogam.io import _genotype_files, _read, _resolve
+    from mixmogam.steps import _check_destinations
 
-    return read_genotypes(args.geno, format=args.geno_format, packed=args.packed,
-                          mmap=args.mmap, hard_call_threshold=args.hard_call_threshold,
-                          sample_path=args.sample)
+    prefix, fmt = _resolve(args.geno, args.geno_format, args.mmap, args.hard_call_threshold, args.sample)
+    outputs = [getattr(args, key, None) for key in ("out", "save_step1")]
+    if any(outputs):
+        inputs = list(_genotype_files(prefix, fmt, args.sample))
+        inputs.extend(getattr(args, key) for key in ("pheno", "covar", "weights") if getattr(args, key, None))
+        _check_destinations([dest for dest in outputs if dest], inputs=inputs)
+    return _read(prefix, fmt, args.packed, args.mmap, args.hard_call_threshold, args.sample)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -75,7 +80,7 @@ def _parser() -> argparse.ArgumentParser:
                            "2000 markers, seed 0; use the pca command for other settings)")
     gwas.add_argument("--method", default="auto", choices=_METHODS,
                       help="auto: exact up to 5000 samples, bolt-inf above (hratt when "
-                           "--trait, --weights, --stage1, --model-snps or "
+                           "--trait, --weights, --stage1, --model-snps, --save-step1 or "
                            "--relatedness is given); default auto")
     gwas.add_argument("--trait", choices=("quantitative", "binary"),
                       help="binary needs --method hratt and 0/1 outcomes")
@@ -532,6 +537,7 @@ def _cmd_gwas(args) -> int:
 
 def _cmd_step2(args) -> int:
     from contextlib import closing
+    from mixmogam.io import _genotype_files, _resolve, iter_genotypes
     from mixmogam.steps import HrattStep1, _check_destinations, hratt_step2
 
     if len(args.out) != len(args.step1):
@@ -540,24 +546,25 @@ def _cmd_step2(args) -> int:
         raise ValueError("--dosage reads BGEN files")
     if args.dosage and args.hard_call_threshold is not None:
         raise ValueError("--dosage tests dosages; drop --hard-call-threshold")
-    _check_destinations(args.out, inputs=args.step1)
+    resolved = ([(path, "bgen") for path in args.geno] if args.dosage else
+                [_resolve(path, args.geno_format, args.mmap, args.hard_call_threshold, args.sample)
+                 for path in args.geno])
+    inputs = list(args.step1)
+    for path, fmt in resolved:
+        inputs.extend(_genotype_files(path, fmt, args.sample))
+    _check_destinations(args.out, inputs=inputs)
     fits = [HrattStep1.load(path) for path in args.step1]
 
     def sources():
-        for path in args.geno:
+        for path, (prefix, fmt) in zip(args.geno, resolved):
             if args.dosage:
                 from mixmogam.io.bgen import iter_bgen_dosages
 
                 yield from iter_bgen_dosages(path, sample_path=args.sample,
                                             chunk_bytes=args.chunk_mb * 1024**2)
+            elif fmt == "pgen":
+                yield prefix + ".pgen"
             else:
-                from mixmogam.io import _resolve, iter_genotypes
-
-                prefix, fmt = _resolve(path, args.geno_format, args.mmap,
-                                       args.hard_call_threshold, args.sample)
-                if fmt == "pgen":
-                    yield prefix
-                    continue
                 yield from iter_genotypes(path, format=fmt, packed=args.packed,
                                           mmap=args.mmap, chunk_bytes=args.chunk_mb * 1024**2,
                                           hard_call_threshold=args.hard_call_threshold,
@@ -622,6 +629,7 @@ def _cmd_plot(args) -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Run the requested command and return its exit status."""
     args = _parser().parse_args(argv)
     from mixmogam._cg import ConvergenceError
 

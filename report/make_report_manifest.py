@@ -67,7 +67,7 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
 
     inputs = [ROOT / name for name in (
         "CHANGELOG.md", "CITATION.cff", "README.md", "benchmarks/README.md", "benchmarks/DESIGN.md",
-        "docs/quickstart.md",
+        "docs/quickstart.md", "docs/design.md", "docs/formats.md", "report/requirements-figures.txt",
         "mixmogam/__init__.py",
         "benchmarks/results/20261029-report-evidence/README.md",
         "benchmarks/results/20261029-report-evidence/manifest.json",
@@ -93,6 +93,13 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
             if sha256(path) != digest:
                 raise SystemExit(f"December rerun input or display changed: {path.relative_to(ROOT)}")
             inputs.append(path)
+    checks = ROOT / "benchmarks/results/20261220-dev13-checks"
+    inputs.append(checks / "manifest.json")
+    for name, digest in json.loads((checks / "manifest.json").read_text())["artifact_sha256"].items():
+        path = checks / name
+        if sha256(path) != digest:
+            raise SystemExit(f"LOCO check input changed: {path.relative_to(ROOT)}")
+        inputs.append(path)
     inputs = sorted(set(inputs + sources))
     if any(not path.is_file() for path in inputs):
         raise FileNotFoundError([str(p) for p in inputs if not p.is_file()])

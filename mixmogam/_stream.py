@@ -20,11 +20,10 @@ with the scanned panel instead of staying near one window; the pages stay
 reclaimable (the footprint does not grow) and values are unaffected. Linux
 drops the pages as documented.
 
-Cache files are keyed by the source BED's file identity, or a hash of every
-selected call for an in-memory panel, plus the subset's indices and samples.
-Reuse also requires matching freshly prepared per-variant means and SDs.
-Reusable caches of in-memory panels require an additional bounded hashing
-pass; temporary caches and read-only BED source files do not.
+Cache keys include the mapped file's identity or a hash of the selected
+calls, plus the subset's indices and samples. Reuse also requires matching
+freshly prepared per-variant means and SDs. Temporary caches and mappings
+whose file identity has been confirmed skip the hashing pass.
 """
 
 from __future__ import annotations
@@ -42,7 +41,7 @@ from typing import Optional
 import numpy as np
 
 from mixmogam._ld8 import _key_lock
-from mixmogam._packed import PackedCalls
+from mixmogam._packed import PackedCalls, _file_stamp, _map_readonly
 
 __all__ = ["Prefetcher", "Readahead", "stream_options", "open_subset_cache",
            "panel_fingerprint"]
@@ -286,23 +285,24 @@ def _sha(*parts) -> str:
 
 
 def panel_fingerprint(gt, idx=None) -> dict:
-    """Identity of the panel's calls: file, size, mtime and offset for a
-    memory-mapped BED; otherwise hash every selected call in bounded chunks.
+    """Identity of the panel's calls: descriptor identity and offset for an
+    unchanged mapped file; otherwise hash selected calls in bounded chunks.
     ``idx=None`` hashes all variants. Moments and sampled markers cannot
     distinguish sample permutations at other variants."""
     G = gt.G
     data = G.data if isinstance(G, PackedCalls) else None
-    if (isinstance(data, np.memmap) and getattr(data, "filename", None)
-            and data.mode == "r" and isinstance(data.base, mmap.mmap)):
+    stamp = getattr(data, "_mixmogam_file_stamp", None)
+    if stamp is not None and stamp[1] and data.filename is not None and isinstance(data.base, mmap.mmap):
         try:
-            st = os.stat(data.filename)
-        except FileNotFoundError:
-            pass  # an unlinked temporary stream still has readable mapped calls
-        else:
-            return {"kind": "bed-mmap", "path": os.path.realpath(data.filename), "size": st.st_size,
-                    "mtime_ns": st.st_mtime_ns, "offset": int(data.offset), "shape": list(data.shape)}
-    # Hash writable / copy-on-write mappings and views: their current bytes
-    # or starting address need not be represented by the file's metadata.
+            path = os.path.realpath(data.filename)
+            current = _file_stamp(os.stat(path))
+        except OSError:
+            current = None
+        if current == stamp:
+            return {"kind": "bed-mmap", "path": path, "file_stamp": list(stamp),
+                    "offset": int(data.offset), "shape": list(data.shape)}
+    # A replaced path, a mapping without a descriptor stamp or a view
+    # cannot identify the mapped bytes from file metadata alone.
     n, m = G.shape
     idx = np.arange(m) if idx is None else np.asarray(idx, dtype=np.int64)
     h = hashlib.sha256()
@@ -429,8 +429,9 @@ def _map_rows(path: str, k: int, nb: int, temporary: bool = False) -> np.memmap:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_BINARY | os.O_TEMPORARY), "rb") as fh:
             return np.memmap(fh, dtype=np.uint8, mode="r", offset=HEADER_BYTES, shape=(k, nb))
     try:
-        mm = np.memmap(path, dtype=np.uint8, mode="r", offset=HEADER_BYTES, shape=(k, nb))
-        fd = os.open(path, os.O_RDONLY)  # for a prefetch thread; closed with the mapping
+        with open(path, "rb") as fh:
+            mm = _map_readonly(fh, HEADER_BYTES, (k, nb))
+            fd = os.dup(fh.fileno())  # prefetch from the same file the mapping reads
         mm._mixmogam_fd = fd
         weakref.finalize(mm, os.close, fd)
     finally:

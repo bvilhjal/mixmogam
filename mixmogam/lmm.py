@@ -101,7 +101,11 @@ class _VarianceFit:
 
 
 def _as_1d_float(a: Sequence[float], name: str, dtype=np.float64) -> np.ndarray:
-    out = np.asarray(a, dtype=dtype).ravel()
+    out = np.asarray(a, dtype=dtype)
+    if out.ndim == 2 and out.shape[1] == 1:
+        out = out[:, 0]
+    if out.ndim != 1:
+        raise ValueError(f"{name} must be one-dimensional or a single column, one row per sample")
     if out.size == 0:
         raise ValueError(f"{name} must be non-empty")
     return out
@@ -313,6 +317,7 @@ class LMM:
 
     @fit_result.setter
     def fit_result(self, fit: Optional[LMFit]) -> None:
+        """Replace the cached null fit, or clear it with ``None``."""
         # stored without its model back-reference: an LMM <-> LMFit cycle
         # kept K and its eigendecomposition alive until the cyclic GC ran,
         # e.g. 25 stranded LOCO models (~8 GB at n = 4,000) per exact gwas()

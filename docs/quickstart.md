@@ -2,7 +2,17 @@
 
 This page walks through a typical analysis: load genotypes and phenotypes, add
 ancestry principal components (PCs), run a LOCO scan, then the optional extras.
-You need mixmogam installed (`python -m pip install "mixmogam[fast]"`, Python >= 3.10),
+Use Python 3.10 or later in the 2.3 development checkout. The commands
+below include HRATT and `step2`, which are absent from version 2.0.1.
+
+```sh
+python -m pip install -e ".[fast,formats,bgen,plot,hdf5,dataframe,test,lint]"
+python -m mixmogam --version
+python -m mixmogam step2 --help
+```
+
+Replace the example paths with your files. For an analysis that generates
+its own data, see the [tutorial](tutorial.md). The examples below use
 hard-called genotypes (PLINK, PGEN, VCF/BCF, or BGEN with a hard-call threshold) and a
 phenotype file keyed by sample ID.
 
@@ -110,7 +120,7 @@ result.genomic_control()                     # lambda_GC (> 1 = inflation)
 result.extra.get("calibration_cv")            # available when calibration is performed
 result.write_csv("gwas.csv")
 
-from mixmogam import plot_manhattan, plot_qq   # needs pip install "mixmogam[plot]"
+from mixmogam import plot_manhattan, plot_qq   # needs the plot extra
 plot_manhattan(result, savepath="manhattan.png")
 plot_qq(result.p, savepath="qq.png")
 # or directly on the result:
@@ -173,6 +183,35 @@ Every method tests a SNP against a polygenic model built without its
 own chromosome. More than 25 chromosomes are merged into 25 contiguous
 groups (`max_loco_groups`).
 
+### Checking LOCO calibration
+
+For `bolt-inf` and `bolt`, check how much of the marker panel each
+leave-one-chromosome-out (LOCO) fit excludes. The following uses an
+infinitesimal fit so the two scales refer to the same test.
+
+```python
+fit = gwas(y, gt, X=X, method="bolt-inf")
+info = fit.extra
+print("Largest omitted share", max(info["loco_omitted_fraction"]))
+print("Calibration spread", info["calibration_cv"])
+print("Relative scale change",
+      info["calibration_omitted"] / info["calibration_constant"] - 1)
+```
+
+The last line asks how much the scale would change if the excluded
+markers contributed independent noise in proportion to their number.
+An absolute change above 5% triggers a warning. A small spread across
+calibration markers can coexist with a large shift in the common scale.
+Both constants describe the infinitesimal component even when you request
+a mixture or spectral scan. The diagnostic leaves p-values unchanged.
+
+If the shift is large, compare against per-group REML refits with
+`method="exact"` on the same panel where feasible. Keep linked regions
+together. A marker share can be a poor proxy for the share of genetic
+variance, especially if a few loci carry much of the signal. The
+[simulation checks](../benchmarks/results/20261220-dev13-checks/README.md)
+illustrate why applying the alternative scale can cost power.
+
 Where reported, `calibration_cv` is the spread of the ratio between the exact
 and retrospective test denominators over the calibration SNPs (30 by
 default); a large spread means the two-step methods' proportional-denominator
@@ -217,8 +256,28 @@ allele, conditional on the polygenic score, and can be poor for large effects
 or sparse counts. Its `se` is the null-score linearization, independent of the
 tail rule, not a logistic-model standard error. Exports therefore name them
 `beta_one_step` and `se_null_score`, and `posterior_probabilities()` rejects
-them. Tails above |z| = 2 come from a saddlepoint approximation;
-`spa_threshold=np.inf` turns it off, and `spa_two_sided="doubled"` doubles the
+them. With missing genotypes the score, information, variance and tail
+use the called samples for that marker. Distinct missingness patterns
+can require separate logistic fits. An unavailable called-sample null
+gives missing results and sets `extra["null_converged"]` to false.
+
+### Sparse binary tests
+
+Check `extra["n_exact"]` and `extra["n_sparse_approx"]`. Sparse means
+at most 50 minor alleles or at most five expected in the smaller arm
+under random allocation, among called samples. With a finite SPA threshold,
+the intercept-only test can enumerate case allocations conditional on
+genotype counts, including below the screening threshold. This requires
+exchangeable labels, equal weights, zero estimated genetic variance, a
+constant offset, unit calibration and no flagged strong structure or
+relatedness correction. The code limits enumeration to 65,536 table cells.
+Discrete tests can be conservative. Sparse results outside these conditions
+use approximations and trigger a warning. Check the counts in each arm
+and validate hits under the actual sampling design.
+
+Other tests use a saddlepoint approximation (SPA) above |z| = 2 by
+default. `spa_threshold=np.inf` selects normal tails only.
+`spa_two_sided="doubled"` doubles the
 tail beyond the observed score instead of adding both tails at +-|u|, putting
 half the level in each tail. The tail is read from the null genotype
 distribution at the test's calibrated z, which rescales the score by the square
@@ -252,11 +311,21 @@ an explicit `--stage1 enet`. The same restriction applies to these options.
 
 ## Relatives
 
-HRATT's `relatedness=` argument (CLI `--relatedness`) corrects for close
-relatives through kappa_g instead of the structure lambda. Pass a pedigree
-(`mixmogam._relatedness.pedigree_relatedness`: no genotype pass; preferred), a
-KING / PLINK 2 `.kin0` path, a GCTA `.grm.sp` prefix, `(i, j, r)` arrays with
-`r = 2 phi`, or `"auto"` (KING-robust on common non-model SNPs). IDs in a file
+For close relatives, HRATT can use kappa_g. The CLI accepts `--relatedness`
+with a KING or PLINK 2 `.kin0` file, a sparse GCTA GRM prefix (`.grm.sp` and
+`.grm.id`) or `auto` (KING-robust on common non-model SNPs). Python also
+accepts `(i, j, r)` arrays with `r = 2 phi` or a converted pedigree. Put parents
+before children, use zero-based parent rows (−1 for unknown) and list
+genotyped rows in the sample order of `gt`.
+
+```python
+from mixmogam._relatedness import pedigree_relatedness
+
+rel = pedigree_relatedness(father, mother, genotyped)
+result = gwas(y, gt, X, method="hratt", relatedness=rel)
+```
+
+IDs in a file
 are aligned to `gt.sample_ids`. A supplied pedigree or pair file is assumed
 complete: every close relative of every sample is present. Relatives missing
 from it lower kappa_g when omitted pairs have positively correlated residuals,
@@ -404,6 +473,22 @@ scenarios this reduced effect attenuation and case-control separation.
 `loco_folds=1` restores in-sample prediction (with relatives it warns: effects
 were about 0.2 of the truth in simulated sibships). With relatives, the folds
 keep families whole (`crossfit_folds` above).
+
+## Model SNP storage
+
+A subset of a mapped two-bit panel stays on disk automatically. With other
+inputs, `--model-snps-stream off` (default) selects rows in memory. Use `on`
+to extract a two-bit file or `auto` to do so above 8 GiB. An explicit
+`--model-snps-stream-threshold GB` uses decimal gigabytes. Allow about
+`k × ceil(n / 4)` bytes of temporary space for `k` model SNPs and `n`
+samples, plus a small header. Stage 1 rereads the file on each pass.
+
+With `on` or `auto`, `--model-snps-cache DIR` keeps extracted rows for
+reuse. Create the directory first. In Python,
+`model_snps_stream={"mode": "auto", "cache_dir": "cache",
+"verify": True}` also rehashes the cached payload. This checks stored bytes.
+It cannot verify that sample labels or the original input files were correct.
+Inspect `result.extra["model_snps"]["stream"]` for the storage decision.
 
 ## Larger HRATT fits
 
@@ -556,12 +641,16 @@ dosages = (block for c in range(1, 23) for block in iter_bgen_dosages(f"chr{c}.b
 hratt_step2(step1, dosages, n_threads=8, out="height_imputed.tsv.gz")
 ```
 
-`hratt_step1` takes the arguments of `hratt` and fits what `hratt` fits.
+`hratt_step1` stores its own copy of the phenotype. You may reuse the input
+array for another trait after fitting. Recompute any fits made with an
+earlier version if the original array changed before scoring or saving.
 `hratt_step2` selects step 1's samples from each file (by ID, any order),
 maps each chromosome to step 1's LOCO group (variants on other chromosomes
 are an error) and tests every variant: hard calls give `hratt`'s statistics
 for the same variants. With `out=` the results are written as each block is
-tested. Use distinct paths for the saved fits and each trait's output. All
+tested. Keep the saved fit, input files, sidecars and outputs separate.
+The CLI checks aliases, including hard links. For a Python iterator, ensure
+that no output aliases a file the iterator will open later. All
 blocks for a trait must have the same columns. If a later block fails, the
 file contains only earlier blocks. Without `out=` the function returns the
 results in memory. A list of step 1s is tested in one read of the files,
@@ -578,9 +667,14 @@ record from its list of samples differing from the common homozygote.
 This requires the `fast` extra and compatible unweighted, quantitative
 float32 fits with no relatedness correction. Dense records and other fits
 use the ordinary scorer. Passing blocks from `mixmogam.io.iter_genotypes`
-also works for PGEN and VCF/BCF. Binary scans fit each group's null logistic
-coefficients once per trait and retain one score workspace at a time. The
-saved predictions still scale with samples times LOCO groups.
+also works for PGEN and VCF/BCF. Binary scans reuse the group's logistic
+null for complete calls. When calls are missing, the null fit, score and
+tail use the same called samples. Many distinct call masks can therefore
+increase fitting time. Saved predictions scale with samples times LOCO groups.
+
+For a supplied genotype panel, step 2 checks chromosome labels in slices of
+at most 8,192 variants and assigns groups one scoring block at a time.
+Reducing `chunk_bytes` bounds the scoring work even on wide panels.
 
 The CLI uses the same streamed readers for BED, PGEN, VCF/BCF and BGEN;
 `--chunk-mb` controls input blocks as well as step-2 blocks. It is a working
@@ -706,6 +800,10 @@ See [file formats](formats.md) for dependencies and input limits.
 - Align phenotype and covariate rows by sample ID before scanning. Duplicate
   genotype IDs and repeated phenotype observations are rejected; aggregate
   replicates yourself.
+- For `power_analysis` and `locus_summary`, supply a Boolean mask of panel
+  length or distinct zero-based causal indices. Use a nonnegative window in
+  base pairs. Combine blocks with `GwasResult.concat` only when their trait,
+  test and effect definitions agree.
 - Refitting an `LMM` supersedes its previous `LMFit`, and operations on a
   superseded fit raise an error.
 - Calls are diploid hard calls in 0/1/2, with -1 missing. PLINK 1 loads count

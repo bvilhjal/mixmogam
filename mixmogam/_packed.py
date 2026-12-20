@@ -12,6 +12,8 @@ PLINK with BIM allele A1 counted: 0 = A1/A1 (2), 1 = missing, 2 = A1/A2 (1),
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from mixmogam._fast import HAS_NUMBA
@@ -45,6 +47,18 @@ _CHUNK_CALLS = 1 << 24
 # Bytes of source rows per chunk when a mapped panel's samples are
 # repacked to a file.
 _SPILL_BYTES = 64 * 1024**2
+
+
+def _file_stamp(stat):
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _map_readonly(fh, offset, shape, *, stat=None):
+    """Record the file identity from the same descriptor as the mapping."""
+    stat = os.fstat(fh.fileno()) if stat is None else stat
+    data = np.memmap(fh, dtype=np.uint8, mode="r", offset=offset, shape=shape)
+    data._mixmogam_file_stamp = _file_stamp(stat)
+    return data
 
 
 def _decode_columns_compiled(data, idx, n_samples, out):

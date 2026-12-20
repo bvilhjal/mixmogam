@@ -44,6 +44,8 @@ FORMAT = "mixmogam-hratt-step1"
 FORMAT_VERSION = 1
 # Bytes of genotype storage (dosages: float64 values) per step-2 block.
 CHUNK_BYTES = 256 * 1024**2
+# Validate source metadata before scoring, independently of the genotype budget.
+_CHROM_CHECK_VARIANTS = 8192
 
 
 class HrattStep1:
@@ -70,22 +72,27 @@ class HrattStep1:
 
     @property
     def sample_ids(self) -> np.ndarray:
+        """Read-only sample identifiers in fit order."""
         return self._panel["sample_ids"].view()
 
     @property
     def loco_groups(self) -> list:
+        """Chromosome labels for the fitted LOCO groups."""
         return list(self._panel["labels"])
 
     @property
     def trait(self) -> str:
+        """Trait type used to fit the predictor."""
         return self._state["trait"]
 
     @property
     def extra(self) -> dict:
+        """Shallow copy of the step 1 diagnostics."""
         return dict(self._state["extra"])
 
     @property
     def n(self) -> int:
+        """Number of samples in the fit."""
         return int(self._panel["sample_ids"].size)
 
     def __repr__(self):
@@ -170,18 +177,18 @@ def hratt_step1(y, gt, X=None, **options) -> HrattStep1:
                       cache={"gt": gt, "test": test_cache, **cache})
 
 
-def _check_destinations(paths, *, inputs=()):
+def _check_destinations(paths, *, inputs=(), mapped=()):
     """Catch hard links and filesystem aliases before truncating any output."""
     seen = {(s.st_dev, s.st_ino) for s in map(os.stat, inputs)}
+    seen.update(mapped)
     with ExitStack() as cleanup:
         for path in paths:
             path = os.path.realpath(os.fsdecode(path))
             try:
                 info = os.stat(path)
             except FileNotFoundError:
-                # The CLI's existing step-1 inputs cannot alias a missing
-                # file. The writer checks for collisions among new outputs.
-                if inputs:
+                # The writer checks for collisions among new outputs.
+                if inputs or mapped:
                     continue
                 # Only the filesystem knows whether two new names coincide.
                 with open(path, "xb") as fh:
@@ -189,8 +196,23 @@ def _check_destinations(paths, *, inputs=()):
                     info = os.fstat(fh.fileno())
             key = info.st_dev, info.st_ino
             if key in seen:
-                raise ValueError("out paths must be distinct from each other and step-1 files")
+                raise ValueError("out paths must be distinct from each other and input files")
             seen.add(key)
+
+
+def _check_sources(paths, sources):
+    """Protect known files before the first block, even for later chromosomes."""
+    from mixmogam.io import _genotype_files
+    inputs, mapped = [], set()
+    for source in sources:
+        if isinstance(source, (str, PathLike)):
+            inputs.extend(_genotype_files(str(source).removesuffix(".pgen"), "pgen"))
+        elif isinstance(source, Genotypes):
+            stamp = getattr(getattr(source.G, "data", None), "_mixmogam_file_stamp", None)
+            if stamp is not None:
+                mapped.add(stamp[:2])
+    if inputs or mapped:
+        _check_destinations(paths, inputs=inputs, mapped=mapped)
 
 
 def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CHUNK_BYTES,
@@ -225,7 +247,9 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     step 1s). With ``out`` (a path, or one per step 1) the blocks are
     written as they are tested and a summary ``{"variants": count, "out":
     paths}`` is returned instead. ``genome_build`` declares the results'
-    coordinate assembly (no liftover).
+    coordinate assembly (no liftover). Keep outputs separate from inputs.
+    PGEN paths and mapped BED sources in lists and tuples are checked up
+    front. A one-pass iterator cannot expose its future inputs in advance.
     """
     single = isinstance(step1, HrattStep1)
     fits = [step1] if single else list(step1)
@@ -256,6 +280,8 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     from mixmogam._spa import _UNAVAILABLE_WARNING, _warn_unavailable
 
     sources = [genotypes] if isinstance(genotypes, (Genotypes, Dosages, str, PathLike)) else genotypes
+    if paths is not None and isinstance(sources, (list, tuple)):
+        _check_sources(paths, sources)
     runner = _Runner(fits, n_threads, float(chunk_bytes))
     written = 0
     parts = [[] for _ in fits]
@@ -367,14 +393,35 @@ class _Runner:
         self._ids_ref, self._index = ids.copy(), index
         return index
 
-    def _groups(self, h: int, chromosome) -> np.ndarray:
-        chroms, inverse = np.unique(np.asarray(chromosome), return_inverse=True)
+    def _group_keys(self, h, chroms):
         keys = [_chrom_key(c) for c in chroms]
         unknown = [str(c) for c, k in zip(chroms, keys) if k not in self.group_of[h]]
         if unknown:
             raise ValueError(f"variants on chromosomes {unknown} have no LOCO group in step 1; "
                              "test only the chromosomes step 1 was fitted on")
+        return keys
+
+    def _groups(self, h: int, chromosome) -> np.ndarray:
+        chromosome = np.asarray(chromosome)
+        if chromosome.size and (chromosome == chromosome[0]).all():
+            key, = self._group_keys(h, chromosome[:1])
+            return np.full(chromosome.size, self.group_of[h][key], dtype=np.int64)
+        chroms, inverse = np.unique(chromosome, return_inverse=True)
+        keys = self._group_keys(h, chroms)
         return np.array([self.group_of[h][k] for k in keys], dtype=np.int64)[inverse.ravel()]
+
+    def _group_blocks(self, chromosome, step):
+        layouts = range(len(self.shared))
+        if chromosome.size > step:
+            # A bad label anywhere in this source must fail before its first
+            # output. Preflight needs only the distinct labels, no inverse.
+            for a in range(0, chromosome.size, _CHROM_CHECK_VARIANTS):
+                chroms = np.unique(chromosome[a:a + _CHROM_CHECK_VARIANTS])
+                for h in layouts:
+                    self._group_keys(h, chroms)
+        for a in range(0, chromosome.size, step):
+            b = min(a + step, chromosome.size)
+            yield a, b, [self._groups(h, chromosome[a:b]) for h in layouts]
 
     def blocks(self, source, *, packed=True):
         if isinstance(source, (str, PathLike)):
@@ -395,15 +442,13 @@ class _Runner:
         from mixmogam.twostep import _hratt_test
 
         index = self._sample_index(gt.sample_ids)
-        groups_all = [self._groups(h, gt.chromosome) for h in range(len(self.shared))]
         packed = gt.packed
         row_bytes = (gt.n_samples + 3) // 4 if packed else gt.n_samples
         step = max(1, int(self.chunk_bytes // max(row_bytes, 1)))
         advise = Readahead.for_array(gt.G.data, step * row_bytes) if packed else None
         if advise is not None:
             advise.begin()
-        for a in range(0, gt.n_variants, step):
-            b = min(a + step, gt.n_variants)
+        for a, b, groups in self._group_blocks(gt.chromosome, step):
             if advise is not None:
                 advise.at(np.arange(a, b))
             block = gt.G.take_variants(slice(a, b)) if packed else gt.G[:, a:b]
@@ -430,7 +475,7 @@ class _Runner:
                     trained._check_source()
                     moments = (trained.mean[a:b], trained.sd[a:b],
                                trained._projection[a:b], trained.zz[a:b])
-                lg = LocoGenotypes(sub, groups_all[h][a:b], head._panel["Q"],
+                lg = LocoGenotypes(sub, groups[h], head._panel["Q"],
                                    block=head._panel["block"], dtype=head._panel["dtype"],
                                    n_threads=self.n_threads, row_scale=head._setup.s,
                                    n_groups=head._panel["n_groups"], moments=moments)
@@ -449,11 +494,9 @@ class _Runner:
                                  "lambda or kappa_g correction; use hard calls for binary, "
                                  "weighted or GLS tests")
         index = self._sample_index(dos.sample_ids)
-        groups_all = [self._groups(h, dos.chromosome) for h in range(len(self.shared))]
         n = max(ids.size for ids in self.ids)
         step = max(1, int(self.chunk_bytes // max(8 * n, 1)))
-        for a in range(0, dos.n_variants, step):
-            b = min(a + step, dos.n_variants)
+        for a, b, block_groups in self._group_blocks(dos.chromosome, step):
             meta = SimpleNamespace(chromosome=dos.chromosome[a:b], position=dos.position[a:b],
                                    variant_ids=dos.variant_ids[a:b],
                                    allele1=None if dos.allele1 is None else dos.allele1[a:b],
@@ -467,7 +510,7 @@ class _Runner:
                     # Row selection already owns its buffer.
                     D = dos.values[rows, a:b].astype(np.float64, copy=False)
                 mean, sd = _standardize_dosages(D)
-                groups = groups_all[h][a:b]
+                groups = block_groups[h]
                 zz = _dosage_norms(D, self.fits[members[0]]._panel["Q"])
                 bounds = np.r_[0, np.flatnonzero(groups[1:] != groups[:-1]) + 1, groups.size]
                 for k in members:

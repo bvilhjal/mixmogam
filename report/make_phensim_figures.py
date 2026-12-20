@@ -9,6 +9,7 @@ that key, or drops it where a rerun added "hratt". The archives also hold
 outputs of an external program; only mixmogam's methods are rendered, and
 nothing is written back into an archive.
 """
+import argparse
 import csv
 import hashlib
 import json
@@ -17,7 +18,10 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 import numpy as np
+
+from make_figures import EXACT, HRATT, INF, WIDTH, fk, panel, save
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "benchmarks/results/20261006-phensim-kvik-dev6"
@@ -25,7 +29,7 @@ HAPNEST = "benchmarks/results/20261006-hapnest-kvik-dev6-n{n}"
 OUT = ROOT / "report"
 METHODS = ["exact", "bolt-inf", "hratt"]
 NAMES = ["Exact LOCO", "BOLT-style inf (mixmogam)", "HRATT"]
-COLORS = ["#0072B2", "#009E73", "#CC79A7"]
+MARKS = [EXACT, INF, HRATT]
 CELLS = ["unstructured", "structured", "confounded", "confounded-pc"]
 LABELS = ["Unstructured", "Structured", "Structured +\nenvironment", "Same trait\n+ 2 PCs"]
 
@@ -70,6 +74,7 @@ def verify_rerun(run):
 
 
 def main():
+    fk.style()
     rerun = verify_rerun(RUN)
     rows = [r for r in read_rows(RUN / "aggregate.csv") if r["stratum"] == "all"]
     index = {(r["cell"], r["trait"], float(r["rho"]), r["method"]): r for r in rows
@@ -78,9 +83,9 @@ def main():
         raise ValueError("the planned 48 mixmogam cells with six replicates each are required")
     if json.loads((RUN / "completion.json").read_text())["failed_method_runs"]:
         raise ValueError("failed runs must be discussed before making complete-case figures")
-    plt.rcParams.update({"font.size": 10, "axes.spines.top": False,
-                         "axes.spines.right": False, "pdf.fonttype": 42})
-    fig, axes = plt.subplots(3, 2, figsize=(10, 8.8), sharex=True, sharey="row")
+    fig, axes = plt.subplots(3, 2, figsize=(WIDTH, 116 / 25.4), sharex=True, sharey="row")
+    fig.subplots_adjust(left=.16, right=.985, bottom=.105, top=.885, wspace=.15, hspace=.34)
+    panels = {}
     row_maximum = np.zeros(3)
     for col, rho in enumerate([0, .8]):
         for row_num, (trait, metric, ylabel) in enumerate([
@@ -88,31 +93,46 @@ def main():
             ("mixed", "rejection_0.01", "Mixed trait: null chromosome\nRejection at 1% (%)"),
             ("mixed", "power_bonferroni", "Causal-marker detection\nat 0.05 / m (%)")]):
             ax = axes[row_num, col]
-            for k, (method, name, color) in enumerate(zip(METHODS, NAMES, COLORS)):
+            letter = "abcdef"[2*row_num+col]
+            panel(ax, letter)
+            records = panels[letter] = []
+            for k, (method, name, (color, marker)) in enumerate(zip(METHODS, NAMES, MARKS)):
                 rs = [index[cell, trait, rho, method] for cell in CELLS]
                 values = np.array([float(r[metric]) for r in rs])*100
                 errors = np.array([float(r[metric+"_mcse"]) for r in rs])*100
+                x = np.arange(4)+(k-1)*.14
                 row_maximum[row_num] = max(row_maximum[row_num], np.max(values+errors))
-                ax.errorbar(np.arange(4)+(k-1)*.14, values, yerr=errors,
-                            fmt="o", ms=4.5, capsize=2.5, color=color, label=name)
+                ax.errorbar(x, values, yerr=errors, fmt=marker, ms=3, capsize=1.5,
+                            lw=.8, color=color, label=name)
+                for position, cell, r, value, error in zip(x, CELLS, rs, values, errors):
+                    records.append(dict(cell=cell, plot_x=position, method=method, trait=trait,
+                                        latent_rho=rho, metric=metric, estimate_percent=value,
+                                        mcse_percentage_points=error, replicates=int(r["n_replicates"])))
             if row_num < 2:
                 ax.axhline(1, ls="--", color=".4", lw=.9)
             if col == 0:
                 ax.set_ylabel(ylabel)
             if row_num == 0:
-                ax.set_title("Independent markers" if rho == 0 else "Within-population LD (latent rho = 0.8)")
-            ax.set_xticks(range(4), LABELS, fontsize=9)
-            ax.grid(axis="y", alpha=.15)
+                ax.set_title("Independent markers" if rho == 0 else "Within-population LD (ρ = 0.8)",
+                             pad=10)
+            ax.set_xticks(range(4), LABELS)
+            ax.set_xlim(-.48, 3.48)
+            ax.grid(axis="y")
     for row_num in range(3):
         axes[row_num, 0].set_ylim(0, row_maximum[row_num]*1.12)
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False,
-               bbox_to_anchor=(.5, 1.015))
-    fig.tight_layout(rect=(0, 0, 1, .97), h_pad=2.0)
-    figure = OUT / "figures/phensim.pdf"
-    fig.savefig(figure, bbox_inches="tight", metadata={"CreationDate": None})
-    fig.savefig(OUT / "figures/phensim.png", dpi=170, bbox_inches="tight")
-    plt.close(fig)
+    fig.legend(handles, labels, loc="upper center", ncol=3, bbox_to_anchor=(.5, .995))
+    outputs = save(fig, "phensim", (
+        "Fig. S1 | Matched phensim simulations at 800 samples and 6,000 markers. "
+        "a, b, Global genetic null. c, d, Null chromosome in the mixed trait. "
+        "e, f, Detection across ten causal markers at 0.05 / m. Left, independent "
+        "markers. Right, within-population linkage disequilibrium (latent ρ = 0.8). "
+        "Points and error bars show the mean and one Monte Carlo standard error across "
+        "six independent panels per cell. Dashed lines mark nominal 1% rejection. "
+        "Omitted environmental effects induce associations under the genetic null. "
+        "Detection rates in inflated cells include the effect of this inflation. "
+        "Each row shares its vertical scale. Runs used mixmogam 2.0.0.dev6."
+    ), dict(sorted(panels.items())), f"{RUN.name}/aggregate.csv. Nominal rejection is 1%.", png=True)
     lines = []
     for cell, label in zip(CELLS, LABELS):
         lines.append(r"\multicolumn{5}{@{}l}{\emph{"+label.replace("\n", " ")+r"}} \\")
@@ -140,8 +160,9 @@ def main():
     resources = OUT / "tables/phensim_resources.tex"
     resources.write_text("\n".join(resource)+"\n")
     paths = [RUN/"aggregate.csv", RUN/"replicates.csv", RUN/"environment.json",
-             RUN/"plan.md", Path(__file__), figure, table, resources]
+             RUN/"plan.md", Path(__file__), OUT/"make_figures.py", *outputs, table, resources]
     manifest = {"archive": str(RUN.relative_to(ROOT)), "rerun": rerun,
+                "matplotlib_version": matplotlib.__version__,
                 "error_bars": "one Monte Carlo standard error across six independent panels",
                 "sha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}}
     (OUT / "phensim_figure_manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
@@ -160,12 +181,19 @@ def scaling():
                    and r["cell"] in ["unstructured", "confounded-pc"])
     ns = [800, 2000, 4000]
     sizes = ["800 / 6,000", "2,000 / 12,000", "4,000 / 24,000"]
-    fig, axes = plt.subplots(2, 2, figsize=(10, 7), sharex=True, sharey="row")
+    fig, axes = plt.subplots(2, 2, figsize=(WIDTH, 81 / 25.4), sharex=True, sharey="row")
+    fig.subplots_adjust(left=.14, right=.98, bottom=.22, top=.83, wspace=.15, hspace=.33)
+    for ax, ticks in zip(axes[:, 0], ([2, 5, 10, 20, 30], [250, 500, 1000])):
+        ax.set_yscale("log")
+        ax.yaxis.set_major_locator(FixedLocator(ticks))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+        ax.yaxis.set_minor_locator(NullLocator())
+    panels = {letter: [] for letter in "abcd"}
     records, table = [], []
     for col, cell in enumerate(["unstructured", "confounded-pc"]):
         title = "Unstructured" if col == 0 else "Structure + environment + 2 PCs"
         table.append(r"\multicolumn{5}{@{}l}{\emph{"+title+r"}} \\")
-        for method, name, color in zip(METHODS, NAMES, COLORS):
+        for method, name, (color, marker), style in zip(METHODS, NAMES, MARKS, ["-", "--", "-."]):
             groups = [[r for r in raw if int(r["n"]) == n and r["cell"] == cell
                        and r["method"] == method] for n in ns]
             if [len(rs) for rs in groups] != [6, 2, 2]:
@@ -175,10 +203,18 @@ def scaling():
                 if row_num:
                     values = [a/(1024**2) for a in values]
                 med = np.array([np.median(a) for a in values])
-                lo = med-np.array([a.min() for a in values])
-                hi = np.array([a.max() for a in values])-med
-                axes[row_num, col].errorbar(range(3), med, yerr=[lo, hi], fmt="o-",
-                                           ms=4.5, capsize=3, color=color, label=name)
+                minimum = np.array([a.min() for a in values])
+                maximum = np.array([a.max() for a in values])
+                axes[row_num, col].errorbar(range(3), med, yerr=[med-minimum, maximum-med],
+                                           marker=marker, linestyle=style, ms=3, capsize=1.5,
+                                           lw=.8, color=color, label=name)
+                letter = "abcd"[2*row_num+col]
+                for x, (n, rs, group, center, low, high) in enumerate(zip(ns, groups, values, med, minimum, maximum)):
+                    for r, value in zip(rs, group):
+                        panels[letter].append(dict(cell=cell, method=method, n=n, m=int(r["m"]),
+                                                   replicate=int(r["rep"]),
+                                                   plot_x=x, metric=metric if row_num == 0 else "peak_rss_mib",
+                                                   value=value, median=center, minimum=low, maximum=high))
             times = [np.median([float(r["wall_seconds"]) for r in rs]) for rs in groups]
             peak = max(float(r["peak_rss_bytes"]) for r in groups[-1])/(1024**2)
             table.append(name+" & "+" & ".join(f"{v:.2f}" for v in times)+f" & {peak:.0f}"+r" \\")
@@ -190,29 +226,38 @@ def scaling():
                                     min_seconds=min(time_values), max_seconds=max(time_values),
                                     median_rss_mib=np.median(memory_values), max_rss_mib=max(memory_values)))
         table.append(r"\addlinespace")
-        axes[0, col].set_title(title)
+        axes[0, col].set_title(title, pad=10)
         for row_num in range(2):
-            axes[row_num, col].set_yscale("log")
-            axes[row_num, col].set_xticks(range(3), sizes, fontsize=9)
-            axes[row_num, col].grid(axis="y", alpha=.2)
-        axes[1, col].set_xlabel("Samples / markers")
-    axes[0, 0].set_ylabel("End-to-end wall time (seconds)")
-    axes[1, 0].set_ylabel("Peak resident memory (MiB)")
+            ax = axes[row_num, col]
+            panel(ax, "abcd"[2*row_num+col])
+            ax.set_xlim(-.22, 2.22)
+            ax.set_xticks(range(3), sizes)
+            ax.grid(axis="y")
+    for row_num, letters in enumerate(("ab", "cd")):
+        values = [r["value"] for letter in letters for r in panels[letter]]
+        axes[row_num, 0].set_ylim(.86*min(values), 1.16*max(values))
+    fig.supxlabel("Samples / markers", y=.085, fontsize=7)
+    axes[0, 0].set_ylabel("Wall time (s)")
+    axes[1, 0].set_ylabel("Peak RSS (MiB)")
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, ncol=3, loc="upper center", frameon=False,
-               bbox_to_anchor=(.5, 1.025))
-    fig.tight_layout(rect=(0, 0, 1, .97))
-    fig.savefig(OUT/"figures/phensim_scaling.pdf", bbox_inches="tight", metadata={"CreationDate": None})
-    fig.savefig(OUT/"figures/phensim_scaling.png", dpi=170, bbox_inches="tight")
-    plt.close(fig)
+    fig.legend(handles, labels, ncol=3, loc="upper center", bbox_to_anchor=(.5, .995))
+    outputs = save(fig, "phensim_scaling", (
+        "Fig. S4 | End-to-end resources as sample and marker counts increase together. "
+        "a, b, Wall time in seconds. c, d, Process peak resident memory in MiB. "
+        "Left, unstructured trait. Right, structure and environment with adjustment "
+        "for two principal components. Points are medians and error bars span the observed "
+        "range of six replicates at 800 samples and two at 2,000 or 4,000. "
+        "Both cost axes are logarithmic. Runs used mixmogam 2.0.0.dev6."
+    ), panels, f"{', '.join(a.name for a in archives)}/replicates.csv.", png=True)
     (OUT/"tables/phensim_scaling.tex").write_text("\n".join(table)+"\n")
     with open(OUT/"phensim_scaling_summary.csv", "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(records[0]))
         writer.writeheader(); writer.writerows(records)
-    paths = [a/"replicates.csv" for a in archives]+[OUT/"figures/phensim_scaling.pdf",
-             OUT/"tables/phensim_scaling.tex", OUT/"phensim_scaling_summary.csv", Path(__file__)]
+    paths = [a/"replicates.csv" for a in archives]+[*outputs, OUT/"tables/phensim_scaling.tex",
+             OUT/"phensim_scaling_summary.csv", OUT/"make_figures.py", Path(__file__)]
     (OUT/"phensim_scaling_manifest.json").write_text(json.dumps({
         "intervals": "observed minimum to maximum across replicates", "reruns": reruns,
+        "matplotlib_version": matplotlib.__version__,
         "sha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     }, indent=2)+"\n")
 
@@ -256,6 +301,11 @@ def hapnest():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--figures-only", action="store_true",
+                        help="build Figures S1 and S4 without the local HAPNEST table inputs")
+    args = parser.parse_args()
     main()
     scaling()
-    hapnest()
+    if not args.figures_only:
+        hapnest()

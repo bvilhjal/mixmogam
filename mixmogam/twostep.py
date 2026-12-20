@@ -57,14 +57,14 @@ import numpy as np
 from scipy import linalg, stats
 
 from mixmogam._binary import null_logistic
-from mixmogam._cg import ConvergenceError, SpectralPreconditioner, batched_pcg
+from mixmogam._cg import ConvergenceError, SpectralPreconditioner, _validate_cg_tol, batched_pcg
 from mixmogam._fast import HAS_NUMBA
 from mixmogam._loco import LocoGenotypes, loco_groups
 from mixmogam._slq import randomized_eigh_op
 from mixmogam._vb import (PRIOR_ENET, PRIOR_MIXTURE, VBEngine, _prepare_crossfit_grams,
                            _numba_workers, _validate_n_threads)
 from mixmogam.ldscore import ld_scores, ldsc_calibration_ratio
-from mixmogam.lmm import LMM, _design_matrix
+from mixmogam.lmm import LMM, _as_1d_float, _design_matrix
 from mixmogam.results import GwasResult
 from mixmogam.stage1 import STAGE1_METHODS, ldpred3_stage1_scores, residualize_score
 
@@ -134,7 +134,8 @@ def _setup(y, gt, X, max_loco_groups, block, n_threads=1, *, sample_weights=None
     every solver keeps its K + delta I form. The binary working response is
     (y - mu0) / (mu0 (1 - mu0)), whose scaled form is the Pearson residual.
     """
-    y = np.asarray(y, dtype=np.float64).ravel()
+    # A reusable fit must survive the caller refilling its phenotype buffer.
+    y = _as_1d_float(y, "y").copy()
     if not np.isfinite(y).all():
         raise ValueError("y contains NaN or infinite values")
     if y.size != gt.n_samples:
@@ -419,6 +420,14 @@ def _retro_stats(st: _Setup, W: np.ndarray, retrospective: bool = False,
                 anc[g] = _ancestry_moments(st.Q_raw, A2[:, g])
             rho[idx] = _ancestry_ratio(cu, zsq, st.Q_raw, st.lg.mean[idx], st.lg.sd[idx], A2[:, g],
                                        moments=anc[g])
+    small = getattr(st.lg, "_small_residual", None)
+    if small is not None and not retrospective:
+        # A rounded raw row need not be nearly orthogonal to Wp even
+        # when the actual marker is almost entirely in the design.
+        for idx, g in st.lg.slices(tile):
+            take = idx[small[idx]]
+            if take.size:
+                num[take] = st.lg._projected64(take) @ Wp[:, g]
     wg = wn[st.lg.groups]
     with np.errstate(divide="ignore", invalid="ignore"):
         chi2 = st.n_eff * num * num / (zz * wg)
@@ -505,14 +514,16 @@ def _genotype_spa(st: _Setup, A: np.ndarray, idx: np.ndarray, U: np.ndarray, V: 
 
 def _genotype_tails(st: _Setup, A: np.ndarray, U: np.ndarray, V: np.ndarray,
                     chi2_normal: np.ndarray, lam: float, threshold: float, n_threads: int,
-                    two_sided: str = "distance") -> tuple:
+                    two_sided: str = "distance", *, status=None, exact=None) -> tuple:
     """:func:`_saddlepoint_tails` with the genotype saddlepoint of scores
     ``U`` against the coefficients ``A`` (one column per group), and the
     counts of unavailable tails by reason (``extra["spa_unavailable"]``),
     named in one RuntimeWarning."""
     from mixmogam._spa import _unavailable
 
-    status = np.zeros(U.size, dtype=np.int8)
+    report = status is None
+    if report:
+        status = np.zeros(U.size, dtype=np.int8)
 
     def spa(idx):
         codes = np.empty(idx.size, dtype=np.int8)
@@ -520,10 +531,10 @@ def _genotype_tails(st: _Setup, A: np.ndarray, U: np.ndarray, V: np.ndarray,
         status[idx] = codes
         return out
 
-    return (*_saddlepoint_tails(chi2_normal, threshold, spa), _unavailable(status))
+    return (*_saddlepoint_tails(chi2_normal, threshold, spa, exact=exact), _unavailable(status) if report else None)
 
 
-def _saddlepoint_tails(chi2_normal: np.ndarray, threshold: float, spa) -> tuple:
+def _saddlepoint_tails(chi2_normal: np.ndarray, threshold: float, spa, *, exact=None) -> tuple:
     """p-values and chi2 statistics with saddlepoint tails above |z| =
     ``threshold``: ``spa(idx)`` returns (p, log p) of those variants. An
     unavailable tail (NaN log p) leaves p and chi2 NaN, never the normal
@@ -532,11 +543,17 @@ def _saddlepoint_tails(chi2_normal: np.ndarray, threshold: float, spa) -> tuple:
 
     p = stats.chi2.sf(chi2_normal, 1)
     chi2 = chi2_normal.copy()
-    tail = np.flatnonzero(np.isfinite(chi2_normal) & (chi2_normal > threshold * threshold))
+    use_spa = np.isfinite(chi2_normal) & (chi2_normal > threshold * threshold)
+    if exact is not None:
+        idx, log_p = exact
+        use_spa[idx] = False
+        p[idx] = np.exp(log_p)
+        chi2[idx] = ndtri_exp(log_p - np.log(2.0)) ** 2
+    tail = np.flatnonzero(use_spa)
     n_spa = 0
     if tail.size:
         p_spa, log_p = spa(tail)
-        ok = np.isfinite(log_p)
+        ok = np.isfinite(log_p) & (log_p <= 0) & (p_spa >= 0) & (p_spa <= 1)
         p[tail] = np.where(ok, p_spa, np.nan)
         chi2[tail] = np.nan
         chi2[tail[ok]] = ndtri_exp(log_p[ok] - np.log(2.0)) ** 2
@@ -558,7 +575,8 @@ def _calibration_draw(st: _Setup, n_cal: int, rng) -> np.ndarray:
     quarter more are drawn than needed; a short second solve covers a
     shortfall.
     """
-    if not isinstance(n_cal, (int, np.integer)) or n_cal < 1:
+    if (not isinstance(n_cal, (int, np.integer)) or isinstance(n_cal, (bool, np.bool_))
+            or n_cal < 1):
         raise ValueError("n_calibration must be a positive integer")
     pool = np.nonzero(st.lg.zz > 0)[0]
     if pool.size == 0:
@@ -617,6 +635,8 @@ def _calibrate_inf(st: _Setup, vg: float, delta: float, rs: dict, n_cal: int, rn
     keep = np.nonzero(qualifies[cand])[0][:n_cal]
     sel = cand[keep]
     quad = _calibration_quadratics(Zc, V, keep)
+    if weights is None:
+        norm2 = np.einsum("ij,ij->j", V, V)[keep]
     short = min(n_cal, int(qualifies.sum())) - sel.size
     if short > 0:
         rest = np.setdiff1d(np.nonzero(qualifies)[0], cand)
@@ -625,14 +645,24 @@ def _calibrate_inf(st: _Setup, vg: float, delta: float, rs: dict, n_cal: int, rn
         Ve, _ = _loco_solve(st, delta, Ze.T, st.lg.groups[extra], weights=weights, tol=tol, pre=pre)
         sel = np.r_[sel, extra]
         quad = np.r_[quad, _calibration_quadratics(Ze, Ve, np.arange(extra.size))]
+        if weights is None:
+            norm2 = np.r_[norm2, np.einsum("ij,ij->j", Ve, Ve)]
     order = np.argsort(sel)
     sel = sel[order]
     d_prosp = vg * quad[order]
     d_retro = rs["zz"][sel] / st.n_eff * rs["wnorm2"][sel]
     ratio = d_prosp / d_retro
     c = float(np.mean(ratio))
-    return {"c": c, "cv": float(np.std(ratio) / c), "ratios": ratio, "snps": sel,
-            "d_prosp": d_prosp}
+    out = {"c": c, "cv": float(np.std(ratio) / c), "ratios": ratio, "snps": sel,
+           "d_prosp": d_prosp}
+    if weights is None:
+        # Sensitivity only. If the omitted fraction f contributes independent
+        # noise, Cov(y) = (1-f) vg H + f (vg+ve) I for H = K_-g + delta I.
+        # The same v = H^-1 z gives both terms of v' Cov(y) v.
+        f = st.lg.m_group[st.lg.groups[sel]] / st.lg.m
+        d_alt = (1 - f) * d_prosp + f * vg * (1 + delta) * norm2[order]
+        out["c_omitted"] = float(np.mean(d_alt / d_retro))
+    return out
 
 
 def _loco_eigh(st: _Setup, k: int, n_iter: int = 4, oversampling: int = 12,
@@ -732,7 +762,9 @@ def _spectral_quadform(st: _Setup, bases: list, delta: float) -> np.ndarray:
         vals, U, lam_bar = basis
         for start in range(0, idx.size, tile):
             rows = idx[start : start + tile]
-            P = Z[start : start + tile].astype(np.float64) @ U
+            # U is already projected, so residual and raw rows are
+            # interchangeable except for cancellation near rank loss.
+            P = st.lg._repair_rows(rows, Z[start : start + tile].astype(np.float64)) @ U
             out[rows] = _spectral_values(st, rows, P, vals, lam_bar, delta)
     return out
 
@@ -756,7 +788,7 @@ def _spectral_calibration_quadform(st: _Setup, bases: list, delta: float, snps: 
         vals, U, lam_bar = basis
         for start in range(0, rows.size, tile):
             take = rows[start:start + tile]
-            P = st.lg._decode(take).astype(np.float64) @ U
+            P = st.lg._repair_rows(take, st.lg._decode(take).astype(np.float64)) @ U
             out[take] = _spectral_values(st, take, P, vals, lam_bar, delta)
     return out
 
@@ -953,17 +985,40 @@ def _warn_calibration_spread(cv, denominator: str, method: str) -> None:
             "denominator='spectral'", RuntimeWarning, stacklevel=3)
 
 
+def _loco_diagnostics(st, cal, method):
+    """Compare two models of the variance of the infinitesimal LOCO score."""
+    fraction = st.lg.m_group / st.lg.m
+    c, alt = cal.get("c_constant", cal["c"]), cal["c_omitted"]
+    # Spread measures heterogeneity between markers. Even a small spread
+    # can conceal a common scale error when LOCO excludes substantial signal.
+    if abs(alt - c) > 0.05 * c:
+        warnings.warn(
+            f"{method}: the largest LOCO group contains {fraction.max():.1%} of markers. "
+            f"Treating omitted genetic variance as independent noise changes the "
+            f"infinitesimal calibration constant from {c:.3g} to {alt:.3g}. "
+            "Check null markers on simulated traits with effects elsewhere or compare "
+            "with exact LOCO refits. This sensitivity check does not adjust p-values.",
+            RuntimeWarning, stacklevel=3)
+    return {"loco_omitted_fraction": fraction, "calibration_constant": c,
+            "calibration_omitted": alt}
+
+
 def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
              denominator: str = "constant", n_spectral="auto",
              cg_tol: float = 1e-6, slq_tol: float = 1e-6, random_state: int = 0,
              block: int = 4096, trait_batch_size: int = 8) -> GwasResult | list[GwasResult]:
     """BOLT-style inf (mixmogam): infinitesimal mixed-model association with LOCO, after BOLT-LMM-inf.
 
+    ``random_state`` (default 0) seeds REML probes, the spectral basis and calibration SNPs.
+
     Steps 1a-1b of Loh et al. (2015): variance components on all SNPs (not
     refitted per LOCO group, BOLT's default), V_{-g}^{-1} y for every LOCO
     group by batched conjugate gradients, the retrospective statistic for
     every SNP, and the calibration constant from exact prospective
     statistics at ``n_calibration`` random SNPs. No n x n matrix is formed.
+    ``extra["calibration_omitted"]`` assesses sensitivity to treating each
+    group's marker share as independent omitted variance. Compare it with
+    ``extra["calibration_constant"]``. The check leaves inference unchanged.
     The Lanczos REML run stops once h2 has converged to ``slq_tol`` (at
     most 24 steps; 0 runs all 24; :meth:`mixmogam.lmm.LMM.fit`).
 
@@ -977,6 +1032,7 @@ def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 3
     solves and calibration. A fixed integer seed reproduces the probes and
     calibration SNP draws of separate calls.
     """
+    _validate_cg_tol(cg_tol)
     y = np.asarray(y, dtype=np.float64)
     many = y.ndim == 2 and y.shape[0] == gt.n_samples and y.shape[1] > 1
     if (isinstance(trait_batch_size, (bool, np.bool_))
@@ -1011,8 +1067,50 @@ def _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol, de
              "calibration": core["cal"]["c"], "calibration_cv": core["cal"]["cv"],
              "calibration_ratios": core["cal"]["ratios"],
              "spectral_k": core["cal"].get("k"),
-             "cg_iterations": core["cg_iterations"]}
+             "cg_iterations": core["cg_iterations"], **_loco_diagnostics(st, core["cal"], "bolt-inf")}
     return _result(st, gt, core["chi2"], core["beta_z"], core["se_z"], extra)
+
+
+def _bolt_grid(grid):
+    try:
+        values = np.asarray(grid)
+    except ValueError as exc:
+        raise ValueError("grid must contain (f2, p) pairs") from exc
+    if (values.ndim != 2 or not len(values) or values.shape[1] != 2
+            or values.dtype.kind not in "iuf" or not np.isfinite(values).all()
+            or np.any((values[:, 0] < 0) | (values[:, 0] > 1))
+            or np.any((values[:, 1] <= 0) | (values[:, 1] >= 1))):
+        raise ValueError("grid must contain finite (f2, p) pairs with 0 <= f2 <= 1 and 0 < p < 1")
+    points = [tuple(row) for row in values.tolist()]
+    if (0.5, 0.5) not in points:
+        points.insert(0, (0.5, 0.5))
+    return points
+
+
+def _bolt_cv_targets(st, folds, n_folds, n_grid):
+    """Fit the nuisance regression on training rows and apply it to all rows."""
+    Q = st.lg.Q
+    n, q = Q.shape
+    transform = np.empty((n_folds, q, q))
+    targets = np.empty((n, n_folds * n_grid))
+    for f in range(n_folds):
+        train = folds != f
+        if train.sum() <= q:
+            raise ValueError("each BOLT training fold must leave residual degrees of freedom")
+        if q == 1:  # intercept
+            transform[f, 0, 0] = np.sqrt(n / train.sum())
+            residual = st.y - st.y[train].mean()
+        else:
+            # Q is just a well-conditioned basis for the common design.
+            # Fit only training outcomes. Reuse its small change of basis
+            # to project every marker from the same fold's products.
+            basis, R = linalg.qr(Q[train], mode="economic")
+            if np.linalg.matrix_rank(R, tol=n * np.finfo(float).eps) < q:
+                raise ValueError("covariates must have full rank in each BOLT training fold")
+            transform[f] = linalg.solve_triangular(R, np.eye(q))
+            residual = st.y - Q @ (transform[f] @ (basis.T @ st.y[train]))
+        targets[:, f::n_folds] = residual[:, None]
+    return targets, transform
 
 
 def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
@@ -1023,6 +1121,8 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
          random_state: int = 0, block: int = 4096, rust: bool = False) -> GwasResult:
     """BOLT-LMM: Gaussian-mixture (non-infinitesimal) association with LOCO.
 
+    ``random_state`` (default 0) seeds REML probes, calibration SNPs and fold assignment.
+
     ``rust=True`` runs the mixture's coordinate sweeps in the optional Rust
     backend (:mod:`mixmogam._rust`); results agree with the default sweeps
     to rounding.
@@ -1030,8 +1130,14 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     Steps 2a-2b of Loh et al. (2015) on top of :func:`bolt_inf`. The prior
     is p N(0, (1 - f2) s2 / p) + (1 - p) N(0, f2 s2 / (1 - p)) with
     s2 = vg / M (total prior variance fixed by the REML fit); (f2, p) is
-    chosen by ``n_folds``-fold cross-validated prediction over ``grid``. The
-    mixture is used only when its CV prediction R^2 beats the
+    chosen by ``n_folds``-fold cross-validated prediction over ``grid``.
+    If absent, the infinitesimal reference (0.5, 0.5) is prepended to the
+    evaluated grid reported in ``extra["cv_grid"]``. Both phenotype and
+    marker regressions on covariates are trained within each split.
+    Pooled held-out R^2 uses the training-fitted covariate-only predictor
+    as its baseline. This is internal tuning, as genotype standardization
+    and REML variance components are shared across folds.
+    The mixture is used only when its CV prediction R^2 beats the
     infinitesimal model's by the relative margin ``min_cv_gain``. This is
     mixmogam's rule, not BOLT-LMM's: BOLT-LMM v2.5 requires a 1% relative
     reduction in prediction MSE on the first CV fold (``predBoostMin``,
@@ -1056,6 +1162,22 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     structure-aware factor kappa_j of the infinitesimal model before the
     calibration, and calibrates against the structure-aware BOLT-LMM-inf.
     """
+    _validate_cg_tol(cg_tol)
+    if (not isinstance(n_folds, (int, np.integer)) or isinstance(n_folds, (bool, np.bool_))
+            or not 2 <= n_folds <= gt.n_samples):
+        raise ValueError("n_folds must be an integer between 2 and the sample count")
+    n_folds = int(n_folds)
+    for key, value in (("ld_window_bp", ld_window_bp), ("vb_max_iter", vb_max_iter)):
+        if (not isinstance(value, (int, np.integer)) or isinstance(value, (bool, np.bool_))
+                or value < 0):
+            raise ValueError(f"{key} must be a nonnegative integer")
+    for key, value in (("vb_tol", vb_tol), ("min_cv_gain", min_cv_gain)):
+        if (not isinstance(value, (int, float, np.integer, np.floating))
+                or isinstance(value, (bool, np.bool_)) or not np.isfinite(value)):
+            raise ValueError(f"{key} must be finite")
+    if vb_tol < 0:
+        raise ValueError("vb_tol must be nonnegative")
+    grid = _bolt_grid(grid)
     _require_rust(rust)
     rng = np.random.default_rng(random_state)
     st = _setup(y, gt, X, max_loco_groups, block)
@@ -1070,26 +1192,31 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
 
     # Step 2a: cross-validated choice of (f2, p)
     folds = rng.permutation(n) % n_folds
+    targets, transform = _bolt_cv_targets(st, folds, n_folds, len(grid))
     eng = VBEngine(st.lg, folds=folds, gram_cache_bytes=gram_cache_bytes, gram_cache_dir=gram_cache_dir,
-                   _warn_on_partial=True, rust=rust)
+                   _warn_on_partial=True, rust=rust, _fold_transform=transform)
     P = len(grid) * n_folds
     col_fold = np.tile(np.arange(n_folds), len(grid))
     prior = np.array([prior_row(*grid[c // n_folds]) for c in range(P)])
-    cv = eng.fit(np.repeat(st.y_p[:, None], P, axis=1), col_fold, np.full(P, -1),
+    cv = eng.fit(targets, col_fold, np.full(P, -1),
                  PRIOR_MIXTURE, prior, np.full(P, fit.ve), max_iter=vb_max_iter, tol=vb_tol)
     pred = cv["prediction"]
     sse = np.zeros(len(grid))
-    for c in range(P):
-        test = folds == col_fold[c]
-        sse[c // n_folds] += float(np.sum((st.y_p[test] - pred[test, c]) ** 2))
-    mse = sse / n
-    r2 = 1.0 - mse / float(np.mean(st.y_p**2))
-    best = int(np.argmin(mse))
-    i_inf = grid.index((0.5, 0.5)) if (0.5, 0.5) in grid else None
-    r2_inf = r2[i_inf] if i_inf is not None else 0.0
+    null_ss = 0.0
+    for f in range(n_folds):
+        test = folds == f
+        baseline = targets[test, f]
+        null_ss += baseline @ baseline
+        sse += np.sum((baseline[:, None] - pred[test, f::n_folds])**2, axis=0)
+    if not null_ss > 0 or not np.isfinite(null_ss) or not np.isfinite(sse).all():
+        raise ValueError("BOLT cross-validation comparison unavailable for degenerate prediction errors")
+    r2 = 1.0 - sse / null_ss
+    best = int(np.argmin(sse))
+    r2_inf = r2[grid.index((0.5, 0.5))]
     use_mixture = r2_inf > 0 and (r2[best] - r2_inf) > min_cv_gain * r2_inf
     _warn_calibration_spread(inf["cal"]["cv"], denominator, "bolt")
     extra = {"method": "bolt", "effect_method": "bolt-inf", "denominator": denominator, **_fit_extra(fit),
+             **_loco_diagnostics(st, inf["cal"], "bolt"),
              "calibration_inf": inf["cal"]["c"], "calibration_cv": inf["cal"]["cv"],
              "calibration_ratios": inf["cal"]["ratios"], "spectral_k": inf["cal"].get("k"),
              "cv_grid": list(grid), "cv_r2": r2, "cv_best": grid[best],
@@ -1099,9 +1226,11 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
              "use_mixture": bool(use_mixture)}
     # The CV fit's (m, folds x grid) effects and (n, folds x grid) residuals,
     # predictions and masks are not needed once its scores are taken.
-    del cv, pred
+    del cv, pred, targets
     if not use_mixture:
-        extra["note"] = "mixture did not beat the infinitesimal model in CV; BOLT-style inf (mixmogam) statistics"
+        reason = ("infinitesimal CV R² was nonpositive" if r2_inf <= 0 else
+                  "mixture did not beat the infinitesimal model in CV")
+        extra["note"] = f"{reason}; BOLT-style inf (mixmogam) statistics"
         return _result(st, gt, inf["chi2"], inf["beta_z"], inf["se_z"], extra)
 
     # Step 2b: LOCO posterior-mean residuals and LD Score calibration
@@ -1525,6 +1654,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
           relatedness_options: Optional[dict] = None, rust: bool = False) -> GwasResult:
     """HRATT, the Heritability-weighted Residual Association Two-step Test.
 
+    ``random_state`` (default 0) seeds variance probes, marker draws and fold assignment.
+
     Elastic-net LOCO polygenic scores with retrospective tests. Inspired
     by LDAK-KVIK (Hof & Speed 2025) and following its technical
     documentation, but not LDAK-KVIK: variance fitting, the variational
@@ -1697,8 +1828,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     documented choice is ``"hm3"``; otherwise ``"auto"``. The subset keeps the
     full panel's LOCO groups, so a variant on chromosome c, model SNP or
     not, is tested against scores fitted without chromosome c's model
-    SNPs. A memory-mapped panel's subset is copied into memory (two bits
-    per call). ``None`` (default) fits stage 1 on every variant, unchanged.
+    SNPs. Subsets of mapped packed panels stay mapped on disk.
+    ``None`` (default) fits stage 1 on every variant, unchanged.
     Not available with ``denominator="spectral"`` (its per-variant factors
     exist only for model SNPs) or with the LDpred3 stage 1.
     ``model_snps_include`` adds variants to any subset (indices, a mask,
@@ -2011,8 +2142,13 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     At convergence the adjusted score reduces to
     z'a, a = w (y - mu) (w = 1 without weights). Check
     ``extra["null_converged"]`` before interpreting the retrospective test.
-    The genotype saddlepoint approximation applies above |z| =
-    ``spa_threshold`` (default 2; ``np.inf`` disables it). This variance
+    With missing calls the logistic null and test use the called samples.
+    For sparse markers with exchangeable case labels, a finite
+    ``spa_threshold`` enables conditional enumeration (see the quickstart).
+    Check ``n_exact`` and ``n_sparse_approx`` in ``extra``. Approximate
+    sparse tests can overreject. Otherwise the genotype saddlepoint applies
+    above |z| = ``spa_threshold`` (default 2). Use ``np.inf`` for normal
+    tails only. This variance
     does not trust the fitted probabilities, as the model-based variance
     sum mu (1 - mu) g~^2 does (design notes). Effects are one-step log odds
     ratios per counted allele, conditional on the score, not logistic MLEs.
@@ -2408,8 +2544,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                       "weighted and binary traits model allele frequencies by the covariates, "
                       "so include ancestry principal components among them. Close relatives "
                       "also make this test strong, and PCs do not correct them: if the samples "
-                      "include relatives, pass relatedness= (CLI --relatedness: a pedigree, a "
-                      "pair file or 'auto')",
+                      "include relatives, pass relatedness= (CLI --relatedness: a KING .kin0 "
+                      "file, sparse GCTA GRM prefix or 'auto')",
                       RuntimeWarning, stacklevel=2)
     design = st.w if (st.w is not None and st.v is not None) else None
     vc = _hratt_variance(st, struct, alphas, alpha_method, heritability_method, he_probes, rng,
@@ -2496,8 +2632,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                       "followed ancestry; include "
                       "ancestry principal components among the covariates. Close relatives "
                       "also make this test strong, and PCs do not correct them: if the samples "
-                      "include relatives, pass relatedness= (CLI --relatedness: a pedigree, a "
-                      "pair file or 'auto')",
+                      "include relatives, pass relatedness= (CLI --relatedness: a KING .kin0 "
+                      "file, sparse GCTA GRM prefix or 'auto')",
                       RuntimeWarning, stacklevel=2)
     if stage1 == "auto" and h2 > 0 and (weighted or struct["strong"]):
         # The LDpred3 candidate needs unweighted samples and no strong
@@ -2924,8 +3060,8 @@ def _model_snp_warnings(st: _Setup, st_full: _Setup, struct: dict, alpha: float,
                         f"z {struct['z']:.1f}, x h2 missed by the {k:,} model SNPs "
                         f"{info['h2_check']['h2_he_full'] - info['h2_check']['h2_he_subset']:.3f}). "
                         "Relatives share polygenic signal the subset's LOCO scores miss. If the "
-                        "samples include relatives, pass relatedness= (CLI --relatedness: a "
-                        "pedigree, a pair file or 'auto') so kappa_g corrects them, and include "
+                        "samples include relatives, pass relatedness= (CLI --relatedness: a KING .kin0 "
+                        "file, sparse GCTA GRM prefix or 'auto') so kappa_g corrects them, and include "
                         "ancestry principal components among the covariates for structure. "
                         "Otherwise enlarge model_snps (a 20% 'auto' subset or every variant) or "
                         "compare lambda_GC / the LD-score intercept with a full stage-1 run on "
@@ -3353,7 +3489,8 @@ def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_th
     variance, 1.04 with this one). Effects are one-step log odds ratios
     U / J per counted allele, with null-score uncertainty sqrt(V/lambda)/J.
     """
-    from mixmogam._binary import LocoNulls, score_pass
+    from mixmogam._binary import LocoNulls, SparseTails, called_tests, score_pass
+    from mixmogam._spa import _caller_level, _unavailable
 
     y = st.y_raw
     if cache is not None and "binary_fits" in cache:
@@ -3372,7 +3509,7 @@ def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_th
     U, J, A = sp["U"], sp["J"], sp["A"]
     w = np.ones(y.size) if st.w is None else st.w
     V = sp["zvar"] * fits.norms[st.lg.groups] * sp["rho"]
-    valid = (J > 0) & (V > 0) & (st.lg.zz > 0)
+    valid = (J > 0) & (V > 0) & (st.lg.zz > 0) & ~sp["masked"]
     lam_spa = lam
     lam_j = lam
     if rel is not None:
@@ -3394,17 +3531,35 @@ def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_th
         lam_j = lam_spa[st.lg.groups]
     with np.errstate(divide="ignore", invalid="ignore"):
         chi2_normal = np.where(valid, lam_j * U * U / V, np.nan)
-    p, chi2, n_spa, unavailable = _genotype_tails(st, A, U, V, chi2_normal, lam_spa, spa_threshold,
-                                                  n_threads, two_sided)
+    status = np.zeros(U.size, dtype=np.int8)
+    sparse = SparseTails(st, fits, lam, rel, extra, spa_threshold, two_sided)
+    exact = sparse.select(st.lg.mean, y, valid, lambda rows: st.lg.gt.G[:, rows].T)
+    p, chi2, n_spa, _ = _genotype_tails(st, A, U, V, chi2_normal, lam_spa, spa_threshold,
+                                         n_threads, two_sided, status=status, exact=exact)
     with np.errstate(divide="ignore", invalid="ignore"):
         beta_z = np.where(valid, U / J, np.nan)
         # Uncertainty of the null-score linearization, independent of the
         # choice of tail approximation. This is not a fitted logistic MLE.
         se_z = np.where(valid, np.sqrt(V / lam_j) / J, np.nan)
-    extra.update({"n_cases": int(y.sum()),
+    failed = False
+    if sp["masked"].any():
+        count, failed = called_tests(st, fits, sp["masked"], crossfit, lam, rel, kappa_floor,
+                                     spa_threshold, two_sided, n_threads, status, beta_z, se_z, p, chi2, sparse)
+        n_spa += count
+        if failed:
+            warnings.warn("Binary null fit unavailable on a called subset. Its tests are NaN.",
+                          RuntimeWarning, stacklevel=_caller_level())
+    unavailable = _unavailable(status)
+    if sparse.n_approx:
+        warnings.warn("Binary HRATT has sparse variants without exact conditional tests. "
+                      "Their approximate p-values can overreject. Check minor allele counts "
+                      "in cases and controls and validate hits under the sampling design.",
+                      RuntimeWarning, stacklevel=_caller_level())
+    extra.update({"n_exact": sparse.n_exact, "n_sparse_approx": sparse.n_approx,
+                  "n_cases": int(y.sum()),
                   "n_controls": int(y.size - y.sum()),
                   "prevalence": float(np.sum(w * y) / np.sum(w)),
-                  "null_converged": bool(all(f["converged"] for f in fits.models)),
+                  "null_converged": bool(not failed and all(f["converged"] for f in fits.models)),
                   "mu0_clipped": st.mu0_clipped, "offset_sd": fits.offset_sd,
                   "spa_threshold": float(spa_threshold), "spa_two_sided": two_sided,
                   "n_spa": n_spa, "spa_unavailable": unavailable,

@@ -177,7 +177,7 @@ def test_ld_scores_stream_windows_like_dense_projected_rows(packed):
     for j in range(lg.m):
         near = np.flatnonzero((c_ == c_[j]) & (np.abs(p_ - p_[j]) <= 5000))
         r2 = (Z[near] @ Z[j]) ** 2 / (norms[near] * norms[j])
-        assert ell[j] == pytest.approx(np.sum(r2 - (1 - r2) / (lg.n - 2)), rel=1e-10, abs=1e-12)
+        assert ell[j] == pytest.approx(np.sum(r2 - (1 - r2) / (lg.n - Q.shape[1] - 1)), rel=1e-10, abs=1e-12)
     # The other storage format gives identical scores.
     other = Genotypes(G[:, perm], chromosome=chrom[perm], position=pos[perm], packed=not packed)
     other = LocoGenotypes(other, groups, Q, block=64, dtype=np.float64)

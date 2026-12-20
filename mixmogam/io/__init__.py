@@ -48,6 +48,23 @@ def _resolve(path, format, mmap, hard_call_threshold, sample_path):
     return path, format
 
 
+def _genotype_files(path, format, sample_path=None):
+    """Files consumed by a reader for a resolved path or prefix."""
+    if format == "pgen":
+        from .pgen import _pvar_path
+
+        return path + ".pgen", _pvar_path(path), path + ".psam"
+    suffixes = {"plink": (".bed", ".bim", ".fam"), "eigenstrat": (".geno", ".snp", ".ind"),
+                "tped": (".tped", ".tfam")}
+    if format in suffixes:
+        return tuple(path + suffix for suffix in suffixes[format])
+    if format == "bgen" and sample_path is not None:
+        return path, sample_path
+    if format == "vcf" and Path(path + ".csi").is_file():  # pysam opens a BCF index if present
+        return path, path + ".csi"
+    return (path,)
+
+
 def _read(path, format, packed, mmap, hard_call_threshold, sample_path):
     if format == "plink":
         from .plink import read_plink

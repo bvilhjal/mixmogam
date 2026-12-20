@@ -7,6 +7,12 @@ which question each driver answers and what its evidence can support; read it
 before adding a driver or quoting a number. `python benchmarks/index.py`
 lists the archives.
 
+The [20 December checks](results/20261220-dev13-checks/README.md)
+compare detection on held-out panels at a common target null rejection
+rate, vary how much genetic variance is left out of each LOCO fit and
+measure the working allocations of a mapped HRATT scan. The summary
+can be reproduced from the panel records without fitting the models.
+
 The [16 December rerun](results/20261216-dev11-rerun/README.md) records
 the dev11 and LDAK 6.3 matched comparisons, the large-panel timing
 repeats, the sampling-weight and case-control checks and the exact

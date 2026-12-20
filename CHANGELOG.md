@@ -9,12 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Version 2.3.0.dev13 adds paired simulations of LOCO calibration and
+  detection at a common target error rate to the paper and supplement.
+  The [reproduction files](benchmarks/results/20261220-dev13-checks/README.md)
+  include the panel counts, bootstrap procedure and mapped step 2 check.
+- The quickstart now installs the development checkout and distinguishes
+  CLI pair files from Python pedigrees. It explains model-SNP disk usage.
+  Figure 4 distinguishes outcome selection from other designs and shows
+  panel-based uncertainty for rejection rates. Figures S1–S6 now retain
+  their 135 mm print size in the supplement.
+
 - Updated the paper, supplement and benchmark guide with the December
   dev11 rerun, including the matched LDAK-KVIK replay, exact REML timing
   pairs and weighted calibration checks. Archived the report inputs and
   figure source data.
 
 ### Added
+
+- `bolt-inf` and `bolt` report the omitted marker fraction by LOCO group
+  and how the calibration constant would change if the omitted variance
+  were independent noise. This diagnostic leaves the fitted test unchanged.
 
 - `gwas(method="exact", variance_solver="tridiagonal")` (opt-in) reduces
   each LOCO kinship to tridiagonal form once and runs the REML search on
@@ -28,6 +42,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source of its beta and se (`bolt-inf` under a mixture test).
 
 ### Fixed
+
+- HRATT step 1 owns the fitted phenotype. Reusing an input array no longer
+  changes an earlier fit. Step 2 checks chromosome labels in bounded slices
+  and groups markers by block.
+- Binary HRATT uses the same called samples for the fitted null, score
+  and tail. Sparse exchangeable tables use conditional enumeration.
+  Other sparse tests warn. Forced saddlepoint evaluation handles the center
+  and rejects invalid probabilities.
+- BOLT-style scans project nearly absorbed variants before rounding. Mixture
+  tuning fits covariate effects within training folds, always includes the
+  infinitesimal reference and uses residual degrees of freedom in LD scores.
+  Invalid folds, tolerances, prior grids and phenotype shapes fail early.
+- Power summaries accept masks or distinct indices and handle unsigned
+  positions. Concatenation preserves failure counts and rejects incompatible
+  trait, test and effect metadata.
+- BED readers check the entire payload against BIM and FAM even on prefix
+  reads. CLI scans check output aliases against genotype files and sidecars.
+  Model-SNP caches identify the open mapping. Interrupted LD cache
+  updates leave a complete entry or a miss. Older v2 LD entries rebuild.
 
 - Streamed stage-1 subsets (`model_snps_stream`, `--model-snps-stream`)
   work on Windows. A temporary subset is opened delete-on-close rather
@@ -833,7 +866,7 @@ results for analyses that pass `relatedness=`.
   of zero-scale components as a point mass at zero. Gaussian calculations
   avoid division by the prior variance and use `log1p` for small variances.
 
-The derivations and numerical limits are in [the design notes](docs/design.md#likelihood-and-prior-identities-3-november-2026-review).
+The derivations and numerical limits are in [the design notes](docs/design.md#likelihood-and-prior-identities).
 
 ### Added
 

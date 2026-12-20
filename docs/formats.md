@@ -33,6 +33,12 @@ directly when asked. VCF makes two sequential passes to size the output and
 PGEN/BGEN read bounded blocks; for repeated VCF analyses, convert once to
 BED.
 
+The PLINK 1 reader checks the complete BED length against the BIM and FAM
+counts, even when reading a prefix. A FAM with the wrong sample order or
+with a different count that occupies the same number of bytes per variant
+can still pass. Keep the three original files together and check sample IDs
+against the phenotype file.
+
 For a one-pass scan use `mixmogam.io.iter_genotypes(path, chunk_bytes=...)`
 and consume each block before requesting the next. BED maps its calls;
 PGEN, VCF/BCF and thresholded BGEN yield bounded hard-call blocks with

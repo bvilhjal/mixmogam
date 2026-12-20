@@ -659,3 +659,45 @@ def test_streamed_output_bounds_the_original_panel(data, tmp_path, monkeypatch):
     assert hratt_step2(fit, gt, chunk_bytes=17*row, out=out)["variants"] == len(want)
     assert max(writes) == 17 and sum(writes) == len(want)
     _assert_same(GwasResult.read_csv(out), want, rtol=1e-11)
+
+
+@pytest.fixture(params=["packed", "dense", "dosage"])
+def wide_step2_source(data, request):
+    G, gt, y, X = data
+    fit = hratt_step1(y, gt, X, heritability_method="he")
+    picks = np.resize(np.arange(M).reshape(4, -1).T.ravel(), 8192 + 19)
+    meta = dict(sample_ids=gt.sample_ids, chromosome=np.array(["chr1", "CHR2", "3", "4"])[picks // (M // 4)],
+                variant_ids=np.arange(picks.size))
+    calls = G[:, picks]
+    if request.param == "dosage":
+        values = calls.astype(float)
+        values[calls < 0] = np.nan
+        return fit, Dosages(values, **meta), 8 * N
+    packed = request.param == "packed"
+    return fit, Genotypes(calls, packed=packed, **meta), (N + 3) // 4 if packed else N
+
+
+def test_step2_groups_only_bounded_chromosome_slices(wide_step2_source, tmp_path, monkeypatch):
+    fit, source, row_bytes = wide_step2_source
+    unique = np.unique
+    step = 512
+
+    def bounded_unique(a, *args, **kwargs):
+        if np.shares_memory(a, source.chromosome):
+            limit = step if kwargs.get("return_inverse") else 8192
+            assert a.size <= limit, "step 2 must group chromosome labels in bounded slices"
+        return unique(a, *args, **kwargs)
+
+    monkeypatch.setattr(np, "unique", bounded_unique)
+    assert hratt_step2(fit, source, chunk_bytes=step * row_bytes,
+                       out=tmp_path / "out.tsv")["variants"] == source.n_variants
+
+
+def test_step2_preflights_late_unknown_chromosome_before_writing(wide_step2_source, tmp_path):
+    fit, source, row_bytes = wide_step2_source
+    source.chromosome[-1] = "CHR9"
+    out = tmp_path / "out.tsv"
+    out.write_bytes(b"existing results\n")
+    with pytest.raises(ValueError, match=r"chromosomes \['CHR9'\]"):
+        hratt_step2(fit, source, chunk_bytes=512 * row_bytes, out=out)
+    assert out.read_bytes() == b"existing results\n"
