@@ -83,7 +83,7 @@ jobs:
       # family_pins.py.
       - run: python -m pip install "git+https://github.com/bvilhjal/allelign@b5dac574b282035d5f7ddc6a234ad5df1db243b8"
       - run: python -m pip install "git+https://github.com/bvilhjal/PLDSC@55a27f8378b798d1ae53cf0dd58c3d4fec66647e"
-      - run: python -m pip install "git+https://x-access-token:${LDPRED3_TOKEN}@github.com/bvilhjal/ldpred3@19eba04bfbcef93aff0cb04b0432fb4d442de6fc"
+      - run: python -m pip install "git+https://x-access-token:${LDPRED3_TOKEN}@github.com/bvilhjal/ldpred3@acc7cfbb6a7852a2779268fc7204cbef7283b731"
         env:
           LDPRED3_TOKEN: ${{ secrets.LDPRED3_READ_TOKEN || secrets.LDPRED3_FOR_BIPRED }}
       - run: python -c "import ldpred3; print('ldpred3', ldpred3.__version__)"
