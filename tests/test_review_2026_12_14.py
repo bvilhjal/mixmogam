@@ -284,8 +284,11 @@ def test_m11_permutation_min_p_excludes_untestable_variants_and_flags_empty_pane
     # Adding a variant identical to covariate x must not alter the permutation distribution.
     with_collinear = permutation_min_p(lmm, Genotypes(np.column_stack([G, x])),
                                        n_perm=512, dtype=dtype, seed=11)
-    np.testing.assert_array_equal(with_collinear["max_fs"], base["max_fs"])
-    assert with_collinear["threshold_05"] == base["threshold_05"]
+    # The extra column can change the GEMM kernel, so compare to rounding
+    # (2e-15 seen in float64 on Linux CI).
+    rtol = 1e-12 if dtype == np.float64 else 1e-5
+    np.testing.assert_allclose(with_collinear["max_fs"], base["max_fs"], rtol=rtol, atol=0)
+    assert with_collinear["threshold_05"] == pytest.approx(base["threshold_05"], rel=rtol)
     # An entirely untestable panel must raise ValueError.
     with pytest.raises(ValueError, match="testable"):
         permutation_min_p(lmm, Genotypes(np.column_stack([x, np.ones(n, dtype=np.int8)])),
