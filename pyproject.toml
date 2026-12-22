@@ -68,7 +68,7 @@ markers = [
     "slow: heavier reference-oracle or simulation test",
     "integration: end-to-end pipeline test (e.g. bundled A. thaliana data)",
     "external: requires an external tool not installed in CI",
-    "numba: exercises or requires the Numba JIT path",
+    "numba: requires the Numba JIT path, or takes minutes without it",
 ]
 
 [tool.ruff]

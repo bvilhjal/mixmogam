@@ -87,6 +87,7 @@ def test_analysis_normalizes_sample_major_calls_once():
 
 @pytest.mark.parametrize("packed", [False, True])
 def test_uncached_operator_prepares_lookup_once(monkeypatch, packed):
+    pytest.importorskip("numba")  # the call-value lookup is the compiled path
     G = _calls(seed=94, n=23, m=57)
     gt = Genotypes(G, packed=packed)
     expected = realized_relationship(gt, dtype=np.float64)

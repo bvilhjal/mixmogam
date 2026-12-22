@@ -18,6 +18,8 @@ from mixmogam._loco import LocoGenotypes
 from mixmogam._vb import PRIOR_ENET, VBEngine
 from mixmogam.genotypes import Genotypes
 
+from .conftest import require_numba_threads
+
 
 def _packed(grams):
     rows, cols = np.triu_indices(grams.shape[-1])
@@ -361,8 +363,6 @@ def test_full_data_fit_after_joint_preparation_stores_the_full_slot():
 @pytest.mark.parametrize("q, weighted, packed", [(2, False, True), (3, True, False)])
 @pytest.mark.parametrize("budget", [1e9, 6e4])
 def test_parallel_joint_preparation_builds_the_same_grams(q, weighted, packed, budget):
-    from .conftest import require_numba_threads
-
     require_numba_threads(4)
     lg = _problem(np.float32, q, weighted, packed, n=137, m=611)
     serial = _pair(lg, budget)
@@ -389,6 +389,8 @@ def test_gram_workers_respect_the_scratch_budget(monkeypatch):
 
 @pytest.mark.parametrize("q, budget, threads", [(0, 0, 1), (3, 52000, 2)])
 def test_gram_spill_matches_memory_and_can_change_slots(tmp_path, q, budget, threads):
+    if threads > 1:
+        require_numba_threads(threads)
     lg = _problem(q=q, n=79, m=513)
     reference = _pair(lg, 1e9)
     stores = _pair(lg, budget, n_threads=threads, directory=tmp_path)

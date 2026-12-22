@@ -285,6 +285,7 @@ def test_bolt_mixture_gains_on_sparse_trait():
     assert np.median(bo.f_stat[null]) == pytest.approx(np.median(bi.f_stat[null]), rel=0.02)
 
 
+@pytest.mark.numba
 @pytest.mark.parametrize("method", ["hratt", "bolt"])
 def test_cv_and_loco_fit_state_is_released_after_use(small, monkeypatch, method):
     # Cross-validation effects (m x folds x grid) must be gone before the LOCO

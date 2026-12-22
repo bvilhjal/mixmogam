@@ -15,6 +15,7 @@ def _require_numba_threads(n=2):
 
 
 from mixmogam import _stream
+from mixmogam._fast import HAS_NUMBA
 from mixmogam._loco import LocoGenotypes
 from mixmogam._packed import PackedCalls
 from mixmogam.association import gwas
@@ -23,6 +24,13 @@ from mixmogam.genotypes import Genotypes
 from mixmogam.io.plink import read_plink, write_plink
 
 from tests.test_stage1_subset import ld_panel
+
+
+def _same_moments(a, b, name):
+    """Equal to the bit with Numba; NumPy's reductions round by order and shape."""
+    atol = 0 if HAS_NUMBA else 64 * np.finfo(b.dtype).eps * np.abs(b).max()
+    np.testing.assert_allclose(a, b, rtol=0, atol=atol, err_msg=name)
+
 
 pytestmark = pytest.mark.filterwarnings("ignore::RuntimeWarning")
 
@@ -153,8 +161,8 @@ def test_cache_detects_permuted_calls_with_identical_moments(tmp_path, monkeypat
     panels = [Genotypes(PackedCalls.pack(g) if packed else g) for g in (G, changed)]
     Q = np.ones((n, 1)) / np.sqrt(n)
     lgs = [LocoGenotypes(gt, np.zeros(m, int), Q) for gt in panels]
-    np.testing.assert_array_equal(lgs[0].mean, lgs[1].mean)
-    np.testing.assert_array_equal(lgs[0].sd, lgs[1].sd)
+    for name in ("mean", "sd"):
+        _same_moments(getattr(lgs[0], name), getattr(lgs[1], name), name)
     fp = _stream.panel_fingerprint(panels[1], idx)
     monkeypatch.setattr(_stream, "_CHUNK_BYTES", 1024)  # hash across many chunks
     assert _stream.panel_fingerprint(panels[1], idx) == fp
@@ -242,8 +250,8 @@ def test_moments_reuse_matches_preparation():
     b = LocoGenotypes(sub, groups[idx], Q, block=64, n_groups=3,
                       moments=(full.mean[idx], full.sd[idx], full._projection[idx], full.zz[idx]))
     for name in ("mean", "sd", "_projection", "zz", "_lut"):
-        assert np.array_equal(getattr(a, name), getattr(b, name)), name
-    assert a.trace == b.trace
+        _same_moments(getattr(a, name), getattr(b, name), name)
+    assert a.trace == pytest.approx(b.trace, rel=0 if HAS_NUMBA else 1e-13, abs=0)
     with pytest.raises(ValueError, match="moments"):
         LocoGenotypes(sub, groups[idx], Q, n_groups=3, moments=(full.mean, full.sd, full._projection, full.zz))
 

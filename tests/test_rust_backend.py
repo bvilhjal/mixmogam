@@ -209,7 +209,10 @@ def test_engine_fits_agree_and_rust_is_thread_invariant(panel, prior_type, dtype
     assert rust["iterations"] == default["iterations"]
     for key in ("beta", "resid", "prediction"):
         scale = np.abs(default[key]).max()
-        np.testing.assert_allclose(rust[key], default[key], rtol=0, atol=1e-9 * scale)
+        # float32 rows agree to float32 rounding, which depends on the runner's
+        # vector width: CI has seen 1.6e-8 of the scale.
+        atol = (1e-9 if dtype == np.float64 else 1e-6) * scale
+        np.testing.assert_allclose(rust[key], default[key], rtol=0, atol=atol)
     numba = pytest.importorskip("numba")
     if numba.config.NUMBA_NUM_THREADS >= 3:
         threaded = _fit(panel, prior_type, dtype, rust=True, n_threads=3, **opts)

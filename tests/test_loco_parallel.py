@@ -366,6 +366,7 @@ def test_wide_two_bit_decoder_matches_int8_decoding(monkeypatch, n, dtype, n_thr
     every row width, precision and thread count, whether float32 rows are
     8-byte aligned (16-byte copies) or not (8-byte copies); a strided output
     takes the per-sample kernel with the same values."""
+    pytest.importorskip("numba")  # both decoders are compiled kernels
     if n_threads > 1:
         require_threads(n_threads)
     from mixmogam import _standardize

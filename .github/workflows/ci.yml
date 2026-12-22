@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [master]
 
+# A new push cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   OPENBLAS_NUM_THREADS: "1"
   OMP_NUM_THREADS: "1"
@@ -12,24 +17,35 @@ env:
 
 jobs:
   test:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - python-version: "3.10"
-            extras: test,lint
-            dependencies: numpy==1.26.4 scipy==1.11.4
-          - python-version: "3.13"
+          - name: oldest versions (3.10)
+            python-version: "3.10"
+            extras: test,fast,lint
+            dependencies: numpy==1.26.4 scipy==1.11.4 numba==0.59.0 threadpoolctl==3.0.0
+          - name: newest versions (3.13)
+            python-version: "3.13"
             extras: test,fast,plot,hdf5,formats,bgen,lint
             dependencies: ""
+          # The NumPy fallbacks. Simulations that take minutes each in plain
+          # Python are marked numba and run in the two jobs above.
+          - name: without Numba (3.10)
+            python-version: "3.10"
+            extras: test,lint
+            dependencies: numpy==1.26.4 scipy==1.11.4 pytest-xdist
+            without: numba
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      # phensim (private, not on PyPI) is used only by benchmarks/, which
-      # CI does not run; the package and its tests do not import it
+      # phensim is used only by benchmarks/, which CI does not run; the
+      # package and its tests do not import it
       - run: python -m pip install -e ".[${{ matrix.extras }}]" ${{ matrix.dependencies }}
         env:
           # cbgen (the bgen extra) has no Python 3.13 wheels, so it builds
@@ -50,9 +66,12 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           NUMBA_NUM_THREADS: "5"
-        run: pytest -q -m "not slow and not integration and not external"
+        run: >-
+          pytest -q --durations=15 ${{ matrix.without && '-n 4' }}
+          -m "not slow and not integration and not external
+          ${{ matrix.without && 'and not numba' }}"
       - name: Slow and integration tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !matrix.without }}
         run: pytest -q -m "(slow or integration) and not external"
   external-gate:
     runs-on: ubuntu-latest

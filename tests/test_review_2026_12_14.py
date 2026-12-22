@@ -34,6 +34,7 @@ def _m1_stress_panel(seed: int, n: int, blocks: int, h: float):
     return gt, y, c > 1
 
 
+@pytest.mark.numba
 def test_m1_bolt_mixture_calibration_rejects_unstable_intercepts():
     # Rank-deficient / empty LDSC regression must not fabricate a finite intercept.
     degenerate = ldsc_intercept(np.array([1.0, 2.0, 3.0]), np.array([1.0, 1.0, 1.0]), 500)

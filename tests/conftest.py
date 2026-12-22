@@ -1,8 +1,14 @@
 import importlib.util
+import sys
 
+import numpy as np
 import pytest
 
 from mixmogam import _fast
+
+# Some layouts round alike to the bit on Accelerate only. NumPy's macOS wheels
+# link it from 2.0; the earlier ones, and other platforms, use OpenBLAS.
+ACCELERATE = sys.platform == "darwin" and int(np.__version__.split(".")[0]) >= 2
 
 
 @pytest.fixture

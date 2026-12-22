@@ -26,6 +26,7 @@ def _quiet(fn, *a, **k):
 # M1: random folds split families, and the relatives' phenotypes carry the
 # tested variant into each sample's LOCO score: effects shrink toward zero.
 # Family folds (the default) do not; p-values were calibrated either way.
+@pytest.mark.numba
 def test_family_folds_keep_effects_unattenuated_with_relatives():
     G, gt, y, pairs, causal = family_panel(seed=0, n_fam=150, kids=4, m=3000, n_causal=30,
                                            h2=0.6, c2=0.2)
@@ -75,6 +76,7 @@ def test_unrelated_relatedness_auto_keeps_random_folds():
 
 
 # GLS: the retrospective variance (MASTOR's construction) is the default.
+@pytest.mark.numba
 def test_gls_retrospective_variance_matches_its_formula():
     G, gt, y, pairs, causal = family_panel(seed=4, n_fam=80, kids=3, m=2000, n_causal=60, c2=0.3)
     kw = dict(relatedness=pairs, relatedness_correction="gls", random_state=1,

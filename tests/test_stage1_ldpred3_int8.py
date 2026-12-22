@@ -113,6 +113,7 @@ def test_quantize_matches_ldpred3():
 
 def test_hardcall_build_forms_no_float_sample_block(ldp):
     """(b) keeps O(k T + k^2) bytes: far below one n x k float32 block."""
+    pytest.importorskip("numba")  # the bound is the compiled kernel's
     G, gt = ld_panel(20000, 400, seed=4)
     G = _missing(G, 0.01, 3)
     lg = _lg(G, gt.chromosome, packed=True)

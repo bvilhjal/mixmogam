@@ -260,6 +260,7 @@ def test_cross_fitting_removes_the_attenuation_of_effects(panel):
     assert np.mean(crossfit.f_stat[causal]) > 0.9 * np.mean(in_sample.f_stat[causal])
 
 
+@pytest.mark.numba
 @pytest.mark.filterwarnings("ignore:variational fit did not converge")
 @pytest.mark.parametrize("seed", [11, pytest.param(12, marks=pytest.mark.slow)])
 def test_strong_structure_refits_each_group(seed, monkeypatch):

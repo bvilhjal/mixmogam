@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from mixmogam._fast import HAS_NUMBA
 from mixmogam.association import gwas
 from mixmogam.cli import main
 from mixmogam.genotypes import Dosages, Genotypes
@@ -43,6 +44,8 @@ def _fields(res):
 
 
 def _assert_same(a, b, rtol=0.0):
+    if not HAS_NUMBA:  # NumPy's reductions round by block shape
+        rtol = max(rtol, 3e-12)
     for name, x in _fields(a).items():
         y = _fields(b)[name]
         if rtol == 0.0:
@@ -411,7 +414,9 @@ def test_cli_save_step1_and_step2_match_gwas(data, tmp_path, monkeypatch):
     assert main(["gwas", *common, "--pheno-name", "t1", "--save-step1", str(tmp_path / "t1.npz"),
                  "--out", str(tmp_path / "both.tsv"), "--chunk-mb", "0.02"]) == 0
     assert max(writes) < M and sum(writes) == M
-    assert (tmp_path / "ref.tsv").read_bytes() == (tmp_path / "both.tsv").read_bytes()
+    if HAS_NUMBA:
+        assert (tmp_path / "ref.tsv").read_bytes() == (tmp_path / "both.tsv").read_bytes()
+    _assert_same(GwasResult.read_csv(tmp_path / "both.tsv"), GwasResult.read_csv(tmp_path / "ref.tsv"))
     assert main(["gwas", *common, "--pheno-name", "t2", "--save-step1",
                  str(tmp_path / "t2.npz")]) == 0
     assert main(["step2", "--step1", str(tmp_path / "t1.npz"), str(tmp_path / "t2.npz"),
@@ -419,7 +424,7 @@ def test_cli_save_step1_and_step2_match_gwas(data, tmp_path, monkeypatch):
                  "--out", str(tmp_path / "s1.tsv.gz"), str(tmp_path / "s2.tsv.gz"),
                  "--chunk-mb", "0.02"]) == 0
     ref, got = GwasResult.read_csv(tmp_path / "ref.tsv"), GwasResult.read_csv(tmp_path / "s1.tsv.gz")
-    np.testing.assert_array_equal(got.p, ref.p)
+    _assert_same(got, ref)
     np.testing.assert_array_equal(got.variant_ids, ref.variant_ids)
     assert len(GwasResult.read_csv(tmp_path / "s2.tsv.gz")) == M
     assert main(["step2", "--step1", str(tmp_path / "t1.npz"), "--geno", str(tmp_path / "panel"),
@@ -444,6 +449,7 @@ def test_cli_save_step1_and_step2_match_gwas(data, tmp_path, monkeypatch):
 @pytest.mark.parametrize("scaled", [False, True])
 @pytest.mark.parametrize("n", [5, 203])
 def test_score_numerators_equal_the_decoded_products(packed, scaled, n):
+    pytest.importorskip("numba")  # None without a compiled kernel; callers decode
     rng = np.random.default_rng(n)
     m = 300
     G = rng.binomial(2, rng.uniform(0.02, 0.5, m), size=(n, m)).astype(np.int8)

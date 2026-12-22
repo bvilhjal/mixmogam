@@ -135,6 +135,7 @@ def test_by_group_options(two_groups, monkeypatch):
         association.gwas_by_group(y, gt, groups[1:])
 
 
+@pytest.mark.numba
 def test_by_group_relatedness_is_reindexed_per_group(two_groups):
     """Full-panel relatedness pairs apply to the group that owns them; they
     are never reinterpreted as another group's samples (review F1)."""

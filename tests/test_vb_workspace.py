@@ -1,6 +1,5 @@
 """Prepared VB workspaces preserve the dense equations across repeated fits."""
 
-import sys
 from types import SimpleNamespace
 import weakref
 
@@ -11,6 +10,8 @@ from mixmogam._loco import LocoGenotypes
 from mixmogam._vb import PRIOR_ENET, PRIOR_MIXTURE, VBEngine
 from mixmogam import _vb
 from mixmogam.genotypes import Genotypes
+
+from .conftest import ACCELERATE
 
 
 def _old_gram(Z, folds):
@@ -217,7 +218,7 @@ def _assert_same_fit(actual, expected, ulp_tolerant=False):
     assert actual["converged"] is expected["converged"]
     assert actual["iterations"] == expected["iterations"]
     for key in ("beta", "resid", "prediction"):
-        if ulp_tolerant and sys.platform != "darwin":
+        if ulp_tolerant and not ACCELERATE:
             # A few-ulp tolerance for comparisons whose two sides may take
             # different BLAS routes for one column (GEMV in one, GEMM in the
             # other); OpenBLAS rounds those apart by a few float64 ulps
@@ -233,7 +234,7 @@ def _assert_same_fit(actual, expected, ulp_tolerant=False):
     # difference in the coefficients reaches ~3e-11 of it; the ulp-tolerant
     # comparison allows 1e-9 relative, still far below anything that could
     # move a convergence decision (tol 1e-12, iterations are checked above).
-    rtol = 1e-9 if ulp_tolerant and sys.platform != "darwin" else 1e-14
+    rtol = 1e-9 if ulp_tolerant and not ACCELERATE else 1e-14
     np.testing.assert_allclose(actual["rel_change"], expected["rel_change"], rtol=rtol, atol=0)
     if expected["mask"] is None:
         assert actual["mask"] is None

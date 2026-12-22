@@ -102,7 +102,7 @@ def test_child_environment_without_a_limit_removes_every_limit(monkeypatch):
 
 
 def test_blocked_import_hides_the_package_and_restores_it():
-    import numba  # the installed package, present in this environment
+    numba = pytest.importorskip("numba")  # needs an installed package to hide
 
     with harness.blocked_import("numba"):
         with pytest.raises(ImportError):

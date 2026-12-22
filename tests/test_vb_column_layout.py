@@ -8,7 +8,6 @@ are identical there; other BLAS builds may round the transposed GEMMs apart.
 The dense oracle of tests/test_vb_workspace.py pins the sample-major layout.
 """
 
-import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -18,7 +17,7 @@ from mixmogam import _fast, _vb
 from mixmogam._loco import LocoGenotypes
 from mixmogam.genotypes import Genotypes
 
-EXACT = sys.platform == "darwin"
+from .conftest import ACCELERATE as EXACT
 
 
 def _sample_major(monkeypatch, *modules):
@@ -85,7 +84,8 @@ def test_column_refresh_matches_sample_major_refresh(monkeypatch, numpy_fallback
     # Four columns per pass, each summed in sample order: the same bits.
     np.testing.assert_array_equal(columns[0], R.T)
     np.testing.assert_array_equal(columns[1], work.T)
-    np.testing.assert_array_equal(columns[3], change)
+    # NumPy's einsum may round the fallback's sums by memory layout.
+    np.testing.assert_allclose(columns[3], change, rtol=0 if numba else 1e-14, atol=0)
     for c, f in enumerate(col_fold):
         held = folds == f if folded else np.zeros(n, dtype=bool)
         np.testing.assert_array_equal(columns[0][c, held], initial[held, c])

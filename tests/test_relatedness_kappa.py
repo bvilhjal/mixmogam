@@ -89,6 +89,7 @@ def test_no_pairs_is_byte_identical_to_none(fam):
 
 
 # 3. calibration (quantitative), 5% and full stage 1
+@pytest.mark.numba
 @pytest.mark.parametrize("subset", [True, False])
 def test_nuclear_families_calibrated(fam, subset):
     G, gt, y, pairs, causal, sub = fam
@@ -105,6 +106,7 @@ def test_nuclear_families_calibrated(fam, subset):
 
 
 # 4. binary + SPA: per-group lambda_g = 1/kappa_g
+@pytest.mark.numba
 def test_binary_kappa_and_spa():
     G, gt, y, pairs, causal = family_panel(seed=2, prevalence=0.2)
     sub = np.sort(np.random.default_rng(3).choice(gt.n_variants, gt.n_variants // 20,
@@ -129,6 +131,7 @@ def test_binary_kappa_and_spa():
 
 
 # P2: c_X on the binary and weighted paths (family-level covariates make it large)
+@pytest.mark.numba
 @pytest.mark.parametrize("path", ["binary", "weighted"])
 def test_cx_on_binary_and_weighted_paths(path):
     G, gt, y, pairs, causal = family_panel(seed=2, prevalence=0.2 if path == "binary" else None)
@@ -171,6 +174,7 @@ def test_covariates_cx(fam):
 
 
 # 6. unrelated samples
+@pytest.mark.numba
 def test_unrelated_samples_unchanged():
     G, gt, y, pairs, causal = family_panel(seed=6, kids=0, n_fam=600)
     # Isolate the kappa effect: even unrelated panels can have false KING
@@ -183,6 +187,7 @@ def test_unrelated_samples_unchanged():
 
 
 # 6c. noise-floor guard
+@pytest.mark.numba
 def test_king_noise_floor_raises_threshold(fam):
     G, gt, y, pairs, causal, sub = fam
     res = king_pairs(gt, np.arange(1000), 0.025)
@@ -357,6 +362,7 @@ def test_gls_is_opt_in_and_api_errors(fam):
 
 # With random folds, relatives keep the per-group LOCO refit; without it
 # the joint cross-fit leaks into in-model null SNPs (household c2).
+@pytest.mark.numba
 def test_relatives_keep_loco_refit_in_model_nulls_calibrated():
     G, gt, y, pairs, causal = family_panel(seed=0, n_fam=200, kids=4, m=8000, c2=0.3, h2=0.5)
     rnd = {"crossfit_folds": "random"}
@@ -370,6 +376,7 @@ def test_relatives_keep_loco_refit_in_model_nulls_calibrated():
     assert _null_mean(on, causal) < 1.02
 
 
+@pytest.mark.numba
 def test_loco_refit_option_and_no_close_pairs():
     G, gt, y, pairs, causal = family_panel(seed=6, kids=0, n_fam=300, m=4000)
     far = (np.array([0, 2]), np.array([1, 3]), np.array([0.04, 0.03]))  # phi <= 0.025
@@ -401,6 +408,7 @@ def test_unrelated_set_threshold_and_min_size():
     assert s["on"].startswith("all") and s["n_unrelated"] < 100
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
+        warnings.filterwarnings("ignore", message="two-step methods without Numba")
         r2 = hratt(y, gt, relatedness=pairs, random_state=1, model_snps_h2_check=False,
                    relatedness_options={"unrelated_min_n": 10})
     assert r2.extra["structure"]["on"] == "unrelated"
@@ -448,6 +456,7 @@ def test_external_kinship_on_model_snps_warns(tmp_path, fam):
 
 
 # P5: strong structure, kappa active, no covariates -> louder warning / opt-in error
+@pytest.mark.numba
 def test_structure_without_pcs_warns_or_errors():
     rng = np.random.default_rng(5)
     n, m = 800, 4000
@@ -498,6 +507,7 @@ def test_structure_without_pcs_warns_or_errors():
 
 # (i) loco_refit='auto' (random folds) needs evidence of relatives: supplied
 # pairs count from one pair, KING-auto pairs need >= 1% of samples related.
+@pytest.mark.numba
 def test_refit_evidence_king_auto_needs_min_related_fraction():
     G, gt, y, pairs, causal = family_panel(seed=7, kids=0, n_fam=300, m=4000, n_causal=100)
     from mixmogam import Genotypes
@@ -531,6 +541,7 @@ def test_refit_evidence_king_auto_needs_min_related_fraction():
 
 
 # (v) family folds: the default since 2.3.0, no refit, in-model nulls calibrated
+@pytest.mark.numba
 def test_family_folds_default_calibrated_without_refit():
     G, gt, y, pairs, causal = family_panel(seed=0, n_fam=200, kids=4, m=8000, c2=0.3, h2=0.5)
     r = _run(y, gt, relatedness=pairs)
@@ -563,6 +574,7 @@ def test_family_folds_fall_back_when_a_family_is_too_large():
 
 # (iv) carrier families: distinct families among minor-allele carriers for
 # variants below carrier_families_p, flagged at <= 3
+@pytest.mark.numba
 def test_carrier_families_column_and_flag(tmp_path):
     G, gt, y, pairs, causal = family_panel(seed=2, n_fam=100, kids=3, m=3000, n_causal=100,
                                            prevalence=0.2)
