@@ -100,9 +100,9 @@ jobs:
       # Pinned to the family set: allelign, the pldsc commit ldpred3 needs
       # (pldsc is not on PyPI) and ldpred3. Move them with agent-skills'
       # family_pins.py.
-      - run: python -m pip install "git+https://github.com/bvilhjal/allelign@39a76b06147816edb9a5e42caada8050cc582ca2"
+      - run: python -m pip install "git+https://github.com/bvilhjal/allelign@3f335de8b9c0f86ee0f61fef1a21f017b66f526c"
       - run: python -m pip install "git+https://github.com/bvilhjal/PLDSC@55a27f8378b798d1ae53cf0dd58c3d4fec66647e"
-      - run: python -m pip install "git+https://x-access-token:${LDPRED3_TOKEN}@github.com/bvilhjal/ldpred3@9e40121a959b9957b09cfd8fb6521c643d41546f"
+      - run: python -m pip install "git+https://x-access-token:${LDPRED3_TOKEN}@github.com/bvilhjal/ldpred3@993afc30fb5cf24c563945f684561441f4c5d765"
         env:
           LDPRED3_TOKEN: ${{ secrets.LDPRED3_READ_TOKEN || secrets.LDPRED3_FOR_BIPRED }}
       - run: python -c "import ldpred3; print('ldpred3', ldpred3.__version__)"
