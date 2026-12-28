@@ -95,6 +95,7 @@ def test_hratt_rust_threads_independent_of_numba(panel, calls, monkeypatch, has_
     y, gt = panel
     monkeypatch.setattr(_vb, "HAS_NUMBA", has_numba)
     monkeypatch.setattr(_vb, "config", SimpleNamespace(NUMBA_NUM_THREADS=1), raising=False)
+    monkeypatch.setattr(_vb, "_blocktime", False)  # do not ask Numba, which may be absent, for its OpenMP runtime
     variance = twostep._hratt_variance
     monkeypatch.setattr(twostep, "_hratt_variance", lambda *a, **kw: {**variance(*a, **kw), "h2": 0.3})
     opts = dict(method="hratt", rust=True, alphas=(-0.25,), grid=[(0.5, 0.5)],
