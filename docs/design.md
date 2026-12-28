@@ -115,7 +115,7 @@ subspace. For independent Rademacher vectors z_b, equation (2) estimates
 only the departure from the identity contribution:
 
 \[
-\widehat{\operatorname{tr}f(A)}
+\widehat{\mathrm{tr}f(A)}
 = r f(1)+\frac1B\sum_{b=1}^{B}(Pz_b)^T
   \{f(A)-f(1)I\}(Pz_b). \tag{2}
 \]
@@ -388,7 +388,7 @@ self-prediction without making scores independent of held-out outcomes. In the
 pilots, it reduced effect attenuation and extreme null offsets.
 
 The [paired comparison](../report/mixmogam_supplement.pdf) gives the effects
-with and without outcome selection in Table S17. Under outcome selection
+with and without outcome selection in Table S18. Under outcome selection
 (S3) unweighted HRATT was 8.2% low and weighted HRATT was 5.4% low
 (MCSE 2.1), failing criterion F1.
 The REML median of 0.10 (up to 1.0) is archived in
@@ -772,7 +772,10 @@ with both denominators, strong structure) the split gave `hratt`'s values
 bitwise on the same panel, and after saving, shuffling samples, adding
 samples and splitting the panel per chromosome into 37-variant blocks,
 bitwise for the projection-only tests and within 3e-12 relative where BLAS
-products of other shapes round apart (weighted, binary, GLS).
+products of other shapes round apart (weighted, binary, GLS). For
+`denominator="marker"` the state also holds each person's stratum and the
+residual products of Equation (7). Its files have format version 2, which
+earlier releases refuse to load.
 
 Two quantities are defined over variants rather than per variant. Lambda
 under strong structure is calibrated on the step-1 panel's statistics, as
@@ -930,7 +933,7 @@ $f$ of genetic variance as independent noise. For $H=K_{-g}+(v_e/v_g)I$
 and $v=H^{-1}z$ in the covariate-residual space, the score variance is
 
 $$
-\operatorname{Var}(v^\top y\mid z,K_{-g})
+\mathrm{Var}(v^\top y\mid z,K_{-g})
 = (1-f)v_g z^\top v + f(v_g+v_e)\lVert v\rVert^2 . \tag{5}
 $$
 
@@ -961,11 +964,11 @@ while holding the LOCO residual fixed. Let $Q$ be an orthonormal basis for
 the design including the intercept and $P=I-QQ^\top$. Let $z_j$ and $w_g$
 be the projected genotype and LOCO residual, respectively. If the null
 genotype has projected mean zero and covariance $\sigma_j^2 PRP$, its
-expected squared length is $\sigma_j^2\operatorname{tr}(PR)$. The score
+expected squared length is $\sigma_j^2\mathrm{tr}(PR)$. The score
 variance is $\sigma_j^2 w_g^\top Rw_g$. Substituting the observed length gives
 
 $$
-T_j=\frac{(z_j^\top w_g)^2\,[n-\operatorname{tr}(Q^\top RQ)]}
+T_j=\frac{(z_j^\top w_g)^2\,[n-\mathrm{tr}(Q^\top RQ)]}
               {(z_j^\top z_j)(w_g^\top Rw_g)}. \tag{6}
 $$
 
@@ -974,7 +977,7 @@ in memory gives Equation (6). With external pairs $R$ has a unit diagonal
 and off-diagonal entries twice the kinship coefficient. The existing sparse
 HRATT calculation supplies the group multiplier $s_g$ on the raw variance,
 the product of $w_g^\top Rw_g/\lVert w_g\rVert^2$ and
-$(n-\mathrm{rank}(Q))/\operatorname{tr}(PR)$. The constant fit still
+$(n-\mathrm{rank}(Q))/\mathrm{tr}(PR)$. The constant fit still
 supplies the effect estimates. Multiplying its standard errors by
 $\sqrt{s_g/c}$ makes their squared Wald statistics agree with Equation (6).
 This needs no further genotype pass or linear solve. Estimating pairs is
@@ -987,6 +990,98 @@ marker. Residual ancestry, omitted pairs, LD with causal markers and
 misspecified genotype covariance can violate the assumptions. Even well
 calibrated null p-values do not establish unbiased effects. See the
 [validation](../benchmarks/results/20261228-retrospective/README.md).
+
+### Marker-specific calibration
+
+Equation (6) assumes one genotype variance per marker. If a marker varies
+mainly in one ancestry group, the residuals in that group should carry
+more weight in its score variance. For `denominator="marker"` let $x_j$
+contain allele counts, with missing calls filled by the marker mean.
+Assume $P\,\mathrm E(x_j)=0$ after adjusting the mean for ancestry. Write
+$v_{ja}$ for the variance in stratum $a$ and $S_j$ for the diagonal matrix
+with entry $\sqrt{v_{ja}}$ for each person in that stratum. With $w_g$
+held fixed and $R$ as in Equation (6), the working model gives
+
+$$
+\mathrm{Cov}(x_j)=S_j R S_j,\qquad
+D_j=\mathrm{Var}(x_j^\top w_g)
+   =\sum_{a,b}\sqrt{v_{ja}v_{jb}}\,w_{ga}^\top R_{ab}w_{gb}. \tag{7}
+$$
+
+Here $w_{ga}$ selects people in $a$. A relative pair contributes twice
+kinship times the product of the two genotype standard deviations to the
+covariance, even across strata. Within a stratum of size $n_a$, relatedness
+increases the variance of the sample mean. Allowing for that when we
+center the counts gives the estimate
+
+$$
+\widehat v_{ja} =
+\frac{\sum_{i\in a}(x_{ij}-\bar x_{ja})^2}
+     {n_a-1-(2/n_a)\sum_{\substack{i,k\in a\\ i<k}} R_{ik}}. \tag{8}
+$$
+
+One additional pass over hard calls supplies Equation (8). The residual
+products in Equation (7) are shared across markers in each LOCO group.
+The test uses $(x_j^\top w_g)^2/\widehat D_j$ with an approximate
+$\chi^2_1$ reference. A zero denominator leaves the test and standard
+error undefined. The effect estimate of `bolt-inf` still uses the constant
+calibration.
+
+HRATT uses Equation (7) with its own LOCO residuals. The variance then
+replaces lambda and kappa_g, and effects are the unscaled slopes.
+Sofer et al. ([2021](https://doi.org/10.1038/s41467-021-23655-2)) describe
+the same problem from the phenotype side as variance stratification. The
+correction concerns the variance of the score. Its tails can still be
+heavier than those of $\chi^2_1$ (next section).
+
+`variance_groups` requires group contrasts in the mean model.
+`variance_axis` keeps the axis continuous in the mean and uses rank bins
+for variance only. The common mean within a bin is then approximate.
+Small bins give noisy estimates, differential missingness can alter the
+within-bin variance, and estimated ancestry can leave residual structure.
+Genotype variation that the covariates explain within a stratum stays in
+Equation (8) and makes the test conservative.
+See the [examples](quickstart.md#experimental-marker-specific-calibration)
+and [validation plan](../benchmarks/marker_plan.md).
+
+### Rank-based normal scores
+
+The score of a variant with one carrier is that person's residual. If the
+residuals have heavier tails than a normal distribution, $\chi^2_1$
+understates how large such a score can be. `transform="rank-normal"`
+bounds the residuals before any model is fitted. Let $h$ replace a vector
+by the normal scores of its ranks,
+$h(v)_i=\Phi^{-1}\left(\frac{\mathrm{rank}(v_i)-3/8}{n+1/4}\right)$, with ties sharing
+their mean rank, and let $P$ project out the covariates.
+From the trait $y$ compute
+
+$$
+r=P\,h(y),\qquad \tilde y=P\,h(r/\hat\sigma),\qquad
+\log\hat\sigma_i^2=a+s\,(q_i-\bar q)^\top\hat g. \tag{9}
+$$
+
+Ranking first keeps extreme values out of the covariate fit. The division
+puts groups with different trait variances on one scale, if the covariates
+$q_i$ tell them apart. The constant $a$ and the coefficients $\hat g$ come from
+a gamma likelihood for $r_i^2$. With equal variances the fitted log variances
+still scatter, with a sum of squares of about $\phi(k-1)$ for $k$ design
+columns and dispersion $\phi$. We set $s$ to one minus the ratio of that
+number to the observed sum of squares, or to zero if negative. The last
+projection adjusts the scores for the covariates again, as Sofer et al.
+([2019](https://doi.org/10.1002/gepi.22188)) recommend.
+
+The largest of $n$ normal scores is 3.4 for 2,000 people and 4.7 for
+500,000. A single carrier needs 5.45 for a p-value of $5\times10^{-8}$.
+Effects and heritability refer to $\tilde y$. The first ranking compresses
+the distance between groups with very different means. For a normal trait it
+cost 0.7% of the information if the sexes differed by 2 SD and 5% if they
+differed by 4 SD ([check](../benchmarks/results/20261228-rank-normal/information.csv)).
+The transform does not replace Equation (7), because the polygenic model can
+remove a different share of the variance in each group. With a pooled
+variance HRATT still rejected 1.48% and 0.57% of null rare variants private to
+the more and the less variable group at the 1% level. With Equation (7) it
+rejected 0.96% of both
+([simulations](../benchmarks/results/20261228-rank-normal/README.md)).
 
 ## Other analyses
 

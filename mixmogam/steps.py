@@ -44,6 +44,9 @@ __all__ = ["HrattStep1", "hratt_step1", "hratt_step2"]
 
 FORMAT = "mixmogam-hratt-step1"
 FORMAT_VERSION = 1
+# denominator="marker" has its own number. Version 1 readers would test it
+# against the pooled variance.
+FORMAT_MARKER = 2
 # Bytes of genotype storage (dosages: float64 values) per step-2 block.
 CHUNK_BYTES = 256 * 1024**2
 # Validate source metadata before scoring, independently of the genotype budget.
@@ -132,7 +135,8 @@ class HrattStep1:
             # Step 2 uses the stored LOCO residuals and the panel's Q.
             for name in ("y", "y_p", "X", "y_raw", "X_raw", "Q_raw"):
                 setup[name] = None
-        record = {"format": FORMAT, "format_version": FORMAT_VERSION, "mixmogam": __version__,
+        version = FORMAT_MARKER if self._state["correction"] == "marker" else FORMAT_VERSION
+        record = {"format": FORMAT, "format_version": version, "mixmogam": __version__,
                   "state": _encode(self._state, arrays, "state"),
                   "setup": _encode(setup, arrays, "setup"),
                   "panel": _encode(self._panel, arrays, "panel")}
@@ -148,9 +152,9 @@ class HrattStep1:
         with np.load(path, allow_pickle=False) as data:
             arrays = {key: data[key] for key in data.files}
         record = json.loads(arrays.pop("__record__").tobytes().decode())
-        if record.get("format") != FORMAT or record.get("format_version") != FORMAT_VERSION:
+        if record.get("format") != FORMAT or record.get("format_version") not in (FORMAT_VERSION, FORMAT_MARKER):
             raise ValueError(f"{path} is not a mixmogam HRATT step-1 file "
-                             f"(format {FORMAT!r} version {FORMAT_VERSION})")
+                             f"(format {FORMAT!r} version {FORMAT_VERSION} or {FORMAT_MARKER})")
         state = _decode(record["state"], arrays)
         setup_fields = _decode(record["setup"], arrays)
         setup_fields.pop("n_struct", None)  # retired within format 1
@@ -159,7 +163,7 @@ class HrattStep1:
         return cls(state, setup, panel)
 
 
-def hratt_step1(y, gt, X=None, **options) -> HrattStep1:
+def hratt_step1(y, gt, X=None, *, transform: Optional[str] = None, **options) -> HrattStep1:
     """Fit HRATT's step 1 (:func:`mixmogam.twostep.hratt`, same arguments)
     and return it for :func:`hratt_step2`.
 
@@ -169,15 +173,23 @@ def hratt_step1(y, gt, X=None, **options) -> HrattStep1:
     step 1 then fits on the subset of ``gt``. ``denominator="spectral"`` has
     per-variant factors only for step-1 variants and is not available.
     ``relatedness_correction="gls"`` with ``relatedness_options["denominator"]
-    = "gamma"`` fixes gamma here, on ``gt``'s variants.
+    = "gamma"`` fixes gamma here, on ``gt``'s variants. ``transform`` is that
+    of :func:`mixmogam.gwas`.
     """
     from mixmogam import twostep
+    from mixmogam.phenotypes import _transformed, _warn_extreme_value
 
     if options.get("denominator", "constant") == "spectral":
         raise ValueError("denominator='spectral' has per-variant factors only for the step-1 "
                          "panel; use mixmogam.twostep.hratt for it")
+    if transform is not None:
+        y = _transformed(y, X, transform, options)
     state, cache = twostep._hratt_stage1(y, gt, X, **options)
     st = cache["st_test"]
+    if transform is not None:
+        state["extra"]["transform"] = transform
+    elif not state["binary"] and not state["weighted"]:
+        _warn_extreme_value(st.y_raw, X)
     test_cache: dict = {}
     if state["correction"] == "gls" and state["rel_opt"]["denominator"] == "gamma":
         from mixmogam._relatedness import gls_gamma, gls_prepare
@@ -265,8 +277,8 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     use the ordinary hard-call scan. The ``packed`` option selects their storage.
 
     Hard calls get the statistics of :func:`~mixmogam.twostep.hratt`.
-    Dosages are tested for unweighted quantitative traits with the lambda or
-    kappa_g correction (binary, weighted and GLS tests need hard calls); the
+    Dosages are tested for unweighted quantitative traits with the lambda,
+    kappa_g or marker variance (binary, weighted and GLS tests need hard calls); the
     carrier-family columns of relatedness runs are NaN for them.
 
     Returns a :class:`~mixmogam.results.GwasResult` (a list, for a list of
@@ -538,7 +550,7 @@ class _Runner:
             st = f._state
             if st["binary"] or st["weighted"] or st["correction"] == "gls":
                 raise ValueError("dosages are tested for unweighted quantitative traits with the "
-                                 "lambda or kappa_g correction; use hard calls for binary, "
+                                 "lambda, kappa_g or marker variance; use hard calls for binary, "
                                  "weighted or GLS tests")
         index = self._sample_index(dos.sample_ids)
         n = max(ids.size for ids in self.ids)
@@ -642,16 +654,24 @@ def _dosage_test(fit: HrattStep1, Z: np.ndarray, mean, sd, zz, groups, bounds, m
     U[~(zz > 0)] = np.nan
     lam, sy, kap = state["lam"], state["sy"], state["kap_g"]
     ok = zz > 0
+    extra = fit.extra
+    correction = None if kap is None else kap[groups] * state["c_X"]
+    if state["correction"] == "marker":
+        from mixmogam._marker import _dosage_sd, variance_ratio
+
+        v = state["variance"]
+        correction = variance_ratio(_dosage_sd(Z, v["codes"], v["size"], v["df"]), v["energy"], groups,
+                                    np.where(ok, zz * wn[groups] / setup.n_eff, 0.0))
+        extra["calibration_by_variant"] = correction
     with np.errstate(divide="ignore", invalid="ignore"):
-        if kap is not None:
-            chi2 = U / (kap[groups] * state["c_X"])
+        if correction is not None:
+            chi2 = U / correction
             beta_z = np.where(ok, num / zz * sy, np.nan)
-            se_z = np.where(ok, sy * np.sqrt(wn[groups] * kap[groups] * state["c_X"] / (setup.n_eff * zz)), np.nan)
+            se_z = np.where(ok, sy * np.sqrt(wn[groups] * correction / (setup.n_eff * zz)), np.nan)
         else:
             chi2 = lam * U
             beta_z = np.where(ok, lam * num / zz * sy, np.nan)
             se_z = np.where(ok, sy * np.sqrt(lam * wn[groups] / (setup.n_eff * zz)), np.nan)
-    extra = fit.extra
     extra["dosage"] = True
     if state["rel"] is not None:  # carriers are not defined for dosages: the columns stay
         k = Z.shape[1]

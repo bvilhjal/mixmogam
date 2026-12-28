@@ -1,13 +1,14 @@
-"""Phenotype container with the v1 transformation suite."""
+"""Phenotype container with the v1 transformation suite, and a rank transform."""
 
 from __future__ import annotations
 
 from typing import Callable, Dict, Optional, Sequence
+import warnings
 
 import numpy as np
-from scipy import stats
+from scipy import linalg, special, stats
 
-__all__ = ["Phenotypes"]
+__all__ = ["Phenotypes", "rank_normal"]
 
 
 def _anscombe(x):
@@ -27,6 +28,105 @@ _TRANSFORMS: Dict[str, Callable] = {
     "anscombe": _anscombe,
     "arcsin_sqrt": _arcsin_sqrt,
 }
+
+
+def _normal_scores(v):
+    return special.ndtri((stats.rankdata(v) - 0.375) / (v.size + 0.25))
+
+
+def _relative_sd(r, Q):
+    """SD of ``r``, up to a constant, as a log-linear function of the covariates ``Q``."""
+    r2 = r * r
+    center = np.log(np.mean(r2))
+    eta = np.full(r.size, center)
+    # Fisher scoring for a gamma likelihood with a log link. A covariate
+    # that fits someone exactly has no finite optimum, hence the limits.
+    for _ in range(50):
+        step = eta + r2 * np.exp(-eta) - 1.0
+        step = np.clip(Q @ (Q.T @ step), center - 4.0, center + 4.0)
+        change, eta = np.max(np.abs(step - eta)), step
+        if change < 1e-6:
+            break
+    d = eta - np.mean(eta)
+    # Under equal variance |d|^2 is phi (q - 1) on average. Shrink by that
+    # share, which leaves little noise from covariates without an effect.
+    phi = np.mean((r2 * np.exp(-eta) - 1.0) ** 2)
+    noise, signal = phi * (Q.shape[1] - 1), float(d @ d)
+    return np.exp(0.5 * d * (1.0 - noise / signal)) if signal > noise else np.ones(r.size)
+
+
+def rank_normal(y, X=None):
+    """Rank-based normal scores of a quantitative trait, adjusted for covariates.
+
+    1. Replace the trait by the normal scores of its ranks and project out
+       ``X`` (an intercept is added).
+    2. Divide by an SD that may differ along the covariates.
+    3. Take normal scores again and project out ``X`` again.
+
+    Extreme values end near the largest of n normal scores (3.4 SD for 2,000
+    people, 4.7 for 500,000), so one person cannot carry the test of a
+    low-count variant. Groups with different trait variances end on one
+    scale if ``X`` tells them apart. Ranking before the first covariate fit
+    keeps extreme values out of that fit.
+
+    ``y`` is (n,) or (n, traits) and finite. The result has the same shape.
+    Effects estimated from it are in SD units of the transformed trait.
+    """
+    from mixmogam.lmm import _design_matrix
+
+    y = np.asarray(y, dtype=np.float64)
+    if y.ndim not in (1, 2) or not np.isfinite(y).all():
+        raise ValueError("y must hold finite values, one row per sample")
+    Q = linalg.qr(_design_matrix(X, y.shape[0], add_intercept=True), mode="economic")[0]
+    out = np.empty((y.shape[0], y.size // y.shape[0]))
+    for k, trait in enumerate(y.reshape(out.shape).T):
+        if np.unique(trait).size < 3:
+            raise ValueError("a rank transform needs a trait with at least three distinct values")
+        if np.linalg.norm(trait - Q @ (Q.T @ trait)) <= 10 * np.finfo(float).eps * np.linalg.norm(trait):
+            raise ValueError("phenotype has no residual variation after covariate adjustment")
+        r = _normal_scores(trait)
+        r -= Q @ (Q.T @ r)
+        # Rounding keeps people with equal traits and covariates tied.
+        r = _normal_scores(np.round(r / _relative_sd(r, Q), 10))
+        out[:, k] = r - Q @ (Q.T @ r)
+    return out.reshape(y.shape)
+
+
+def _transformed(y, X, name, options):
+    """The ``transform=`` option of :func:`mixmogam.gwas` and step 1 of HRATT."""
+    if name != "rank-normal":
+        raise ValueError(f"unknown transform {name!r}, use 'rank-normal'")
+    if options.get("trait") == "binary" or options.get("sample_weights") is not None:
+        raise ValueError("transform='rank-normal' is for quantitative traits without sampling weights")
+    return rank_normal(y, X)
+
+
+def _warn_extreme_value(y, X, af=None, stacklevel=3):
+    """Warn when one value could decide the test of a low-count variant.
+
+    With k carriers, the one with the largest residual (``size`` SD) shifts z
+    by size / sqrt(k). ``af`` holds the tested allele frequencies, if known.
+    """
+    from mixmogam.lmm import _design_matrix
+
+    D = _design_matrix(X, y.size, add_intercept=True)
+    r = y - D @ np.linalg.lstsq(D, y, rcond=None)[0]
+    size = np.max(np.abs(r)) / np.sqrt(r @ r / (y.size - D.shape[1]))
+    # Normal residuals get here in one scan out of a thousand.
+    if not 2 * y.size * stats.norm.sf(size) < 1e-3:
+        return
+    subject = "variants"
+    if af is not None:
+        count = 2 * y.size * np.minimum(af, 1 - np.asarray(af))
+        low = np.count_nonzero((count > 0) & (count < size**2))
+        if not low:
+            return
+        subject = f"{low:,} variants"
+    warnings.warn(
+        f"the largest trait residual is {size:.1f} SD (n = {y.size:,}). In {subject} with fewer than "
+        f"{size**2:,.0f} minor alleles one carrier with that value shifts z by more than 1, and p-values "
+        "can be far too small. transform='rank-normal' (CLI --transform rank-normal) limits such values",
+        RuntimeWarning, stacklevel=stacklevel)
 
 
 class Phenotypes:

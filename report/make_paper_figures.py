@@ -24,7 +24,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from scipy.stats import t  # noqa: E402
+from scipy.stats import chi2, t  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.ticker import FixedLocator, NullFormatter, NullLocator  # noqa: E402
 
@@ -36,11 +36,13 @@ MATCHED = RES / "20261006-phensim-kvik-dev6/aggregate.csv"
 WEIGHTS = RES / "20261005-hratt-weights-binary/aggregate.csv"
 FOLLOWUP = RES / "20261006-hratt-followups"
 RERUN = RES / "20261119-dev5-rerun"
+RARE = RES / "20261228-rank-normal"
 
 MM = 1 / 25.4
 WIDTH = 135.0
 INK, MUTED, GREY = "#1f1f1d", "#6b6a66", "#8c8b86"
 BLUE, GREEN, PINK, VERMILLION = "#0072B2", "#009E73", "#CC79A7", "#D55E00"
+ORANGE, SKY = "#E69F00", "#56B4E9"
 # One colour per method in every figure: exact, BOLT-style inf, HRATT.
 EXACT, INF, HRATT = (BLUE, "o"), (GREEN, "s"), (PINK, "D")
 
@@ -233,6 +235,90 @@ def matched(destination=FIG):
 
 
 # ------------------------------------------------------------- Figure 4
+def rare(destination=FIG):
+    # One colour and marker per version of the test in all three panels.
+    arms = [("hratt", "", "Default", GREY, "o"), ("hratt", "rank-normal", "Ranked\ntrait", SKY, "s"),
+            ("hratt marker", "", "Marker\nvariance", ORANGE, "^"), ("hratt marker", "rank-normal", "Both", PINK, "D")]
+    cells = {tuple(r[k] for k in ("design", "trait", "test", "transform", "variants", "role")): r
+             for r in rows(RARE / "rates.csv")}
+    fig, axes = plt.subplots(1, 3, figsize=(WIDTH * MM, 57 * MM), gridspec_kw={"width_ratios": [1, 1.12, 1]})
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.90, bottom=0.17, wspace=0.37)
+    records = []
+
+    def points(ax, panel, series, cut):
+        for offset, trait, variants, role, name, filled in series:
+            for x, (test, transform, label, color, marker) in enumerate(arms):
+                r = cells["discrete", trait, test, transform, variants, role]
+                if int(r["panels"]) != 64:
+                    raise ValueError("expected 64 two-group panels")
+                value, half = float(r[f"{cut} percent"]), float(r[f"{cut} half"])
+                ax.errorbar(x + offset, value, yerr=half, fmt=marker, color=color, mfc=color if filled else "white",
+                            ms=3.4, capsize=1.5, capthick=0.5, elinewidth=0.6, ls="none")
+                records.append((panel, label.replace("\n", " "), name, f"{value:.4f}", f"{value - half:.4f}", f"{value + half:.4f}"))
+        ax.set_xticks(range(len(arms)), [a[2] for a in arms])
+        ax.set_xlim(-0.55, 3.45)
+
+    ax = axes[0]
+    points(ax, "a", [(-.13, "polygenic gaussian", "rare, A only", "null", "only in A", True),
+                     (.13, "polygenic gaussian", "rare, B only", "null", "only in B", False)], "p<0.01")
+    reference(ax)
+    ax.set_ylim(0, 3.2)
+    ax.set_ylabel("Rejection at nominal 1% (%)")
+    ax.text(0.12, 2.74, "Seen only in the group with\nhigher residual variance", fontsize=6, va="center", linespacing=0.95)
+    ax.text(0.35, 0.13, "Only in the other group", fontsize=6, va="center")
+    letter(ax, "a", "Null variants of one group")
+
+    ax = axes[1]
+    levels = {"p<0.01": 1e-2, "p<0.001": 1e-3, "p<0.0001": 1e-4, "p<1e-05": 1e-5, "p<1e-06": 1e-6, "p<5e-08": 5e-8}
+    tail = [r for r in rows(RARE / "tail.csv") if r["errors"] == "t5" and r["variants"].startswith("MAC")]
+    x = -np.log10(list(levels.values()))
+    for (test, transform, label, color, marker), shift in zip(arms, (0, -.05, 0, .05)):
+        part = [r for r in tail if (r["transform"], r["variance"]) == (transform, "marker" if "marker" in test else "pooled")]
+        n = sum(int(r["tests"]) for r in part)
+        count = np.array([sum(int(r[k]) for r in part) for k in levels])
+        if len(part) != 8 or n != 206_087_168:
+            raise ValueError("expected four allele-count bands in two designs")
+        expected = n * np.array(list(levels.values()))
+        ratio, low, high = count / expected, chi2.ppf(.025, 2 * count) / 2 / expected, chi2.ppf(.975, 2 * count + 2) / 2 / expected
+        ax.errorbar(x + shift, ratio, yerr=[ratio - low, high - ratio], color=color, marker=marker, ms=3.2, lw=0.9,
+                    capsize=1.5, capthick=0.5, elinewidth=0.6)
+        records += [("b", label.replace("\n", " "), f"nominal {a:g}", f"{v:.5g}", f"{lo:.5g}", f"{hi:.5g}")
+                    for a, v, lo, hi in zip(levels.values(), ratio, low, high)]
+    reference(ax)
+    ax.set_yscale("log")
+    ax.set_ylim(0.04, 2e4)
+    ax.yaxis.set_major_locator(FixedLocator([0.1, 1, 10, 100, 1000, 10000]))
+    ax.set_yticklabels(["0.1", "1", "10", "100", "1,000", "10,000"])
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.set_xticks(x, ["10$^{-2}$", "10$^{-3}$", "10$^{-4}$", "10$^{-5}$", "10$^{-6}$", r"5$\times$10$^{-8}$"], fontsize=7)
+    ax.set_xlim(1.7, 7.75)
+    ax.set_xlabel("Nominal threshold")
+    ax.set_ylabel("Rejection / nominal", labelpad=1)
+    ax.text(4.6, 110, "Default", color=MUTED, fontsize=6, ha="right", va="center")
+    ax.text(5.35, 21, "Marker\nvariance", color="#a87300", fontsize=6, ha="left", va="center", linespacing=0.95)
+    ax.text(2.0, 0.13, "Ranked trait, with or\nwithout marker variance", fontsize=6, ha="left", va="center", linespacing=0.95)
+    letter(ax, "b", "Null tail, $t_5$ residuals")
+
+    ax = axes[2]
+    points(ax, "c", [(-.13, "polygenic gaussian", "MAC 21-40", "target", "Gaussian residuals", True),
+                     (.13, "polygenic t5", "MAC 21-40", "target", "t5 residuals", False)], "p<5e-08")
+    ax.set_ylim(0, 38)
+    ax.set_ylabel(r"Detected at 5 $\times$ 10$^{-8}$ (%)")
+    ax.text(-0.45, 33.5, "Filled, Gaussian\nOpen, $t_5$ residuals", fontsize=7, ha="left", va="center", linespacing=1.0)
+    letter(ax, "c", "Rare targets found")
+    legend = ("Fig. 4 | Two options calibrate rare-variant tests and raise their power when residual variance follows ancestry. "
+              "Simulated samples of 2,048 people on 1000 Genomes haplotypes. a, HRATT's rejection at a nominal 1% of null "
+              "variants with 1-40 minor alleles that occur in one of two ancestry groups. Filled symbols, group with four "
+              "times the residual variance; open symbols, the other. b, Rejection relative to nominal in 206 million null "
+              "tests of such variants with t5 residuals and no polygenic signal. c, Targets with 21-40 minor alleles that "
+              "HRATT detects at 5e-8, for Gaussian (filled) and t5 residuals (open). Grey circles, default; blue squares, "
+              "rank transform; orange triangles, marker-specific variance; pink diamonds, both. Error bars show 95% confidence "
+              "intervals, Student t over 64 panels in a and c and exact Poisson in b. Dashed lines mark the nominal rate. "
+              "Archive 20261228-rank-normal.")
+    return finish(destination, fig, "fig4_rare", legend, ("panel", "test", "series", "value", "ci_low", "ci_high"), records)
+
+
+# ------------------------------------------------------------- Figure 5
 def extensions(destination=FIG):
     criteria = json.loads((FOLLOWUP / "criteria.json").read_text())
     INPUTS[str((FOLLOWUP / "criteria.json").relative_to(ROOT))] = hashlib.sha256(
@@ -337,7 +423,7 @@ def extensions(destination=FIG):
         ax.set_yticklabels(["0.5", "1", "2", "5", "10", "20"])
         ax.yaxis.set_minor_locator(NullLocator())
     axes[1].set_ylabel("Rejection / nominal at 10$^{-3}$, MAF 1-5%")
-    legend = ("Fig. 4 | Cross-fitting reduced effect bias. Selection on the outcome left residual bias. "
+    legend = ("Fig. 5 | Cross-fitting reduced effect bias. Selection on the outcome left residual bias. "
               "Samples of about 5,000 from populations of 40,000 with 20,000 independent markers. "
               "a, Relative bias of unweighted HRATT at ten QTL against population slopes without structure "
               "and within-population slopes with structure (FST 0.05). Diamonds show cross-fitted scores "
@@ -351,10 +437,10 @@ def extensions(destination=FIG):
               "or covariate-specific frequencies without PCs (squares). In b and c error bars give approximate 95% "
               "Student t intervals for pooled rates, with 30 independent panels as sampling units. Dashed lines mark zero bias or nominal rates. "
               "Archives 20261005-hratt-weights-binary and 20261006-hratt-followups.")
-    return finish(destination, fig, "fig4_extensions", legend, ("panel", "cell", "method", "value", "ci_low", "ci_high"), records)
+    return finish(destination, fig, "fig5_extensions", legend, ("panel", "cell", "method", "value", "ci_low", "ci_high"), records)
 
 
-# ------------------------------------------------------------- Figure 5
+# ------------------------------------------------------------- Figure 6
 def cost(destination=FIG):
     manifest = json.loads((RERUN / "manifest.json").read_text())
     names = ("sample-ladder/measurements.csv", "n100k-repeats/measurements.csv")
@@ -409,14 +495,14 @@ def cost(destination=FIG):
     axes[0].set_ylabel("Wall time (s)")
     axes[1].set_ylim(0, 4)
     axes[1].set_ylabel("Peak resident memory (GiB)")
-    legend = ("Fig. 5 | At 20,000 markers the two-step fits scale to 100,000 samples on a 16 GiB workstation. "
+    legend = ("Fig. 6 | At 20,000 markers the two-step fits scale to 100,000 samples on a 16 GiB workstation. "
               "a, Whole-process wall time against the number of samples, on log scales. b, Process peak resident "
               "memory. Pink diamonds, HRATT with the moment estimator (filled, solid) and with REML (open, dashed); "
               "green squares, BOLT-style inf; blue circles, exact LOCO, run to 2,500 samples. Each point is one fit "
               "in a fresh process with one requested thread, except HRATT-HE and BOLT-style inf at 100,000 samples, "
               "which are medians of three fits with error bars spanning the observed range. Panels of different "
               "sizes are different realizations. Version 2.3.0.dev5, archive 20261119-dev5-rerun.")
-    return finish(destination, fig, "fig5_cost", legend, ("panel", "method", "samples", "value", "min_of_three", "max_of_three"),
+    return finish(destination, fig, "fig6_cost", legend, ("panel", "method", "samples", "value", "min_of_three", "max_of_three"),
                   records)
 
 
@@ -426,7 +512,7 @@ def main():
     FIG.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=FIG) as tmp:
         stage = Path(tmp)
-        files = geometry(stage) + matched(stage) + extensions(stage) + cost(stage)
+        files = geometry(stage) + matched(stage) + rare(stage) + extensions(stage) + cost(stage)
         outputs = [FIG / src.relative_to(stage) for src in files]
         for src, dst in zip(files, outputs):
             dst.parent.mkdir(exist_ok=True)

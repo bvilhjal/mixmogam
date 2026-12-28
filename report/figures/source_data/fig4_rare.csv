@@ -1,0 +1,41 @@
+panel,test,series,value,ci_low,ci_high
+a,Default,only in A,2.7082,2.5282,2.8882
+a,Ranked trait,only in A,1.4842,1.3654,1.6030
+a,Marker variance,only in A,0.9662,0.8678,1.0646
+a,Both,only in A,0.9650,0.8771,1.0529
+a,Default,only in B,0.1084,0.0716,0.1452
+a,Ranked trait,only in B,0.5651,0.4811,0.6491
+a,Marker variance,only in B,0.9791,0.8682,1.0900
+a,Both,only in B,0.9562,0.8474,1.0650
+b,Default,nominal 0.01,1.6529,1.6512,1.6547
+b,Default,nominal 0.001,4.4004,4.3913,4.4094
+b,Default,nominal 0.0001,16.01,15.955,16.064
+b,Default,nominal 1e-05,73.248,72.879,73.619
+b,Default,nominal 1e-06,395.2,392.49,397.93
+b,Default,nominal 5e-08,4220.5,4181,4260.4
+b,Ranked trait,nominal 0.01,0.92873,0.92742,0.93005
+b,Ranked trait,nominal 0.001,0.84967,0.84569,0.85366
+b,Ranked trait,nominal 0.0001,0.71654,0.70503,0.72819
+b,Ranked trait,nominal 1e-05,0.63662,0.60264,0.67203
+b,Ranked trait,nominal 1e-06,0.49979,0.40794,0.60614
+b,Ranked trait,nominal 5e-08,0.38819,0.10577,0.99391
+b,Marker variance,nominal 0.01,1.2756,1.2741,1.2771
+b,Marker variance,nominal 0.001,2.5171,2.5102,2.524
+b,Marker variance,nominal 0.0001,7.4999,7.4626,7.5374
+b,Marker variance,nominal 1e-05,30.815,30.576,31.056
+b,Marker variance,nominal 1e-06,153.78,152.1,155.49
+b,Marker variance,nominal 5e-08,1506.4,1482.7,1530.2
+b,Both,nominal 0.01,0.91791,0.9166,0.91922
+b,Both,nominal 0.001,0.80196,0.7981,0.80583
+b,Both,nominal 0.0001,0.68088,0.66966,0.69224
+b,Both,nominal 1e-05,0.60072,0.56772,0.63514
+b,Both,nominal 1e-06,0.49008,0.39918,0.5955
+b,Both,nominal 5e-08,0.29114,0.06004,0.85083
+c,Default,Gaussian residuals,6.8359,4.4802,9.1916
+c,Ranked trait,Gaussian residuals,22.6562,18.9294,26.3830
+c,Marker variance,Gaussian residuals,26.3672,22.3896,30.3448
+c,Both,Gaussian residuals,31.2500,27.2770,35.2230
+c,Default,t5 residuals,7.2266,4.8791,9.5741
+c,Ranked trait,t5 residuals,20.8984,17.0822,24.7146
+c,Marker variance,t5 residuals,24.4141,20.1615,28.6667
+c,Both,t5 residuals,28.5156,24.2254,32.8058

@@ -143,7 +143,8 @@ class GwasResult:
             if (other.n, other.n_eff, other.genome_build) != (first.n, first.n_eff,
                                                               first.genome_build):
                 raise ValueError("results to concatenate must share n, n_eff and genome_build")
-            for key in ("trait", "method", "effect_method", "statistic", "denominator", "use_mixture", "loco"):
+            for key in ("trait", "transform", "method", "effect_method", "statistic", "denominator",
+                        "use_mixture", "loco"):
                 if other.extra.get(key) != first.extra.get(key):
                     raise ValueError(f"results to concatenate must share {key}")
 
@@ -156,7 +157,7 @@ class GwasResult:
             return np.concatenate([np.asarray(v) for v in values])
 
         extra = dict(first.extra)
-        for key in ("ppa", "log_bf", "priors", "prior_variance") + _EXTRA_COLUMNS:
+        for key in _EXTRA_ARRAYS + _EXTRA_COLUMNS:
             if any(key in part.extra for part in parts):
                 fill = False if key == "few_carrier_families" else np.nan
                 extra[key] = np.concatenate([
@@ -193,7 +194,7 @@ class GwasResult:
         if not np.array_equal(np.sort(everything[idx]), everything):
             for key in _COUNT_EXTRAS + ("spa_unavailable",):
                 extra.pop(key, None)
-        for key in ("ppa", "log_bf", "priors", "prior_variance") + _EXTRA_COLUMNS:
+        for key in _EXTRA_ARRAYS + _EXTRA_COLUMNS:
             if key in extra:
                 extra[key] = np.asarray(extra[key])[idx]
         return GwasResult(
@@ -551,6 +552,7 @@ _SCORE_COLUMNS = {"beta": "beta_one_step", "se": "se_null_score"}
 # Per-variant extras exported as columns when present: HRATT with
 # relatedness= (carrier families of variants with p < carrier_families_p).
 _EXTRA_COLUMNS = ("carrier_families", "few_carrier_families")
+_EXTRA_ARRAYS = ("ppa", "log_bf", "priors", "prior_variance", "calibration_by_variant")
 # Counts over variants, summed when block results are concatenated.
 _COUNT_EXTRAS = ("n_spa", "n_exact", "n_sparse_approx", "n_few_carrier_families")
 

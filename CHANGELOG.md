@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev15] - 2026-12-28
+
+### Added
+
+- `transform="rank-normal"` (CLI `--transform rank-normal`) in `gwas` and
+  `hratt_step1` replaces a quantitative trait by rank-based normal scores
+  adjusted for the covariates, so that [extreme values](docs/quickstart.md#extreme-trait-values)
+  cannot carry the test of a rare variant. Off by default. Effects are then
+  in SD units.
+- Experimental `denominator="marker"` for quantitative `bolt-inf` and HRATT
+  estimates genotype variance by marker and ancestry stratum. Choose discrete
+  groups or a continuous axis in [Python or the CLI](docs/quickstart.md#experimental-marker-specific-calibration).
+  In `bolt-inf` it changes standard errors and tests while retaining the fitted
+  effects. In HRATT it replaces lambda and kappa_g, also in step 2 and for
+  dosages. See the results for [`bolt-inf`](benchmarks/results/20261228-marker/README.md)
+  and for [HRATT with the transform](benchmarks/results/20261228-rank-normal/README.md).
+
+### Changed
+
+- `gwas` and `hratt_step1` warn when the largest trait residual could decide
+  the test of a low-count variant (quantitative traits without weights).
+
+### Documentation
+
+- The [paper](report/mixmogam_report.pdf) reports both options in Sections 2.5
+  and 3.3 and a new Figure 4, and Supplementary Section S4.18 gives the full
+  results. Its table on the known-covariance experiment is now Table S1.
+
 ## [2.3.0.dev14] - 2026-12-28
 
 ### Benchmarks

@@ -243,6 +243,41 @@ when it is feasible (see the [design notes](design.md)). For `method="bolt"`,
 effects and standard errors come from `bolt-inf` even when the mixture
 supplies the p-values, as `extra["effect_method"]` records.
 
+### Extreme trait values
+
+In every quantitative method, one person with an extreme trait value can
+produce a tiny p-value at a rare variant they carry. `gwas` warns when the
+data allow this. `transform="rank-normal"` replaces the trait by normal
+scores of its ranks, adjusted for `X`, before the scan.
+
+```python
+result = gwas(y, gt, X=X, method="hratt", transform="rank-normal")
+```
+
+```sh
+mixmogam gwas --geno cohort --pheno traits.txt --covar pcs.txt \
+  --method hratt --transform rank-normal --out scan.csv
+```
+
+In simulated panels of 2,048 people with t₅ errors, 536,498 null tests of
+variants with 1 to 40 minor alleles gave 126 p-values below 5 × 10⁻⁸ with
+`bolt-inf` and 108 with HRATT, where 0.03 are expected. After the transform
+there were none. In 11.6 million nearly null tests of gene expression in
+729 people the number fell from 2,097 to 0.
+
+Ranks also change which associations stand out. In HRATT scans of the bundled
+*Arabidopsis* panel, the smallest p-value near a known gene went from
+2 × 10⁻⁸ to 2 × 10⁻¹¹ for FRI expression and from 1 × 10⁻⁶ to 1 × 10⁻⁸ for
+molybdenum (MOT1). For sodium (HKT1), where carriers have five of the ten
+highest values, it went from 5 × 10⁻⁹ to 5 × 10⁻⁷.
+[Simulations, real traits and power](../benchmarks/results/20261228-rank-normal/README.md)
+
+Effects are in SD units of the transformed trait. If you need raw units,
+fit the raw trait as well and take only the effect from it. The transform
+is for quantitative traits without sampling weights. `hratt_step1` accepts
+the same argument, and `mixmogam.phenotypes.rank_normal(y, X)` returns the
+transformed trait. [How it works](design.md#rank-based-normal-scores)
+
 ### Experimental retrospective calibration
 
 For a quantitative trait, keep the same fitted effects and recalibrate
@@ -277,6 +312,53 @@ are in `calibration_by_group`. The two constant-based warnings and
 `expected_null_scale` apply to the reference calculation only. See the
 [derivation](design.md#retrospective-calibration-for-bolt-inf) and
 [larger-panel validation](../benchmarks/results/20261228-retrospective/README.md).
+
+### Experimental marker-specific calibration
+
+When genotype variance differs by ancestry, `denominator="marker"`
+estimates it separately for each marker and stratum. It works with
+`method="hratt"` and `method="bolt-inf"`. Keep the ancestry adjustment in
+the mean model. For example, suppose `ancestry.txt` contains a continuous
+admixture proportion called `ancestry` and any other covariates.
+
+```python
+cov = read_covariates("ancestry.txt", sample_ids=gt.sample_ids)
+axis = cov.values[:, cov.names.index("ancestry")]
+fit = gwas(y, gt, X=cov.values, method="hratt", denominator="marker",
+           variance_axis=axis, relatedness="pairs.kin0", transform="rank-normal")
+print(fit.extra["variance_stratum_sizes"], fit.extra["calibration_by_variant"][:5])
+```
+
+```sh
+mixmogam gwas --geno cohort --pheno traits.txt --method hratt \
+  --denominator marker --covar ancestry.txt --variance-axis ancestry \
+  --relatedness pairs.kin0 --transform rank-normal --out scan.csv
+```
+
+The axis stays continuous in `X`. Only the variance calculation uses
+rank bins, up to 16, keeping ties together. For 2 to 32 discrete groups
+use `variance_groups=labels` instead and include all group contrasts in
+`X`, for example `labels[:, None] == np.unique(labels)[1:]` for a NumPy
+array of labels. The CLI takes the exact name of a numeric column with
+`--variance-groups NAME` and constructs the contrasts after sample selection.
+Choose exactly one source. Each stratum needs at least two people.
+
+The marker variance does not limit extreme trait values, hence the
+[transform](#extreme-trait-values) in the example. In two groups whose
+trait variance differed fourfold, HRATT with both options found 31% of the
+true effects at 21 to 40 minor alleles at p < 5 × 10⁻⁸. It found 23% with the
+transform alone and 7% with neither
+([results](../benchmarks/results/20261228-rank-normal/README.md)).
+
+Both routes assume unrelated samples unless you supply pairs as above.
+`bolt-inf` keeps the effects of its constant calibration, and HRATT reports
+its unscaled slopes. HRATT fits can be saved and tested on other files,
+[including dosages](#biobank-scale-hratt-in-two-steps).
+If an otherwise testable marker has zero score variance, mixmogam warns
+and returns `NaN` for the standard error, test statistic and p-value.
+Small strata, differential missingness and uncertain ancestry estimates
+can distort calibration. See the [assumptions](design.md#marker-specific-calibration)
+and [calibration and power results](../benchmarks/results/20261228-marker/README.md).
 
 ## Case-control outcomes and sampling weights
 
@@ -715,7 +797,7 @@ from disk recomputes them in one extra pass over that panel.
 With PGEN hard calls, passing a path or prefix lets the reader score a rare
 record from its list of samples differing from the common homozygote.
 This requires the `fast` extra and compatible unweighted, quantitative
-float32 fits with no relatedness correction. Dense records and other fits
+float32 fits with no relatedness correction or marker variance. Dense records and other fits
 use the ordinary scorer. Passing blocks from `mixmogam.io.iter_genotypes`
 also works for PGEN and VCF/BCF. Binary scans reuse the group's logistic
 null for complete calls. When calls are missing, the null fit, score and
@@ -759,7 +841,7 @@ had 992 sparse records. The scan loaded a saved HRATT step-1 fit, used a
 Dosages are standardized like calls (mean and population SD over the observed
 values, missing values at the mean) and tested in float64; integer dosages
 reproduce the hard-call statistics to about 1e-5. They are tested for
-unweighted quantitative traits with the lambda or kappa_g correction only.
+unweighted quantitative traits with the lambda, kappa_g or marker variance only.
 Under strong structure lambda is calibrated in step 1, on its own variants.
 `denominator="spectral"` needs the one-call `hratt`.
 

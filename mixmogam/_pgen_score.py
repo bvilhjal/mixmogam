@@ -133,7 +133,7 @@ def pgen_blocks(runner, prefix, packed):
     eligible = (HAS_NUMBA and len(runner.shared) == 1
                 and runner.fits[0]._panel["dtype"] == "float32"
                 and all(not f._state["binary"] and not f._state["weighted"]
-                        and f._state["rel"] is None and f._state["correction"] != "gls"
+                        and f._state["rel"] is None and f._state["correction"] not in ("gls", "marker")
                         for f in runner.fits))
     with _pgen_reader(prefix, None) as (reader, pvar, ids, m, autosomes):
         eligible = eligible and hasattr(reader, "has_sparse") and hasattr(reader, "read_sparse8")

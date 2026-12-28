@@ -1066,11 +1066,26 @@ def _retrospective_test(st, core, pairs, extra):
         core["se_z"] *= np.sqrt(scale / c)[st.lg.groups]
 
 
+def _marker_test(st, core, marker, extra):
+    """:func:`_retrospective_test` with a genotype variance per marker and stratum."""
+    from mixmogam._marker import variance_ratio
+
+    strata, sd = marker
+    rs = core["rs"]
+    scale = variance_ratio(sd, strata.state(_projected_residuals(st, core["U"]))["energy"], st.lg.groups,
+                           rs["zz"] * st.lg.sd**2 / st.n_eff * rs["wnorm2"])
+    core["chi2"] = rs["chi2"] / scale
+    core["se_z"] *= np.sqrt(scale / core["cal"]["c"])
+    extra.update(calibration_by_variant=scale, variance_mode=strata.mode,
+                 variance_stratum_sizes=strata.size.copy())
+
+
 def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
              denominator: str = "constant", n_spectral="auto",
              relatedness=None, relatedness_threshold=None,
              cg_tol: float = 1e-6, slq_tol: float = 1e-6, random_state: int = 0,
-             block: int = 4096, trait_batch_size: int = 8) -> GwasResult | list[GwasResult]:
+             block: int = 4096, trait_batch_size: int = 8,
+             variance_groups=None, variance_axis=None) -> GwasResult | list[GwasResult]:
     """BOLT-style inf (mixmogam): infinitesimal mixed-model association with LOCO, after BOLT-LMM-inf.
 
     ``random_state`` (default 0) seeds REML probes, the spectral basis and calibration SNPs.
@@ -1106,6 +1121,18 @@ def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 3
     describe the reference calculation only. ``expected_null_scale`` is
     omitted for this option.
 
+    Experimental ``denominator="marker"`` estimates genotype variance within
+    strata and uses the same fixed effects and relatedness inputs. Supply
+    one label per sample in ``variance_groups`` (2 to 32 groups), or a
+    continuous ``variance_axis``. Include all group contrasts or the axis
+    itself in X. Only the variance calculation bins the axis by rank (up
+    to 16 strata, ties together). Each stratum needs at least two people.
+    The working genotype covariance of a pair is twice kinship times the
+    product of the two stratum standard deviations. This assumes adequate
+    within-stratum sample sizes and a correctly adjusted mean. The active
+    factors are in ``extra["calibration_by_variant"]``, in test order.
+    Effects still use the original constant.
+
     A samples-by-traits matrix with multiple columns returns one result per
     column. The traits share a design, genotype moments, spectral basis and
     trace probes. trait_batch_size limits simultaneous phenotype Lanczos
@@ -1121,13 +1148,21 @@ def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 3
         raise ValueError("trait_batch_size must be a positive integer")
     if not np.isfinite(y).all():
         raise ValueError("y contains NaN or infinite values")
-    retro = denominator == "retrospective"
+    retro = denominator in ("retrospective", "marker")
+    if denominator != "marker" and (variance_groups is not None or variance_axis is not None):
+        raise ValueError("variance_groups and variance_axis require denominator='marker'")
     if not retro and (relatedness is not None or relatedness_threshold is not None):
-        raise ValueError("bolt-inf relatedness requires denominator='retrospective'")
+        raise ValueError("bolt-inf relatedness requires denominator='retrospective' or 'marker'")
     if retro and n_spectral != "auto":
         raise ValueError("n_spectral does not apply to retrospective calibration")
     st = _setup(y[:, 0] if many else y, gt, X, max_loco_groups, block)
     pairs = _retrospective_pairs(st, gt, relatedness, relatedness_threshold) if retro else None
+    marker = None
+    if denominator == "marker":
+        from mixmogam._marker import MarkerVariance, _marker_sd
+        strata = MarkerVariance.prepare(st.Q_raw, None if pairs is None else pairs[0],
+                                        variance_groups, variance_axis)
+        marker = strata, _marker_sd(st.lg, strata.codes, strata.size, strata.df)
     basis = _spectral_basis(st, random_state=random_state)
     if many:
         model = LMM(st.y, X=st.X, K=basis["op"], add_intercept=False, random_state=random_state,
@@ -1143,17 +1178,17 @@ def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 3
         for target, fit in zip(y.T, fits):
             setup = replace(st, y=target, y_raw=target, y_p=st.lg.project(target))
             results.append(_bolt_inf_result(setup, gt, fit, basis, n_calibration, random_state,
-                                            cg_tol, denominator, n_spectral, shared_bases, pairs))
+                                            cg_tol, denominator, n_spectral, shared_bases, pairs, marker))
         return results
     fit = fit_variance_components(st, random_state=random_state, basis=basis, slq_tol=slq_tol)
     return _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol,
-                            denominator, n_spectral, pairs=pairs)
+                            denominator, n_spectral, pairs=pairs, marker=marker)
 
 
 def _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol, denominator,
-                     n_spectral, shared_bases=None, pairs=None):
+                     n_spectral, shared_bases=None, pairs=None, marker=None):
     rng = np.random.default_rng(random_state)
-    retro = denominator == "retrospective"
+    retro = denominator in ("retrospective", "marker")
     core = _inf_core(st, fit, n_calibration, rng, cg_tol, "constant" if retro else denominator,
                      n_spectral, basis=basis,
                      shared_bases=shared_bases)
@@ -1167,7 +1202,12 @@ def _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol, de
              **_loco_diagnostics(st, core["cal"], "bolt-inf", retrospective=retro)}
     if retro:
         del extra["calibration"]
-        _retrospective_test(st, core, pairs, extra)
+        if marker is None:
+            _retrospective_test(st, core, pairs, extra)
+        else:
+            if pairs is not None:
+                extra["relatedness"] = pairs[1].copy()
+            _marker_test(st, core, marker, extra)
     return _result(st, gt, core["chi2"], core["beta_z"], core["se_z"], extra)
 
 
@@ -1751,7 +1791,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
           model_snps_h2_check: bool = True, model_snps_stream=None,
           relatedness=None, relatedness_threshold: float = 0.025,
           relatedness_correction: str = "auto",
-          relatedness_options: Optional[dict] = None, rust: bool = False) -> GwasResult:
+          relatedness_options: Optional[dict] = None, variance_groups=None,
+          variance_axis=None, rust: bool = False) -> GwasResult:
     """HRATT, the Heritability-weighted Residual Association Two-step Test.
 
     ``random_state`` (default 0) seeds variance probes, marker draws and fold assignment.
@@ -2193,6 +2234,16 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     the structure-aware factors kappa_j of the weighted ridge model, T is
     then already calibrated (lambda' = 1), and lambda matches the two.
 
+    Experimental ``denominator="marker"`` (unweighted quantitative traits)
+    estimates each variant's genotype variance within strata of the samples
+    and tests its score against the variance this implies given the LOCO
+    residual, as :func:`bolt_inf` does. Give one label per sample in
+    ``variance_groups`` or a continuous ``variance_axis``, and include the
+    group contrasts or the axis in X. Pairs from ``relatedness`` enter the
+    variance, which replaces kappa_g and lambda. Effects are the unscaled
+    slopes. ``extra["calibration_by_variant"]`` holds each variance over the
+    pooled one.
+
     ``sample_weights`` (finite and positive, e.g. inverse probabilities of
     participation; scaled to mean one) fit step 1 by weighted least squares
     in row-scaled form, with ``heritability_method="auto"`` choosing HE whose
@@ -2298,7 +2349,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                   model_snps_h2_check: bool = True, model_snps_stream=None,
                   relatedness=None, relatedness_threshold: float = 0.025,
                   relatedness_correction: str = "auto",
-                  relatedness_options: Optional[dict] = None, rust: bool = False) -> tuple:
+                  relatedness_options: Optional[dict] = None, variance_groups=None,
+                  variance_axis=None, rust: bool = False) -> tuple:
     """Step 1 of :func:`hratt` (same arguments): everything up to the LOCO
     residuals and their calibration (lambda, kappa_g). Returns ``(state,
     cache)``: the state :func:`_hratt_test` tests variants against, and the
@@ -2331,8 +2383,17 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         raise ValueError("spa_threshold must be a nonnegative number (np.inf disables SPA)")
     if spa_two_sided not in ("distance", "doubled"):
         raise ValueError("spa_two_sided must be 'distance' or 'doubled'")
-    if denominator not in ("constant", "spectral"):
+    if denominator not in ("constant", "spectral", "marker"):
         raise ValueError(f"unknown denominator {denominator!r}")
+    marker = denominator == "marker"
+    if not marker and (variance_groups is not None or variance_axis is not None):
+        raise ValueError("variance_groups and variance_axis require denominator='marker'")
+    if marker and (weighted or trait == "binary"):
+        raise ValueError("denominator='marker' is for quantitative traits without sampling weights. "
+                         "The other tests already let genotype variance follow the covariates")
+    if marker and relatedness_correction != "auto":
+        raise ValueError("denominator='marker' takes the pairs of relatedness= into its variance, "
+                         "without a relatedness_correction")
     if alpha_method not in ("he", "reml"):
         raise ValueError(f"unknown alpha_method {alpha_method!r}; use 'he' or 'reml'")
     if not isinstance(loco_folds, (int, np.integer)) or isinstance(loco_folds, bool) or loco_folds < 1:
@@ -2446,7 +2507,9 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                 stacklevel=2,
             )
         relatedness_correction = "lambda"
-    kappa_on = relatedness is not None and relatedness_correction in ("kappa", "gls")
+    if marker:
+        relatedness_correction = "marker"
+    kappa_on = relatedness is not None and relatedness_correction in ("kappa", "gls", "marker")
     rng = np.random.default_rng(random_state)
     st = _setup(y, gt, X, max_loco_groups, block, n_threads=prep_threads,
                 sample_weights=sample_weights, trait=trait,
@@ -2508,7 +2571,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         rel_info.update({"correction": relatedness_correction, **rel.summary(),
                          "s2": float(2.0 * np.sum(rel.upper.data ** 2) / n),
                          "n_unrelated": int(keep.size)})
-        if struct["strong"] and kappa_on:
+        if struct["strong"] and kappa_on and not marker:
             no_cov = st_test.lg.Q.shape[1] <= 1  # intercept only
             rel_info["structure_without_covariates"] = bool(no_cov)
             if no_cov:
@@ -2546,6 +2609,17 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                               "~1.4-2.9 for LDpred3 stage 1s without PCs, in simulations). "
                               "Include ancestry principal components among the covariates",
                               RuntimeWarning, stacklevel=2)
+    if marker:
+        from mixmogam._marker import MarkerVariance
+
+        strata = MarkerVariance.prepare(st.Q_raw, rel, variance_groups, variance_axis)
+        if struct["strong"]:
+            warnings.warn("strong population structure remains after the covariates. "
+                          "denominator='marker' replaces the lambda calibration and sets the "
+                          "variance of each score, not its mean, so nothing removes the ancestry "
+                          "left in the LOCO scores. Include ancestry principal components among "
+                          "the covariates. Relatives not given in relatedness= also make this "
+                          "test strong", RuntimeWarning, stacklevel=2)
     # The LOCO refit (k x groups fits, each without its group's variants).
     # Strong structure needs it; so do relatives (internal review simulations):
     # cross-fit folds split families, so fold f's genome-wide fit lets
@@ -2761,7 +2835,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                       "and null calibration can fail (lambda_GC 1.2-1.6 without PCs, in "
                       "simulations); add ancestry principal components to X",
                       RuntimeWarning, stacklevel=2)
-    elif (struct["strong"] and h2 > 0 and stage1 in ("enet", "auto") and not kappa_on
+    elif (struct["strong"] and h2 > 0 and stage1 in ("enet", "auto") and not (kappa_on or marker)
           and not (weighted or trait == "binary")):
         # The refitted elastic net plus the lambda calibration is the best
         # stage 1 without PCs, but not exact: null lambda_GC 1.01-1.13 in the
@@ -2900,6 +2974,10 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         if kap_g is not None:
             rel_info.update({"kappa": kap_g, "c_X": c_X})
         extra["relatedness"] = rel_info
+    variance = None
+    if marker:
+        variance = strata.state(st_test.lg.project(resid))
+        extra.update(variance_mode=strata.mode, variance_stratum_sizes=strata.size.copy())
     lam, rsU = 1.0, None
     if struct["strong"] and h2 > 0 and relatedness_correction == "lambda":
         # At the HE residual-zero boundary, use the same declared noise
@@ -2928,7 +3006,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
              "correction": relatedness_correction, "lam": lam, "sy": sy,
              "resid": None if binary else resid,
              "prediction": scores.pop("prediction") if binary else None,
-             "crossfit": folds is not None, "kap_g": kap_g, "c_X": c_X,
+             "crossfit": folds is not None, "kap_g": kap_g, "c_X": c_X, "variance": variance,
              "rel": rel, "rel_opt": rel_opt, "relatedness_threshold": relatedness_threshold,
              "spa_threshold": spa_threshold, "spa_two_sided": spa_two_sided,
              "random_state": random_state, "gls_gamma": None, "extra": extra}
@@ -3037,8 +3115,16 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
             beta_z = np.where(ok, gls["num"] / gls["den"] * sy, np.nan)
             se_z = np.where(ok, sy / np.sqrt(lam * gls["den"]), np.nan)
         return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
-    elif kap_g is not None:
-        correction = kap_g[st.lg.groups] * c_X
+    elif kap_g is not None or state["correction"] == "marker":
+        if kap_g is not None:
+            correction = kap_g[st.lg.groups] * c_X
+        else:
+            from mixmogam._marker import _marker_sd, variance_ratio
+
+            v = state["variance"]
+            correction = variance_ratio(_marker_sd(st.lg, v["codes"], v["size"], v["df"]), v["energy"],
+                                        st.lg.groups, rsU["zz"] * st.lg.sd**2 / st.n_eff * rsU["wnorm2"])
+            extra["calibration_by_variant"] = correction
         chi2 = rsU["chi2"] / correction
         with np.errstate(divide="ignore", invalid="ignore"):
             ok = rsU["zz"] > 0

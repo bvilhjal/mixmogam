@@ -47,7 +47,7 @@
 \large Mixed-model association under population structure:\\
 per-variant calibration and a cross-fitted two-step test in mixmogam}
 \author{mixmogam contributors}
-\date{20 December 2026}
+\date{28 December 2026}
 
 % After the macros: the other document's captions use them.
 \externaldocument[M-]{mixmogam_report}[mixmogam_report.pdf]
@@ -737,6 +737,68 @@ null-score linearisation and do not depend on the tail rule. Binary effects
 remain one-step approximations; exports label them \code{beta\_one\_step}
 and \code{se\_null\_score}.
 
+\subsection{Marker-specific variance and rank-based normal scores}
+\label{sec:marker-methods}
+
+\paragraph{A genotype variance per ancestry stratum.}
+Let $\mathbf x_j$ hold the allele counts of variant $j$, with missing calls
+at the mean. We hold the LOCO residual $\w_g$ fixed and let the genotypes
+vary. Write $\zeta_{ja}$ for the variance of the counts in stratum $a$,
+$\mathbf S_j$ for the diagonal matrix with $\sqrt{\zeta_{ja}}$ for each member
+of $a$, and $\mathbf R$ for the matrix with a unit diagonal and twice the
+kinship off it. We assume that the covariates account for the mean of
+$\mathbf x_j$ and that its covariance is $\mathbf S_j\mathbf R\mathbf S_j$. Then
+\begin{equation}
+ D_j=\Var(\mathbf x_j^\top\w_g\mid\w_g)
+ =\sum_{a,b}\sqrt{\zeta_{ja}\zeta_{jb}}\;\w_{ga}^\top\mathbf R_{ab}\w_{gb},
+ \label{eq:marker-variance}
+\end{equation}
+where $\w_{ga}$ holds the residuals of the members of $a$. Without relatives
+only the terms $a=b$ remain, which is Equation~\eqref{M-eq:m-marker}. The
+products of residuals are computed once per LOCO group. The variances come
+from the spread of the counts around the mean of their stratum,
+\begin{equation}
+ \widehat\zeta_{ja}=\frac{\sum_{i\in a}(x_{ij}-\bar x_{ja})^2}
+ {n_a-1-(2/n_a)\sum_{i<k,\;i,k\in a}R_{ik}} .
+ \label{eq:marker-dispersion}
+\end{equation}
+The last term in the denominator allows for relatives, who make the mean of a
+stratum vary more and the spread around it smaller. For a continuous ancestry
+axis the strata are up to 16 rank groups, while the axis itself stays among
+the covariates. The test refers $(\mathbf x_j^\top\w_g)^2/\widehat D_j$ to
+$\chi^2_1$. In HRATT the variance replaces the factor $c$ of
+Equation~\eqref{M-eq:hratt-stat} and the relatedness factor. BOLT-style inf
+uses it with its own residual and keeps its effect estimates. Genotype
+variation that the covariates explain within a stratum stays in
+$\widehat\zeta_{ja}$ and makes the test conservative.
+
+\paragraph{Rank-based normal scores.}
+Let $h(\mathbf v)$ have elements
+$\Phi^{-1}\{(\mathrm{rank}(v_i)-3/8)/(n+1/4)\}$, with tied values sharing
+their mean rank, and let $\Pm_X$ project out the covariates, intercept
+included. The transformed trait $\widetilde{\y}$ is computed as
+\begin{equation}
+ \mathbf r=\Pm_X h(\y),\qquad
+ \widetilde{\y}=\Pm_X h(\mathbf r/\widehat{\boldsymbol\sigma}),\qquad
+ \log\widehat\sigma_i^2=a+s\,(\X_i-\bar{\X})^\top\widehat{\boldsymbol\gamma},
+ \label{eq:rank-normal}
+\end{equation}
+with the division taken element by element and $\X_i$ the covariates of sample
+$i$. The constant $a$ and $\widehat{\boldsymbol\gamma}$ maximize a gamma
+likelihood for the $r_i^2$. Even with equal variances the fitted log variances
+scatter, with a sum of squares of about $\phi(p-1)$, where $\phi$ is the
+dispersion. We set $s$ to one minus the ratio of this number to the observed
+sum of squares, or to zero if that is negative. The second projection adjusts
+the scores for the covariates again, as \citet{sofer2019} recommend.
+
+The first ranking keeps extreme values out of the covariate fit. In
+simulations with 2,000 people, one person at 1,000 standard deviations left
+36\% of the information in an untransformed normal trait and 99.9\% in the
+transformed one. The ranking also compresses the distance between groups with
+very different means. The transform kept 99.3\% of the information when the
+sexes differed by two standard deviations and 95.2\% when they differed by
+four.
+
 \section{Useful identities and interpretation checks}
 \label{sec:appendix}
 
@@ -857,7 +919,27 @@ The three genotype panels use seeds 20261003--20261005. Consequently,
 differences across $\theta$ also include differences among three realized
 panels; there are no genotype-replicate confidence intervals. The
 analytic result is exact conditional on each realized panel and its
-fixed approximation.
+fixed approximation. Table~\ref{tab:geometry} gives the probabilities behind
+Figure~\ref{M-fig:geometry}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Known-covariance experiment. Rejection probabilities at a nominal
+1\%, in per cent. ``Simulated'' is the overall mean $\pm$ one Monte Carlo
+standard error across 2,000 independent phenotype replicates. q1 and q5
+are analytic probabilities in the extreme loading quintiles among 970
+held-out audit variants.}
+\label{tab:geometry}
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{All audit variants} & \multicolumn{2}{c}{Analytic} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+$\theta$ & Denominator & Analytic & Simulated & q1 & q5 \\
+\midrule
+\tabinput{tables/geometry.tex}
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Matched phensim benchmark}
 \label{sec:phensim-design}
@@ -2538,6 +2620,131 @@ It measures a different quantity from the process peaks in Figure~\ref{M-fig:cos
 The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261220-dev13-checks}{simulation and allocation checks}
 include the generators, panel counts and bootstrap procedure.
 
+\subsection{Rare variants under unequal variance and heavy tails}
+\label{sec:rank-normal}
+
+This section gives the design and the full results behind
+Section~\ref{M-sec:res-rare}. The runs used the code of 2.3.0.dev15.
+
+\paragraph{Design.}
+We simulated 64 panels with two ancestry groups and 64 with continuous
+admixture. Each had 2,048 people, including 512 sibling pairs, and 6,144
+variants. Haplotypes came from 96 windows on chromosomes 21 and 22 of the
+1000 Genomes Project, European for source A and Yoruba and Esan for source B.
+The residual variance in B was a quarter of that in A. Its independent part
+was Gaussian or $t_5$. Polygenic traits had 40 target variants and 96
+background effects outside 32 null windows, and null variants were counted
+inside them. The ancestry proportion was a covariate in every test, and all
+but the default BOLT-style inf used the sibling pairs.
+
+\paragraph{Calibration and detection.}
+Table~\ref{tab:rank-normal} lists every combination we ran. When both groups
+had the same residual variance, HRATT rejected 0.96\% and 0.95\% of null
+variants seen in one group only by default, and 0.96\% and 0.94\% with both
+options. With continuous admixture detection rose from 7.2\% to 8.6\%
+(Gaussian) and from 7.0\% to 10.9\% ($t_5$). On six panels with false
+associations of BOLT-style inf, the exact test had nine and the BOLT-style
+mixture eight among 25,191 rare variants. After the transform neither had
+any.
+
+\begin{table}[htbp]
+ \centering\small
+ \caption{False associations and detection with ancestry-dependent trait
+ variance. False hits are null tests of variants with 1--40 minor alleles
+ below $5\times10^{-8}$ for the trait with $t_5$ residuals and no polygenic
+ effects, summed over both designs (536,498 tests, 0.03 expected). The other columns are from the two-group
+ design, with 95\% intervals over 64 panels. Null rejection is at the 1\%
+ level for the polygenic Gaussian trait, in variants with 1--40 minor alleles
+ seen in one group only. Detection is the share of targets with 21--40
+ minor alleles below $5\times10^{-8}$.}
+ \label{tab:rank-normal}
+ \setlength{\tabcolsep}{5pt}
+ \begin{tabular}{@{}lllrrrrr@{}}
+ \toprule
+ & & & False & \multicolumn{2}{c}{Null rejection (\%)} & \multicolumn{2}{c}{Detection (\%)} \\
+ \cmidrule(lr){5-6}\cmidrule(l){7-8}
+ Test & Variance & Transform & hits & only in A & only in B & Gaussian & $t_5$ \\
+ \midrule
+ BOLT-style inf & constant & no & 126 & 3.44 $\pm$ 0.21 & 0.12 $\pm$ 0.04 & 6.4 $\pm$ 1.9 & 7.8 $\pm$ 2.5 \\
+                & marker & no & 33 & 1.03 $\pm$ 0.10 & 1.02 $\pm$ 0.10 & 21.5 $\pm$ 3.8 & 20.7 $\pm$ 3.9 \\
+                & pooled & yes & 0 & 1.61 $\pm$ 0.14 & 0.60 $\pm$ 0.08 & 14.5 $\pm$ 3.3 & 13.7 $\pm$ 3.2 \\
+                & marker & yes & 0 & 1.10 $\pm$ 0.11 & 1.02 $\pm$ 0.11 & 21.9 $\pm$ 3.6 & 18.9 $\pm$ 3.5 \\
+ \addlinespace
+ HRATT          & pooled & no & 108 & 2.71 $\pm$ 0.18 & 0.11 $\pm$ 0.04 & 6.8 $\pm$ 2.4 & 7.2 $\pm$ 2.3 \\
+                & pooled & yes & 0 & 1.48 $\pm$ 0.12 & 0.57 $\pm$ 0.08 & 22.7 $\pm$ 3.7 & 20.9 $\pm$ 3.8 \\
+                & marker & no & 34 & 0.97 $\pm$ 0.10 & 0.98 $\pm$ 0.11 & 26.4 $\pm$ 4.0 & 24.4 $\pm$ 4.3 \\
+                & marker & yes & 0 & 0.96 $\pm$ 0.09 & 0.96 $\pm$ 0.11 & 31.2 $\pm$ 4.0 & 28.5 $\pm$ 4.3 \\
+ \bottomrule
+ \end{tabular}
+\end{table}
+
+\paragraph{The null tail.}
+Figure~\ref{M-fig:rare}b uses 256 traits without polygenic signal on each of
+192 panels, 206 million tests of variants with 1--40 minor alleles per
+residual distribution. The score there is formed from the covariate residual
+directly, and 10.3 tests are expected below $5\times10^{-8}$. With the
+marker-specific variance the raw traits gave 5 (Gaussian), 15,522 ($t_5$) and
+94,814 (lognormal), and the transformed ones 1, 3 and 5.
+
+\paragraph{Expression traits.}
+We tested the expression of 12,122 genes on chromosomes 1--20 in 729 people
+from 26 populations \citep{taylor2024} against 960 variants on chromosomes 21
+and 22, with sex, sequencing batch, five principal components and continental
+group as covariates. Among 11.6 million tests 0.6 are expected below
+$5\times10^{-8}$. On the original scale (transcripts per million) 2,097 fell
+below it with a pooled variance and 1,282 with the marker-specific variance.
+After the transform none did, and the two variances rejected 1.06\% and
+0.97\% at a nominal 1\%. The largest residual was 26 standard deviations
+before and 3.4 after. Between the most and the least variable of the five
+continental groups, the variance ratio was at least two in 11.4\% of genes
+and at least four in 0.4\% on a log scale, and in 20.9\% and 2.4\% on the
+original one.
+
+\paragraph{Known major genes.}
+We repeated the RegMap scans of Section~\ref{M-sec:atwell-results} on raw and
+on transformed values (Table~\ref{tab:regmap-transform}), leaving out the four
+\emph{avr} traits, which take only two values. This comparison was not planned
+in advance. The best HKT1 variant on the raw scale has nine carriers among 93
+accessions, and they hold five of the ten highest sodium values. Ranking pulls
+those values in, and the association weakens. The variant inside MOT1 has
+seven carriers, who hold five of the ten lowest molybdenum values. On the raw
+scale the long upper tail of the other accessions hides them. For FLC
+expression no variant near FLC or FRI reached the threshold on either scale.
+
+\begin{table}[htbp]
+ \centering\footnotesize
+ \caption{Known major genes on the RegMap panel, raw and rank-transformed. The
+ smallest $p$ within 50~kb of the gene and, in parentheses, its genome-wide
+ rank. $^\dagger$Above $0.05/m$ ($2.4\times10^{-7}$). Version 2.3.0.dev15. The
+ raw columns differ a little from Table~\ref{M-tab:atwell}, which used
+ 2.0.0.dev6.}
+ \label{tab:regmap-transform}
+ \setlength{\tabcolsep}{5pt}
+ \begin{tabular}{@{}lllllll@{}}
+ \toprule
+ & \multicolumn{2}{c}{FRI expression, FRI} & \multicolumn{2}{c}{Na, HKT1} & \multicolumn{2}{c}{Mo, MOT1} \\
+ \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+ & raw & ranked & raw & ranked & raw & ranked \\
+ \midrule
+ Exact LOCO & $3\times10^{-10}$ (1) & $5\times10^{-14}$ (1) & $4\times10^{-10}$ (1) & $1\times10^{-7}$ (1) & $3\times10^{-6}$ (6)$^\dagger$ & $2\times10^{-6}$ (2)$^\dagger$ \\
+ BOLT-style inf & $8\times10^{-9}$ (1) & $4\times10^{-11}$ (1) & $7\times10^{-8}$ (2) & $8\times10^{-7}$ (1)$^\dagger$ & $1\times10^{-5}$ (15)$^\dagger$ & $1\times10^{-6}$ (1)$^\dagger$ \\
+ HRATT & $2\times10^{-8}$ (1) & $2\times10^{-11}$ (1) & $5\times10^{-9}$ (1) & $5\times10^{-7}$ (1)$^\dagger$ & $1\times10^{-6}$ (10)$^\dagger$ & $1\times10^{-8}$ (1) \\
+ OLS+PCs & $1\times10^{-11}$ (1) & $7\times10^{-14}$ (1) & $5\times10^{-10}$ (1) & $9\times10^{-8}$ (1) & $2\times10^{-6}$ (5)$^\dagger$ & $1\times10^{-6}$ (1)$^\dagger$ \\
+ \bottomrule
+ \end{tabular}
+\end{table}
+
+\paragraph{Common variants and cost.}
+An earlier study of common variants with BOLT-style inf placed all 24
+intervals for null rejection at 1\% inside 0.8--1.2\% with the marker-specific
+variance, against 15 with the pooled variance and 3 with the constant
+(archive \code{20261228-marker}). In HRATT's step~2 with 50,000 people, 8,000
+variants and 16 strata, the marker-specific variance took 1.22 to 1.32 times
+as long. The transform took 0.41~s for 500,000 people and 12 covariates.
+
+The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261228-rank-normal}{evidence bundle}
+holds the counts per panel and the scripts.
+
 \FloatBarrier
 
 \section{What is new in HRATT, and what has precedent}
@@ -2580,7 +2787,13 @@ and pairs come from KING \citep{manichaikul2010} or a GCTA sparse GRM
 \citep{yang2011}. The \code{ldpred3-*} stage-1 options rest on LDpred2
 and lassosum2 \citep{prive2020,prive2022hgg}. The spectral denominator is a
 heuristic variant of exact eigen-based statistics
-\citep{kang2008,lippert2011,svishcheva2012}. Elsewhere in the package,
+\citep{kang2008,lippert2011,svishcheva2012}. The optional marker-specific
+variance estimates ancestry-specific genotype distributions, as SPAmix does
+for unrelated samples \citep{ma2025}, in strata and for a LOCO residual with
+relatives. \citet{sofer2021} describe the same problem from the trait's side
+and correct it with a residual variance per group. The rank transform is
+common practice \citep{mccaw2020}, and ranking before the covariate fit and
+the shrunken standard deviation are our choices. Elsewhere in the package,
 stepwise selection uses EBIC \citep{chen2008}, the polygenic GxE option
 follows \citet{sul2016}, and BOLT-style calibration markers are screened with
 the GRAMMAR statistic \citep{aulchenko2007}, as in \citet{loh2015}.
@@ -2823,6 +3036,10 @@ Two of seven weighted and binary criteria passed. \\
 LOCO checks, 2.3.0.dev13 & Detection at a common target error rate
 and sensitivity to omitted variance (Section~\ref{sec:dev13-checks})
 & Synthetic LD and effects. The scale change is diagnostic. \\
+Rare variants, 2.3.0.dev15 & False associations and detection with a rank
+transform and a marker-specific variance, and expression of 12,122 genes
+(Section~\ref{sec:rank-normal}) & Haplotypes from two chromosomes, a
+fourfold variance ratio and known ancestry. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -3147,6 +3364,14 @@ efficient whole-genome regression for quantitative and binary traits.
 \href{https://doi.org/10.1038/s41588-021-00870-7}{doi:10.1038/s41588-021-00870-7}
 
 
+\bibitem[McCaw et~al.(2020)]{mccaw2020}
+McCaw ZR, Lane JM, Saxena R, Redline S, Lin X (2020). Operating
+characteristics of the rank-based inverse normal transformation for
+quantitative trait analysis in genome-wide association studies.
+\emph{Biometrics} 76(4):1262--1272.
+\href{https://doi.org/10.1111/biom.13214}{doi:10.1111/biom.13214}
+
+
 \bibitem[Mefford et~al.(2020)]{mefford2020}
 Mefford J, Park D, Zheng Z, et~al. (2020). Efficient estimation and
 applications of cross-validated genetic predictions to polygenic risk
@@ -3187,6 +3412,20 @@ downstream analyses. \emph{Nat Hum Behav} 7(7):1216--1227.
 \href{https://doi.org/10.1038/s41562-023-01579-9}{doi:10.1038/s41562-023-01579-9}
 
 
+\bibitem[Sofer et~al.(2019)]{sofer2019}
+Sofer T, Zheng X, Gogarten SM, et~al. (2019). A fully adjusted two-stage
+procedure for rank-normalization in genetic association studies.
+\emph{Genet Epidemiol} 43(3):263--275.
+\href{https://doi.org/10.1002/gepi.22188}{doi:10.1002/gepi.22188}
+
+
+\bibitem[Sofer et~al.(2021)]{sofer2021}
+Sofer T, Zheng X, Laurie CA, et~al. (2021). Variant-specific inflation
+factors for assessing population stratification at the phenotypic variance
+level. \emph{Nat Commun} 12(1):3506.
+\href{https://doi.org/10.1038/s41467-021-23655-2}{doi:10.1038/s41467-021-23655-2}
+
+
 \bibitem[Speed et~al.(2012)]{speed2012}
 Speed D, Hemani G, Johnson MR, Balding DJ (2012). Improved heritability
 estimation from genome-wide SNPs. \emph{Am J Hum Genet} 91(6):1011--1021.
@@ -3218,6 +3457,13 @@ Svishcheva GR, Axenovich TI, Belonogova NM, van Duijn CM, Aulchenko YS
 (2012). Rapid variance components-based method for whole-genome association
 analysis. \emph{Nat Genet} 44(10):1166--1170.
 \href{https://doi.org/10.1038/ng.2410}{doi:10.1038/ng.2410}
+
+
+\bibitem[Taylor et~al.(2024)]{taylor2024}
+Taylor DJ, Chhetri SB, Tassia MG, et~al. (2024). Sources of gene expression
+variation in a globally diverse human cohort. \emph{Nature}
+632(8023):122--130.
+\href{https://doi.org/10.1038/s41586-024-07708-2}{doi:10.1038/s41586-024-07708-2}
 
 
 \bibitem[Ubaru et~al.(2017)]{ubaru2017}

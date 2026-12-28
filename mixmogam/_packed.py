@@ -151,7 +151,7 @@ def _qc_compiled(data, idx, n_samples, segment, called, twice_ac):
 
 
 if HAS_NUMBA:
-    _decode_columns_compiled = njit(cache=True)(_decode_columns_compiled)
+    _decode_columns_compiled = njit(cache=True, nogil=True)(_decode_columns_compiled)
     _pack_compiled = njit(cache=True)(_pack_compiled)
     _take_samples_compiled = njit(cache=True)(_take_samples_compiled)
     _take_samples_parallel = njit(parallel=True, cache=True)(_take_samples_parallel)

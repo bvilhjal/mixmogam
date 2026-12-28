@@ -99,10 +99,21 @@ def _parser() -> argparse.ArgumentParser:
                       help="auto: exact up to 5000 samples, bolt-inf above (hratt when "
                            "--trait, --weights, --stage1, --model-snps, --save-step1 or "
                            "--relatedness is given); default auto")
-    gwas.add_argument("--denominator", choices=("retrospective",),
+    gwas.add_argument("--transform", choices=("rank-normal",),
+                      help="replace a quantitative trait by rank-based normal scores adjusted for the "
+                           "covariates, so extreme values cannot carry the test of a low-count variant. "
+                           "Effects are then in SD units of the transformed trait")
+    gwas.add_argument("--denominator", choices=("retrospective", "marker"),
                       help="experimental LOCO calibration for quantitative traits with explicit "
-                           "--method bolt-inf. Include ancestry covariates and supply "
-                           "--relatedness FILE for close relatives")
+                           "--method bolt-inf (or hratt, for marker). Include ancestry covariates and "
+                           "supply --relatedness for close relatives. For marker, select one "
+                           "--covar column with --variance-groups or --variance-axis")
+    gwas.add_argument("--variance-groups", metavar="NAME",
+                      help="--denominator marker: numeric group labels in --covar. The mean "
+                           "model uses group contrasts in place of this column")
+    gwas.add_argument("--variance-axis", metavar="NAME",
+                      help="--denominator marker: continuous ancestry column in --covar, "
+                           "also included in the mean model")
     gwas.add_argument("--trait", choices=("quantitative", "binary"),
                       help="trait type for hratt only")
     gwas.add_argument("--binary-coding", choices=("0/1", "1/2"),
@@ -154,7 +165,7 @@ def _parser() -> argparse.ArgumentParser:
                            "gigabytes (n k / 4 bytes; default 8 GiB)")
     gwas.add_argument("--relatedness", metavar="FILE|auto",
                       help="supply a KING / PLINK 2 .kin0 table or GCTA sparse GRM prefix "
-                           "(.grm.sp + .grm.id) for hratt or bolt-inf --denominator retrospective. "
+                           "(.grm.sp + .grm.id) for hratt, or for bolt-inf with --denominator. "
                            "Only hratt accepts 'auto' (KING-robust on common non-model variants, n <= 50,000)")
     gwas.add_argument("--relatedness-threshold", type=float, metavar="PHI",
                       help="--relatedness: keep pairs with KING kinship > PHI (default 0.025; 'auto' "
@@ -221,7 +232,7 @@ def _parser() -> argparse.ArgumentParser:
                        help="BGEN: posterior threshold for hard calls (or use --dosage)")
     step2.add_argument("--dosage", action="store_true",
                        help="BGEN: test expected dosages, read in blocks (unweighted quantitative "
-                            "traits; lambda or kappa_g correction)")
+                            "traits; lambda, kappa_g or marker variance)")
     step2.add_argument("--out", "-o", nargs="+", required=True, metavar="FILE",
                        help="one result .csv/.tsv (optional .gz) per --step1, written block by block")
     step2.add_argument("--n-threads", type=int, default=1,
@@ -311,6 +322,39 @@ def _cmd_pca(args) -> int:
     return 0
 
 
+def _gwas_covariates(args, ids, complete):
+    """Align the file to all genotypes, then form contrasts among retained samples."""
+    from mixmogam.io.covariates import read_covariates
+
+    if not args.covar:
+        return [], {}
+    covar = read_covariates(args.covar, sample_ids=ids, format=args.covar_format)
+    values = covar.values if complete.all() else covar.values[complete]
+    if args.denominator != "marker":
+        return [values], {}
+    grouped = args.variance_groups is not None
+    name = args.variance_groups if grouped else args.variance_axis
+    if name not in covar.names:
+        flag = "--variance-groups" if grouped else "--variance-axis"
+        raise ValueError(f"{flag} {name!r} is not a --covar column. Choose from {covar.names}")
+    i = covar.names.index(name)
+    vector = values[:, i]
+    if not grouped:
+        return [values], {"variance_axis": vector}
+
+    from mixmogam._marker import MAX_GROUPS
+
+    # Check before allocating contrasts. For two groups the original
+    # column already spans the contrast with an intercept.
+    levels = np.unique(vector)
+    if levels.size > MAX_GROUPS:
+        raise ValueError(f"--variance-groups accepts at most {MAX_GROUPS} groups")
+    columns = [values]
+    if levels.size > 2:
+        columns = [values[:, :i], vector[:, None] == levels[1:], values[:, i + 1:]]
+    return columns, {"variance_groups": vector}
+
+
 def _cmd_gwas(args) -> int:
     from mixmogam.association import gwas
     from mixmogam.io.covariates import read_covariates
@@ -318,18 +362,31 @@ def _cmd_gwas(args) -> int:
     from mixmogam.pca import principal_components
 
     if args.method == "bolt-inf" and args.relatedness is not None and args.denominator is None:
-        raise ValueError("--method bolt-inf accepts --relatedness only with --denominator retrospective")
+        raise ValueError("--method bolt-inf accepts --relatedness only with --denominator retrospective or marker")
     if args.denominator is not None:
-        if args.method != "bolt-inf":
-            raise ValueError("--denominator retrospective requires explicit --method bolt-inf")
-        if args.relatedness == "auto":
+        hratt_marker = args.denominator == "marker" and args.method == "hratt"
+        if args.method != "bolt-inf" and not hratt_marker:
+            methods = "hratt or bolt-inf" if args.denominator == "marker" else "bolt-inf"
+            raise ValueError(f"--denominator {args.denominator} requires explicit --method {methods}")
+        if args.relatedness == "auto" and not hratt_marker:
             raise ValueError("--relatedness auto requires hratt. Supply an external .kin0 or .grm.sp file")
         if args.relatedness_threshold is not None and args.relatedness is None:
             raise ValueError("--relatedness-threshold needs --relatedness FILE")
         for key in ("trait", "binary_coding", "weights", "stage1", "model_snps", "model_snps_stream",
                     "relatedness_correction", "kinship_variants"):
-            if getattr(args, key) is not None:
+            if getattr(args, key) is not None and not hratt_marker:
                 raise ValueError(f"--{key.replace('_', '-')} requires --method hratt")
+    grouped = args.variance_groups is not None
+    variance_name = args.variance_groups if grouped else args.variance_axis
+    if args.denominator == "marker":
+        if (args.variance_groups is None) == (args.variance_axis is None):
+            raise ValueError("--denominator marker requires exactly one of --variance-groups or --variance-axis")
+        if not args.covar:
+            raise ValueError("--denominator marker requires --covar")
+    elif variance_name is not None:
+        raise ValueError("--variance-groups and --variance-axis require --denominator marker")
+    if args.transform is not None and (args.trait == "binary" or args.weights is not None):
+        raise ValueError("--transform is for quantitative traits without --weights")
     if args.chunk_mb is not None:
         if args.save_step1 is None or args.out is None:
             raise ValueError("--chunk-mb on gwas applies to --save-step1 with --out")
@@ -358,9 +415,6 @@ def _cmd_gwas(args) -> int:
             raise ValueError("PLINK binary phenotypes must be 1/2, with 0/-9 or NA for missing")
         y = np.where((y == 1) | (y == 2), y - 1, np.nan)
 
-    columns = []
-    if args.covar:
-        columns.append(read_covariates(args.covar, sample_ids=gt.sample_ids, format=args.covar_format).values)
     w = None
     if args.weights:
         weights = read_covariates(args.weights, sample_ids=gt.sample_ids)
@@ -376,6 +430,7 @@ def _cmd_gwas(args) -> int:
     dropped = int(np.count_nonzero(~complete))
     if not complete.any():
         raise ValueError("no samples have a phenotype (and a positive weight)")
+    columns, kwargs = _gwas_covariates(args, gt.sample_ids, complete)
     prep_threads = args.n_threads
     if args.rust:
         from mixmogam._vb import _numba_workers, _validate_n_threads
@@ -389,7 +444,6 @@ def _cmd_gwas(args) -> int:
         # A memory-mapped panel stays mapped (repacked through a temporary file).
         subset = gt.filter_samples(np.flatnonzero(complete), n_threads=prep_threads)
     y = y[complete]
-    columns = [values[complete] for values in columns]
     if w is not None:
         w = w[complete]
     if args.pcs:
@@ -413,9 +467,10 @@ def _cmd_gwas(args) -> int:
             method = "hratt"
         else:
             method = "exact" if y.size <= EXACT_N_AUTO else "bolt-inf"
-    kwargs = {}
     if args.denominator is not None:
         kwargs["denominator"] = args.denominator
+    if args.transform is not None:
+        kwargs["transform"] = args.transform
     if method in ("exact", "hratt"):
         kwargs["n_threads"] = args.n_threads
     elif args.n_threads != 1:
@@ -572,10 +627,15 @@ def _cmd_gwas(args) -> int:
             rel = result.extra.get("relatedness")
             pairs = ("assuming unrelated samples" if rel is None else
                      f"retained pairs={rel['n_pairs']:,}, excluded during ID alignment={rel['dropped_pairs']:,}")
-            detail = f" (experimental bolt-inf {args.denominator} denominator, {pairs})"
+            source = ""
+            if variance_name is not None:
+                source = f"variance {'groups' if grouped else 'axis'}={variance_name}, "
+            detail = f" (experimental {method} {args.denominator} denominator, {source}{pairs})"
     else:
         count, n = summary["variants"], step1.n
         detail = ""
+    if args.transform is not None:
+        detail += f" ({args.transform} trait, effects in SD units)"
     print(f"wrote {count} variants for {n} samples to {args.out}{detail}")
     return 0
 

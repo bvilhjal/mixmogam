@@ -191,6 +191,7 @@ def gwas(
     block: int = 2048,
     dtype=None,
     genome_build: Optional[str] = None,
+    transform: Optional[str] = None,
     **kwargs,
 ) -> GwasResult | list[GwasResult]:
     """Mixed-model GWAS of phenotype ``y`` on genotypes ``gt``.
@@ -208,10 +209,20 @@ def gwas(
         groups of balanced size (BOLT-LMM's genome segments)
     genome_build : optional declared coordinate assembly (e.g. GRCh38 or
         TAIR10), preserved in the result and CSV; no coordinate conversion
+    transform : ``"rank-normal"`` replaces a quantitative trait by rank-based
+        normal scores adjusted for X (:func:`mixmogam.phenotypes.rank_normal`)
+        before the scan, for every method. Extreme trait values then cannot
+        carry the test of a low-count variant. Effects are in SD units of
+        the transformed trait. Default None, with a warning when an extreme
+        value could matter for the variants tested
     kwargs : passed to the two-step method (see :mod:`mixmogam.twostep`).
         Explicit ``method="bolt-inf", denominator="retrospective"`` enables
         experimental score calibration with optional external ``relatedness``
-        pairs. See :func:`mixmogam.twostep.bolt_inf` for assumptions.
+        pairs. ``denominator="marker"`` (``"bolt-inf"`` or ``"hratt"``) also
+        needs ``variance_groups`` or ``variance_axis`` to estimate marker
+        variance within strata.
+        Include the group contrasts or continuous axis in X.
+        See :func:`mixmogam.twostep.bolt_inf` for assumptions.
         ``n_threads`` is supported by ``"exact"`` and ``"hratt"``. For
         ``"exact"`` it decodes genotype blocks in parallel (Numba) with
         unchanged values (default 1). The only other ``"exact"`` option is
@@ -254,8 +265,13 @@ def gwas(
         raise ValueError("block must be a positive integer")
     if not np.isfinite(y).all():
         raise ValueError("y contains NaN or infinite values; drop those samples first")
-    retro = kwargs.get("denominator") == "retrospective"
-    if retro and method != "bolt-inf":
+    denominator = kwargs.get("denominator")
+    retro = denominator in ("retrospective", "marker")
+    if denominator != "marker" and {"variance_axis", "variance_groups"} & kwargs.keys():
+        raise ValueError("variance_axis and variance_groups require denominator='marker'")
+    if denominator == "marker" and method not in ("bolt-inf", "hratt"):
+        raise ValueError("denominator='marker' requires explicit method='hratt' or 'bolt-inf'")
+    if denominator == "retrospective" and method != "bolt-inf":
         raise ValueError("denominator='retrospective' requires explicit method='bolt-inf'")
     hratt_only = sorted({"trait", "sample_weights", "spa_threshold", "spa_two_sided", "loco_folds",
                          "stage1", "stage1_kwargs", "model_snps", "model_snps_options",
@@ -265,7 +281,7 @@ def gwas(
                         & set(kwargs))
     if not retro and method != "hratt" and {"relatedness", "relatedness_threshold"} & kwargs.keys():
         raise TypeError("relatedness requires method='hratt' or method='bolt-inf' "
-                        "with denominator='retrospective'")
+                        "with denominator='retrospective' or 'marker'")
     if hratt_only and method != "hratt":
         raise TypeError(f"{', '.join(hratt_only)}: options of method='hratt' only "
                         f"(binary outcomes, sampling weights, stage-1 options "
@@ -282,6 +298,20 @@ def gwas(
                          f"method='bolt'; method={method!r} has none")
     if many and method != "bolt-inf":
         raise ValueError("multiple phenotype columns require method=bolt-inf")
+    if transform is not None:
+        from mixmogam.phenotypes import _transformed
+        y = _transformed(y, X, transform, kwargs)
+
+    def finish(result):
+        for k, res in enumerate(result if many else [result]):
+            res.genome_build = genome_build
+            if transform is not None:
+                res.extra["transform"] = transform
+            elif kwargs.get("trait") != "binary" and kwargs.get("sample_weights") is None:
+                from mixmogam.phenotypes import _warn_extreme_value
+                _warn_extreme_value(y[:, k] if many else y, X, res.af, stacklevel=4)
+        return result
+
     if method == "exact":
         n_threads = kwargs.pop("n_threads", 1)
         variance_solver = kwargs.pop("variance_solver", "cholesky")
@@ -297,10 +327,8 @@ def gwas(
         if np.dtype(dtype) not in (np.dtype(np.float32), np.dtype(np.float64)):
             raise ValueError("dtype must be float32 or float64")
         gt = gt.variant_major()
-        result = _gwas_exact(y, gt, X, loco, max_loco_groups, block, dtype, n_threads=int(n_threads),
-                             variance_solver=variance_solver)
-        result.genome_build = genome_build
-        return result
+        return finish(_gwas_exact(y, gt, X, loco, max_loco_groups, block, dtype, n_threads=int(n_threads),
+                                  variance_solver=variance_solver))
     if dtype is not None:
         raise TypeError("dtype is an exact-scan option; two-step methods decode their stored calls to float32")
     if "variance_solver" in kwargs:
@@ -325,10 +353,7 @@ def gwas(
             kwargs["model_snps_options"] = opts
     if method in _RUST_METHODS:
         kwargs["rust"] = bool(rust)
-    result = fn(y, gt, X, max_loco_groups=max_loco_groups, block=block, **kwargs)
-    for trait_result in (result if many else [result]):
-        trait_result.genome_build = genome_build
-    return result
+    return finish(fn(y, gt, X, max_loco_groups=max_loco_groups, block=block, **kwargs))
 
 
 def _full_panel_pairs(spec, n: int):
@@ -378,7 +403,10 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
     or ``(i, j, r)`` pairs in full-panel indices) is re-indexed into each
     group, dropping pairs with either sample outside it; ``relatedness="auto"``
     and pair-file paths are resolved within each group. Other options are
-    passed to :func:`gwas` unchanged.
+    passed to :func:`gwas` unchanged, except for ``variance_axis`` and
+    ``variance_groups``, which are subset to the samples in each group.
+    ``transform`` works within each group, so effects and their difference
+    are then in each group's own SD units.
 
     Returns a dict with ``groups`` (the two labels, sorted), ``results``
     (one GwasResult per group, in that order) and ``difference``, a
@@ -407,12 +435,20 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
             raise ValueError("covariates X must be finite")
     members = [np.flatnonzero(groups == label) for label in labels]
     if method == "auto":
+        if kwargs.get("denominator") == "marker":
+            raise ValueError("denominator='marker' requires explicit method='hratt' or 'bolt-inf'")
         method = "exact" if max(idx.size for idx in members) <= EXACT_N_AUTO else "bolt-inf"
     weights = kwargs.pop("sample_weights", None)
     if weights is not None:
         weights = np.asarray(weights)
         if weights.shape != (gt.n_samples,):
             raise ValueError("sample_weights must hold one weight per sample")
+    variance = {}
+    for key in ("variance_groups", "variance_axis"):
+        if kwargs.get(key) is not None:
+            variance[key] = np.asarray(kwargs[key])
+            if variance[key].shape != (gt.n_samples,):
+                raise ValueError(f"{key} must have one value per sample")
     rel_pairs = _full_panel_pairs(kwargs.get("relatedness"), gt.n_samples)
     results = []
     for idx in members:
@@ -422,6 +458,8 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
             Xg = Xg if Xg.shape[1] else None
         if weights is not None:
             kwargs["sample_weights"] = weights[idx]
+        for key, values in variance.items():
+            kwargs[key] = values[idx]
         if rel_pairs is not None:
             i, j, r = rel_pairs
             pos = np.full(gt.n_samples, -1, dtype=np.int64)

@@ -62,7 +62,7 @@ def checked_stats(result, gt, denominator, n_pairs=0):
     return arrays
 
 
-def worker(layout, arm, path, source):
+def worker(layout, arm, path, source, *, prepare_fn=prepare):
     import mixmogam
     from mixmogam import twostep
     from threadpoolctl import threadpool_info
@@ -70,7 +70,7 @@ def worker(layout, arm, path, source):
     if Path(mixmogam.__file__).resolve().parents[1] != source:
         raise RuntimeError(f"wrong import: {mixmogam.__file__}")
     start = time.perf_counter()
-    y, gt, X, options = prepare(path, layout, arm)
+    y, gt, X, options = prepare_fn(path, layout, arm)
     prep = time.perf_counter() - start
 
     # Count every LOCO solve, including any extra calibration draws.
@@ -109,10 +109,10 @@ def worker(layout, arm, path, source):
                 prep_s=prep, first_s=first_s, warm_s=warm_s))
 
 
-def measure(out, cache, layout, rep, arm, path, expected, max_load):
+def measure(out, cache, layout, rep, arm, path, expected, max_load, *, driver="retrospective_cost.py"):
     source = out / "src"
     directory = out / "runs" / f"{layout}-{rep}-{arm}"
-    cmd = [sys.executable, str(source / "retrospective_cost.py"), "--worker", layout, arm, str(path)]
+    cmd = [sys.executable, str(source / driver), "--worker", layout, arm, str(path)]
     env = H.child_environment(1, extra={"PYTHONPATH": source, "NUMBA_CACHE_DIR": cache,
                                        "PYTHONDONTWRITEBYTECODE": 1})
     row = dict(layout=layout, replicate=rep, arm=arm, path=str(directory.relative_to(out)),

@@ -93,13 +93,14 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
             if sha256(path) != digest:
                 raise SystemExit(f"December rerun input or display changed: {path.relative_to(ROOT)}")
             inputs.append(path)
-    checks = ROOT / "benchmarks/results/20261220-dev13-checks"
-    inputs.append(checks / "manifest.json")
-    for name, digest in json.loads((checks / "manifest.json").read_text())["artifact_sha256"].items():
-        path = checks / name
-        if sha256(path) != digest:
-            raise SystemExit(f"LOCO check input changed: {path.relative_to(ROOT)}")
-        inputs.append(path)
+    for bundle in ("20261220-dev13-checks", "20261228-rank-normal"):
+        checks = ROOT / "benchmarks/results" / bundle
+        inputs.append(checks / "manifest.json")
+        for name, digest in json.loads((checks / "manifest.json").read_text())["artifact_sha256"].items():
+            path = checks / name
+            if sha256(path) != digest:
+                raise SystemExit(f"Evidence changed: {path.relative_to(ROOT)}")
+            inputs.append(path)
     inputs = sorted(set(inputs + sources))
     if any(not path.is_file() for path in inputs):
         raise FileNotFoundError([str(p) for p in inputs if not p.is_file()])

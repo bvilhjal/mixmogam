@@ -2,6 +2,7 @@
 fused score numerators, mapped sample filtering, block results."""
 
 import gzip
+import json
 import os
 import sys
 from types import SimpleNamespace
@@ -70,11 +71,13 @@ def _per_chromosome(G, gt, rng, extra=5):
     return out
 
 
-QUANT = [{}, {"heritability_method": "he", "model_snps": np.arange(0, M, 3)},
-         {"relatedness": (np.arange(0, 60, 2), np.arange(1, 61, 2), np.full(30, 0.5))}]
+PAIRS = (np.arange(0, 60, 2), np.arange(1, 61, 2), np.full(30, 0.5))
+MARKER = {"denominator": "marker", "variance_axis": np.random.default_rng(15).standard_normal((N, 2))[:, 0]}
+QUANT = [{}, {"heritability_method": "he", "model_snps": np.arange(0, M, 3)}, {"relatedness": PAIRS},
+         {**MARKER, "relatedness": PAIRS, "model_snps": np.arange(0, M, 3)}]
 
 
-@pytest.mark.parametrize("options", QUANT, ids=["reml", "he-subset", "kappa"])
+@pytest.mark.parametrize("options", QUANT, ids=["reml", "he-subset", "kappa", "marker"])
 def test_split_steps_equal_hratt_exactly(data, options, tmp_path):
     G, gt, y, X = data
     ref = hratt(y, gt, X, **options)
@@ -90,6 +93,12 @@ def test_split_steps_equal_hratt_exactly(data, options, tmp_path):
     assert np.array_equal(streamed.variant_ids, gt.variant_ids)
     assert streamed.extra["lambda"] == ref.extra["lambda"]
     assert streamed.extra["h2"] == ref.extra["h2"]
+    if "denominator" in options:
+        scale = ref.extra["calibration_by_variant"]
+        np.testing.assert_allclose(streamed.extra["calibration_by_variant"], scale, rtol=1e-11)
+        np.testing.assert_array_equal(ref.take([5, 2]).extra["calibration_by_variant"], scale[[5, 2]])
+        with np.load(tmp_path / "s1.npz") as f:  # earlier versions must refuse the file
+            assert json.loads(f["__record__"].tobytes())["format_version"] == 2
 
 
 @pytest.mark.parametrize("options", [{"trait": "binary"}, {"sample_weights": "w"},
@@ -307,10 +316,10 @@ def test_long_covariate_reductions_do_not_resurrect_aliases():
     assert not _dosage_norms(D, Q).any()
 
 
-def test_integer_dosages_give_the_hard_call_statistics(data):
+@pytest.mark.parametrize("options", [{}, MARKER], ids=["kappa", "marker"])
+def test_integer_dosages_give_the_hard_call_statistics(data, options):
     G, gt, y, X = data
-    step1 = hratt_step1(y, gt, X, relatedness=(np.arange(0, 60, 2), np.arange(1, 61, 2),
-                                               np.full(30, 0.5)))
+    step1 = hratt_step1(y, gt, X, relatedness=PAIRS, **options)
     D = G.astype(np.float64)
     D[D < 0] = np.nan
     dos = Dosages(D, sample_ids=gt.sample_ids, chromosome=gt.chromosome, position=gt.position,
@@ -322,6 +331,7 @@ def test_integer_dosages_give_the_hard_call_statistics(data):
     # CHANGELOG 2.1.0 "about 1e-5" bound, defended here (review F8).
     np.testing.assert_allclose(np.log10(got.p), np.log10(ref.p), rtol=1e-5, atol=1e-6)
     np.testing.assert_allclose(got.beta, ref.beta, rtol=1e-5, atol=1e-7)
+    np.testing.assert_allclose(got.se, ref.se, rtol=1e-5)
     np.testing.assert_allclose(got.af, ref.af, rtol=1e-12)
     assert got.extra["dosage"] and np.isnan(got.extra["carrier_families"]).all()
     binary = hratt_step1((y > 0).astype(float), gt, X, trait="binary")
@@ -642,12 +652,15 @@ def test_pgen_sparse_and_dense_scores_share_order_and_rank_decisions(data, tmp_p
             for key in ("variant_ids", "chromosome", "position", "effect_allele", "other_allele"):
                 np.testing.assert_array_equal(getattr(actual, key), getattr(ref, key))
     assert count and max(count) < n // 4
-    # A weighted test must retain its variance, SPA and missing-call semantics.
-    weighted = hratt_step1(y[fitted], train, design, sample_weights=1+np.abs(y[fitted]), **opts)
-    before = len(count)
-    expected = hratt_step2(weighted, iter_pgen(path, chunk_bytes=budget), chunk_bytes=budget)
-    _assert_same(hratt_step2(weighted, path, chunk_bytes=budget), expected)
-    assert len(count) == before
+    # A weighted test must retain its variance, SPA and missing-call semantics,
+    # and the marker variance needs every stratum's calls.
+    for special in (dict(sample_weights=1+np.abs(y[fitted])),
+                    dict(denominator="marker", variance_axis=design[:, 0])):
+        fit = hratt_step1(y[fitted], train, design, **special, **opts)
+        before = len(count)
+        expected = hratt_step2(fit, iter_pgen(path, chunk_bytes=budget), chunk_bytes=budget)
+        _assert_same(hratt_step2(fit, path, chunk_bytes=budget), expected)
+        assert len(count) == before
 
 
 def test_streamed_output_bounds_the_original_panel(data, tmp_path, monkeypatch):

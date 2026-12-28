@@ -12,7 +12,7 @@ single fits on one 1,000 x 20,000 panel, the fallback took 4.8 times as long for
 BOLT-style inf, 68 times for HRATT-HE and 187 times for BOLT-style mixture
 ([measurements](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261029-report-evidence/scale-study/measurements.csv)).
 
-Development version 2.3.0.dev14 (2026-12-28). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
+Development version 2.3.0.dev15 (2026-12-28). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
 [design notes](https://github.com/bvilhjal/mixmogam/blob/master/docs/design.md), and the evidence in the
 [research report](https://github.com/bvilhjal/mixmogam/blob/master/report/README.md).
 
@@ -36,6 +36,17 @@ and compare with `method="exact"` where feasible. For quantitative traits,
 `method="bolt-inf", denominator="retrospective"` offers an experimental
 alternative. Supply close relatives with `relatedness=` and include
 ancestry covariates. See the [paired checks](benchmarks/results/20261228-retrospective/README.md).
+
+**If a quantitative trait has extreme values**, one carrier can decide the
+test of a rare variant, whichever method you use. `gwas` warns about it.
+`transform="rank-normal"` replaces the trait by normal scores of its ranks,
+adjusted for the covariates ([example](docs/quickstart.md#extreme-trait-values)).
+
+The experimental [marker-specific denominator](docs/quickstart.md#experimental-marker-specific-calibration)
+for HRATT and `bolt-inf` estimates each marker's genotype variance across
+ancestry groups or along an admixture axis. Include ancestry in the mean
+model. See the results for [`bolt-inf`](benchmarks/results/20261228-marker/README.md)
+and for [HRATT with the transform](benchmarks/results/20261228-rank-normal/README.md).
 
 In
 [paired simulations](benchmarks/results/20261220-dev13-checks/README.md)
@@ -338,7 +349,7 @@ hratt_step2(HrattStep1.load("height.npz"), files, n_threads=8, out="height.tsv.g
   scoring. The CLI selects this path automatically. With the `fast` extra,
   unweighted quantitative fits can share it when they use the default float32
   genotype precision, the same sample and covariate layout and LOCO groups,
-  and no relatedness correction. Other fits and dense records use the ordinary
+  and no relatedness correction or marker variance. Other fits and dense records use the ordinary
   hard-call scorer. Binary scans keep one active group's score workspace per trait.
 - The BGEN dosage reader decodes 8- and 16-bit probabilities directly, including
   missing calls. Other widths use `bgen-reader` from that record onward. Zlib
@@ -346,7 +357,7 @@ hratt_step2(HrattStep1.load("height.npz"), files, n_threads=8, out="height.tsv.g
   the `zstandard` package, or the upstream reader. [BGEN layout 2 specification](https://www.chg.ox.ac.uk/~gav/bgen_format/spec/latest.html)
 - Hard calls get the statistics `hratt` gives the same variants. Dosages
   (`mixmogam.io.bgen.iter_bgen_dosages`, or `Dosages` blocks) are tested for unweighted
-  quantitative traits with the lambda or kappa_g correction; binary, weighted and GLS tests
+  quantitative traits with the lambda, kappa_g or marker variance; binary, weighted and GLS tests
   need hard calls.
 - Several step 1s are tested in one read of the files. Traits fitted on the same samples and
   covariates also share the standardization, the costly part of step 2.
@@ -445,7 +456,7 @@ methods you use. Each paper's PMID and lookup URL is in
 
 | If you use | Cite |
 |---|---|
-| the software itself | [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/master/CITATION.cff), version 2.3.0.dev14 |
+| the software itself | [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/master/CITATION.cff), version 2.3.0.dev15 |
 | `method="exact"` (EMMAX with an exact REML refit per LOCO group) | Kang HM et al. (2008). Efficient control of population structure in model organism association mapping. *Genetics* **178**(3). [doi:10.1534/genetics.107.080101](https://doi.org/10.1534/genetics.107.080101); Kang HM et al. (2010). Variance component model to account for sample structure in genome-wide association studies. *Nat Genet* **42**(4). [doi:10.1038/ng.548](https://doi.org/10.1038/ng.548) |
 | `method="bolt-inf"` or `method="bolt"` | Loh PR et al. (2015). Efficient Bayesian mixed-model analysis increases association power in large cohorts. *Nat Genet* **47**(3). [doi:10.1038/ng.3190](https://doi.org/10.1038/ng.3190) |
 | `method="hratt"`: its two-step design | Hof JP, Speed D (2025). LDAK-KVIK performs fast and powerful mixed-model association analysis of quantitative and binary phenotypes. *Nat Genet* **57**(9). [doi:10.1038/s41588-025-02286-z](https://doi.org/10.1038/s41588-025-02286-z). HRATT is inspired by, and is not, LDAK-KVIK |
@@ -454,6 +465,8 @@ methods you use. Each paper's PMID and lookup URL is in
 | HRATT's cross-fitted LOCO scores, and dropping a chromosome's share of the whole-genome fit (REGENIE's approximate LOCO) | Mbatchou J et al. (2021). Computationally efficient whole-genome regression for quantitative and binary traits. *Nat Genet* **53**(7). [doi:10.1038/s41588-021-00870-7](https://doi.org/10.1038/s41588-021-00870-7) |
 | `trait="binary"` saddlepoint tails | Zhou W et al. (2018). *Nat Genet* **50**(9). [doi:10.1038/s41588-018-0184-y](https://doi.org/10.1038/s41588-018-0184-y); Dey R et al. (2017). *Am J Hum Genet* **101**(1). [doi:10.1016/j.ajhg.2017.05.014](https://doi.org/10.1016/j.ajhg.2017.05.014); Bi W et al. (2020). *Am J Hum Genet* **107**(2). [doi:10.1016/j.ajhg.2020.06.003](https://doi.org/10.1016/j.ajhg.2020.06.003); Ma Y et al. (2025). SPAmix. *Genome Biol* **26**(1). [doi:10.1186/s13059-025-03827-9](https://doi.org/10.1186/s13059-025-03827-9) |
 | `sample_weights=` (participation or inverse-probability weights) | Schoeler T et al. (2023). Participation bias in the UK Biobank distorts genetic associations and downstream analyses. *Nat Hum Behav* **7**(7). [doi:10.1038/s41562-023-01579-9](https://doi.org/10.1038/s41562-023-01579-9) |
+| `transform="rank-normal"` | McCaw ZR et al. (2020). Operating characteristics of the rank-based inverse normal transformation for quantitative trait analysis in genome-wide association studies. *Biometrics* **76**(4). [doi:10.1111/biom.13214](https://doi.org/10.1111/biom.13214); Sofer T et al. (2019). A fully adjusted two-stage procedure for rank-normalization in genetic association studies. *Genet Epidemiol* **43**(3). [doi:10.1002/gepi.22188](https://doi.org/10.1002/gepi.22188) |
+| `denominator="marker"`, for the problem it addresses (variance stratification) | Sofer T et al. (2021). Variant-specific inflation factors for assessing population stratification at the phenotypic variance level. *Nat Commun* **12**(1). [doi:10.1038/s41467-021-23655-2](https://doi.org/10.1038/s41467-021-23655-2) |
 | stepwise MLMM (`mixmogam.stepwise`) | Segura V et al. (2012). An efficient multi-locus mixed-model approach for genome-wide association studies in structured populations. *Nat Genet* **44**(7). [doi:10.1038/ng.2314](https://doi.org/10.1038/ng.2314) |
 | ancestry components (`mixmogam.pca`) | Price AL et al. (2006). Principal components analysis corrects for stratification in genome-wide association studies. *Nat Genet* **38**(8). [doi:10.1038/ng1847](https://doi.org/10.1038/ng1847) |
 | residual-coordinate permutations | Abney M (2015). Permutation testing in the presence of polygenic variation. *Genet Epidemiol* **39**(4). [doi:10.1002/gepi.21893](https://doi.org/10.1002/gepi.21893) |

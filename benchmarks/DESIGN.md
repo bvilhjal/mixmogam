@@ -20,6 +20,12 @@ source snapshot (or, on a clean tree, a reference to it by commit and file
 hashes), environment manifest, commands, logs, raw results and any
 comparison.
 
+For the [marker-specific LOCO study](marker_plan.md), `marker_validation.py`
+pairs three denominators on the same simulated genotypes and traits.
+`marker_summary.py` estimates conditional error rates and compares power at
+a common pooled error rate. `marker_cost.py` times separate workers on fixed
+inputs. The timing repeats supply no independent calibration evidence.
+
 ## The four layers
 
 | Layer | Question | Drivers | What it can support |

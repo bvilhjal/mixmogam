@@ -8,8 +8,19 @@ which question each driver answers and what its evidence can support; read it
 before adding a driver or quoting a number. `python benchmarks/index.py`
 lists the archives.
 
+The [marker-specific study](results/20261228-marker/README.md) tests
+whether allowing genotype variance to vary along an ancestry axis
+improves calibration. It includes two-source samples, continuous admixture,
+estimated PC1 and persistent local ancestry. See the [validation plan](marker_plan.md)
+and [paired time and memory protocol](marker_cost_plan.md).
+
+The [rank transform study](results/20261228-rank-normal/README.md) adds rare
+variants, heavy-tailed traits and the marker variance in HRATT. It also tests
+expression traits and known *Arabidopsis* genes. Its scripts are stored with
+the results.
+
 The [retrospective calibration study](results/20261228-retrospective/README.md)
-compares both quantitative BOLT-style inf denominators on simulated
+compares constant and pooled retrospective denominators on simulated
 families and unrelated samples. It uses European haplotype windows from
 1000 Genomes and independent coalescent panels. See the [analysis
 plan](retrospective_plan.md) and [cost plan](retrospective_cost_plan.md).
