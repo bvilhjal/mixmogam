@@ -137,3 +137,21 @@ its bulk λGC falls below one while its tails stay calibrated).
 `criteria.json`, per-case `summary.json`, `status.json` and diagnostics.
 Per-variant results are kept for replicate 1; a case's genotype files are
 deleted after its methods (their hashes and the seeds remain).
+
+## Replay amendment, 28 December 2026
+
+The binary ablations now use the fitted LOCO null throughout. The normal
+statistic is the squared one-step effect divided by its squared standard
+error, including the fitted ancestry correction. The unweighted model
+variance uses the information from that same score pass. A second fit
+with an offset fixed to one would change the null.
+
+Both drivers write one row per requested fit to `statuses.csv`. Summaries
+exclude failed and non-converged fits and match contrasts by panel. For
+a pooled rate p = Σ hits / Σ n, the Monte Carlo SE is the sample standard
+deviation of hits − p n across independent panels divided by the product of
+mean n and the square root of the panel count. One panel gives no SE.
+`completion.json` distinguishes a complete request from the full protocol.
+On a partial or reduced run, `observed_pass` records the available checks
+and the overall gates stay closed. Timing ratios from rotated calls within
+a case remain descriptive.

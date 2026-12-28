@@ -10,6 +10,7 @@ import re
 import numpy as np
 
 from mixmogam.genotypes import Genotypes
+from . import _primary_file
 from ._hardcalls import (allocate_calls, allocate_metadata, set_metadata,
                          store_calls, validate_samples, variant_limit, block_variants)
 from .vcf import _open
@@ -124,14 +125,12 @@ def _pgen_reader(prefix, max_variants):
         import pgenlib
     except ImportError as exc:
         raise ImportError("PGEN input requires the optional package pgenlib") from exc
-    prefix = str(prefix)
-    if prefix.endswith(".pgen"):
-        prefix = prefix[:-5]
+    prefix, pgen_path = _primary_file(prefix, ".pgen")
     pvar_path = _pvar_path(prefix)
     samples = _samples(prefix + ".psam")
     autosomes = _autosomes(pvar_path)
     with pgenlib.PvarReader(bytes(pvar_path)) as pvar:
-        with pgenlib.PgenReader(bytes(Path(prefix + ".pgen")), pvar=pvar) as reader:
+        with pgenlib.PgenReader(bytes(Path(pgen_path)), pvar=pvar) as reader:
             total = reader.get_variant_ct()
             if pvar.get_variant_ct() != total:
                 raise ValueError("PGEN/PVAR variant count mismatch")

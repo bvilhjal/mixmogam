@@ -4,9 +4,10 @@
 Usage:
     python benchmarks/run_benchmarks.py [--quick] [--out DIR]
 
-Produces a CSV of timings plus a stdout table. Archives (with full source
-snapshot) belong under ``benchmarks/results/<run-id>/`` per family
-convention. Refuses to run on battery power like the sibling suites
+Produces a CSV of timings plus a stdout table, written to
+``benchmarks/results/<run-id>/benchmarks.csv`` (or ``--out``). This core
+driver writes no source snapshot or environment manifest of its own.
+Refuses to run on battery power like the sibling suites
 (timings would not be trustworthy).
 """
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import subprocess
 import sys
 import time
@@ -24,7 +26,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _harness import power_state  # noqa: E402
+from _harness import THREAD_VARS, power_state  # noqa: E402
 from mixmogam import LMM  # noqa: E402
 from mixmogam.genotypes import Genotypes  # noqa: E402
 from mixmogam.kinship import realized_relationship  # noqa: E402
@@ -55,7 +57,7 @@ def bench_scan_vs_reference(n=2000, m=10000, seed=5):
     t0 = time.perf_counter()
     ps_ref, _, _ = _reference.emmax_scan(G[idx], y, K, delta=fit.delta)
     t_ref = time.perf_counter() - t0
-    t_ref_full = t_ref * step
+    t_ref_full = t_ref * m / len(idx)
     np.testing.assert_allclose(res["ps"][idx], ps_ref, rtol=2e-3, atol=1e-12)
 
     return {
@@ -64,15 +66,43 @@ def bench_scan_vs_reference(n=2000, m=10000, seed=5):
         "m": m,
         "fit_s": t_fit,
         "scan_new_s": t_new,
-        "scan_reference_full_s": t_ref_full,
-        "speedup_vs_v1_style": t_ref_full / t_new,
+        "reference_markers": len(idx),
+        "reference_subset_s": t_ref,
+        "estimated_reference_full_s": t_ref_full,
+        "estimated_speedup_vs_v1_style": t_ref_full / t_new,
         "dtype": "float32",
     }
 
 
+def memory_limit():
+    """Physical memory, capped by the cgroup v2 limit where available."""
+    limits = []
+    if hasattr(os, "sysconf"):
+        try:
+            limits.append(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))
+        except (OSError, ValueError):
+            pass
+    if sys.platform == "darwin" and not limits:
+        limits.append(int(subprocess.check_output(["sysctl", "-n", "hw.memsize"])))
+    try:
+        limits.append(int(Path("/sys/fs/cgroup/memory.max").read_text()))
+    except (OSError, ValueError):
+        pass
+    return min((v for v in limits if v > 0), default=None)
+
+
 def bench_scan_scaling(sizes, dtype=np.float32, seed=9):
     rows = []
+    limit = memory_limit()
     for n, m in sizes:
+        # simulate_traits holds int8 calls, float64 calls, centered and
+        # normalized arrays together. This lower bound excludes workspaces.
+        required = 25 * n * m
+        if limit is not None and required >= limit:
+            rows.append(dict(benchmark=f"scan_n{n}_m{m}_{np.dtype(dtype).name}", n=n, m=m,
+                             dtype=np.dtype(dtype).name, status="skipped_memory",
+                             simulation_min_bytes=required, memory_limit_bytes=limit))
+            continue
         G = simulate_genotypes(n=n, m=m, n_pop=4, pop_fst=0.3, seed=seed)
         K = realized_relationship(Genotypes(G.T))
         y = simulate_traits(G, h2=0.5, n_causal=5, seed=seed + 1)["y"]
@@ -113,19 +143,19 @@ def bench_permutations(n=1500, m=5000, n_perm=500, seed=13):
     }
 
 
+def thread_env(threads, base=None):
+    """A worker environment with all five thread variables pinned alike."""
+    env = dict(os.environ if base is None else base)
+    env.update({key: str(threads) for key in THREAD_VARS})
+    return env
+
+
 def bench_thread_scaling():
     """(fit, kinship, scan) at 1/2/4 BLAS threads via subprocess workers."""
-    import os
-
     py = sys.executable
     rows = []
     for threads in (1, 2, 4):
-        env = dict(
-            os.environ,
-            OPENBLAS_NUM_THREADS=str(threads),
-            OMP_NUM_THREADS=str(threads),
-            MKL_NUM_THREADS=str(threads),
-        )
+        env = thread_env(threads)
         out = subprocess.run(
             [py, str(Path(__file__).parent / "_thread_worker.py")],
             capture_output=True,
@@ -179,7 +209,9 @@ def main():
     )
     out.mkdir(parents=True, exist_ok=True)
     keys = sorted({k for r in rows for k in r})
-    with open(out / "benchmarks.csv", "w", newline="") as fh:
+    for row in rows:
+        row.setdefault("status", "ok")
+    with open(out / "benchmarks.csv", "x", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=keys)
         w.writeheader()
         w.writerows(rows)

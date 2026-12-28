@@ -39,7 +39,8 @@ with ``stage1_kwargs={"ld": ...}``:
     is the baseline's matrix in exact arithmetic; the baseline rounds the
     standardized and projected values to float32 first, so the two differ by
     float32 rounding (~1e-7) before quantisation and by at most one D8 code
-    after it. Memory per block is ``O(k T + k^2)``: no ``n x k`` float
+    after it. When cancellation threatens rank, sample tiles of projected
+    calls repair the affected rows in float64. Memory per block is ``O(k T + k^2)``: no ``n x k`` float
     matrix is formed, let alone ``n x m``. No-calls cost two extra
     rank-|J| updates only for the variants ``J`` that have a no-call in the
     tile.
@@ -67,9 +68,10 @@ check, and a subset below that threshold reuses a cover with no PCs check
 and no warning. Summary-statistic methods treat
 LD/statistic mismatch as a failure mode (Prive et al. 2022,
 doi:10.1016/j.xhgg.2022.100136).
-Each reuse records the sample overlap (per-sample call fingerprints), an allele-frequency F_ST
-proxy against the build cohort and whether the reuse is exact (same samples
-and covariates), and warns below 50 % overlap or above F_ST 0.01.
+Each reuse records sample overlap by ID (by sampled calls for generated
+positional IDs), an allele-frequency F_ST proxy against the build cohort
+and whether the reuse is exact (same ordered samples, calls and covariates).
+It warns below 50 % overlap or above F_ST 0.01.
 ``ld_split="train"`` keys additionally include the sample partition, source
 calls and covariate projection, and require exact reuse. Covers live in
 memory, or in a directory (dense
@@ -108,7 +110,7 @@ _MAX_EXACT_TILE = 2**22
 # Bytes of one float32 (k, T) tile of calls.
 _TILE_BYTES = 32 * 1024**2
 # Older completion records may certify a torn payload and metadata pair.
-_FORMAT = "mixmogam-ld8-v3"
+_FORMAT = "mixmogam-ld8-v4"
 
 # Decode tables (indexed by call & 3): the call with a no-call as -1, so one
 # decode gives both X = max(call, 0) and O = call >= 0.
@@ -217,17 +219,8 @@ def hardcall_block(lg, idx: np.ndarray, *, tile: Optional[int] = None,
     # c_i = Q'z_i from the same pass (no private LocoGenotypes state).
     C = (XQ - mu[:, None] * OQ) * inv[:, None]
     ZZ = S * np.outer(inv, inv) - C @ C.T
-    m_row = -(C @ lg.Q.sum(axis=0)) / n if lg.Q.shape[1] else np.zeros(idx.size)
-    ZZ -= n * np.outer(m_row, m_row)
-    ZZ = (ZZ + ZZ.T) / 2.0
-    d = np.diag(ZZ).copy()
-    good = (sd > 0) & (d > 1e-10 * n)
-    dinv = np.where(good, 1.0 / np.sqrt(np.where(good, d, 1.0)), 0.0)
-    R = ZZ * np.outer(dinv, dinv)
-    R[~good, :] = 0.0
-    R[:, ~good] = 0.0
-    np.clip(R, -1.0, 1.0, out=R)
-    np.fill_diagonal(R, 1.0)
+    sums = -(C @ lg.Q.sum(axis=0))
+    R = _corr_from_sums(ZZ, sums, n, lg, idx, tile, coefficients=C)
     out = quantize_d8(R) if quantize else R.astype(np.float32)
     return (out, R) if return_float else out
 
@@ -276,7 +269,6 @@ def cover_nbytes(blocks) -> int:
     return sum(R.nbytes for R, _ in blocks)
 
 
-# --------------------------------------------------------------------------- cache
 _QUANTIZER = "d8:rint(127*clip(R,-1,1)),diag=127"
 _N_FINGERPRINT = 32  # 2 bits per call: one uint64 per sample
 
@@ -356,23 +348,44 @@ def _covariate_digest(lg) -> str:
     return h.hexdigest()[:16]
 
 
-def cover_meta(lg) -> dict:
+def _sample_keys(lg):
+    """Keep identifiers out of the cache. S0, S1, ... are row numbers."""
+    ids = getattr(lg.gt, "sample_ids", None)
+    if ids is None or all(x == f"S{i}" for i, x in enumerate(ids)):
+        return np.empty(0, dtype="S16")
+    return np.fromiter((hashlib.blake2b(str(x).encode(), digest_size=16).digest() for x in ids),
+                       dtype="S16", count=lg.n)
+
+
+def _source_digest(lg):
+    from mixmogam._stream import panel_fingerprint
+    return hashlib.sha256(json.dumps(panel_fingerprint(lg.gt), sort_keys=True).encode()).hexdigest()
+
+
+def cover_meta(lg, source=None) -> dict:
     """What a stored cover remembers about its build cohort."""
-    return {"fingerprints": sample_fingerprints(lg), "mean": np.asarray(lg.mean, dtype=np.float64),
+    ids = _sample_keys(lg)
+    fp = np.empty(0, dtype=np.uint64) if ids.size else sample_fingerprints(lg)
+    return {"fingerprints": fp, "sample_keys": ids,
+            "source": source or _source_digest(lg), "mean": np.asarray(lg.mean, dtype=np.float64),
             "covariates": _covariate_digest(lg), "n": int(lg.n)}
 
 
-def reuse_check(lg, meta: dict, min_overlap: float = 0.5, max_fst: float = 0.01) -> dict:
+def reuse_check(lg, meta: dict, min_overlap: float = 0.5, max_fst: float = 0.01, *, source=None) -> dict:
     """Sample overlap and ancestry check of reusing a cover built on
     ``meta``'s cohort for ``lg``'s samples: ``overlap`` (fraction of the
     current samples in the build cohort), ``coverage`` (fraction of the build
     cohort present now), ``fst`` (mean squared allele-frequency difference
     over mean p(1-p), a ratio-of-averages F_ST proxy over the cover's
     variants; sampling noise alone gives about 1/(2 n_current)), ``exact``
-    (same samples in the same order and the same covariates) and
+    (same ordered samples, source calls and covariates) and
     ``warnings``."""
-    fp = sample_fingerprints(lg)
-    old = np.asarray(meta["fingerprints"], dtype=np.uint64)
+    fp = _sample_keys(lg)
+    old = np.asarray(meta.get("sample_keys", []), dtype="S16")
+    anonymous = not fp.size and not old.size
+    if anonymous:
+        fp = sample_fingerprints(lg)
+        old = np.asarray(meta["fingerprints"], dtype=np.uint64)
     inn = np.isin(fp, old)
     overlap = float(inn.mean()) if fp.size else 0.0
     coverage = float(np.isin(old, fp).mean()) if old.size else 0.0
@@ -381,15 +394,18 @@ def reuse_check(lg, meta: dict, min_overlap: float = 0.5, max_fst: float = 0.01)
     pb = (p1 + p2) / 2.0
     den = float(np.mean(pb * (1 - pb)))
     fst = float(np.mean((p1 - p2) ** 2) / den) if den > 0 else 0.0
-    exact = bool(fp.size == old.size and np.array_equal(fp, old)
-                 and meta.get("covariates") == _covariate_digest(lg))
+    covariates_match = meta.get("covariates") == _covariate_digest(lg)
+    exact = bool(covariates_match and np.array_equal(fp, old)
+                 and meta.get("source") == (source or _source_digest(lg)))
     warn = []
+    if anonymous and not exact and (np.unique(fp).size < fp.size or np.unique(old).size < old.size):
+        warn.append("non-unique call fingerprints may overstate sample overlap without stable IDs")
     if overlap < min_overlap:
         warn.append(f"only {overlap:.0%} of the samples are in the cached LD cohort")
     if fst > max_fst:
         warn.append(f"allele frequencies differ from the cached LD cohort (F_ST proxy {fst:.3g})")
     return {"overlap": overlap, "coverage": coverage, "fst": fst, "exact": exact,
-            "covariates_match": meta.get("covariates") == _covariate_digest(lg), "warnings": warn}
+            "covariates_match": covariates_match, "warnings": warn}
 
 
 @contextmanager
@@ -437,8 +453,9 @@ def _key_lock(base: str, *, required=False):
 class LDCache:
     """Built LD covers keyed by :func:`ld_cache_key`: in memory, or in
     ``directory``. Dense covers are one ``.npy`` payload (memory-mapped on
-    reuse) plus a ``.json`` layout validated against it; the build cohort's sample fingerprints and allele means
-    are a ``-meta.npz``. Nothing is unpickled. ``hits`` and ``misses`` count
+    reuse) plus a ``.json`` layout validated against it. A ``-meta.npz`` stores
+    digests of the source and covariates, allele means and hashed sample
+    IDs or sampled calls. Nothing is unpickled. ``hits`` and ``misses`` count
     lookups. Disk writes and reads of one key are serialized by an advisory
     lock, so concurrent fits sharing a directory cannot mix cohorts."""
 
@@ -478,6 +495,7 @@ class LDCache:
                     return None
                 with np.load(base + "-meta.npz", allow_pickle=False) as z:
                     meta = {"fingerprints": z["fingerprints"], "mean": z["mean"],
+                            "sample_keys": z["sample_keys"], "source": str(z["source"]),
                             "covariates": str(z["covariates"]), "n": int(z["n"])}
                 flat = np.load(base + ".npy", mmap_mode="r" if self.mmap else None, allow_pickle=False)
                 # Read-only clients can lack the lock. The open marker holds
@@ -504,6 +522,8 @@ class LDCache:
         with _key_lock(base, required=True):
             try:
                 np.savez(meta_tmp, fingerprints=np.asarray(meta["fingerprints"], np.uint64),
+                         sample_keys=np.asarray(meta.get("sample_keys", []), dtype="S16"),
+                         source=np.str_(meta.get("source", "")),
                          mean=np.asarray(meta["mean"], np.float64), covariates=np.str_(meta["covariates"]),
                          n=np.int64(meta["n"]))
                 dt = blocks[0][0].dtype
@@ -567,7 +587,6 @@ def resolve_cache(spec) -> Optional[LDCache]:
     raise ValueError("ld_cache must be None, an LDCache or a directory path")
 
 
-# --------------------------------------------------------------------------- per-fold LD
 def split_parts(n: int, folds: np.ndarray, held_mask: np.ndarray):
     """Partition of the samples into ``2 k`` parts (fold f, in/out of the
     hold-out) and, per training set of the LDpred3 stage 1 (the k fold
@@ -576,6 +595,8 @@ def split_parts(n: int, folds: np.ndarray, held_mask: np.ndarray):
     whole-cohort Gram and the k + 1 training Grams cost one pass and one
     GEMM over the n samples."""
     folds = np.asarray(folds, dtype=np.int64)
+    if folds.shape != (n,) or np.shape(held_mask) != (n,):
+        raise ValueError("folds and held_mask must have one entry per sample")
     k = int(folds.max()) + 1
     labels = folds * 2 + np.asarray(held_mask, dtype=np.int64)
     excluded = [[2 * f, 2 * f + 1] for f in range(k)] + [[2 * f + 1 for f in range(k)]]
@@ -587,13 +608,50 @@ def split_cache_extra(labels: np.ndarray) -> str:
     return hashlib.sha256(np.ascontiguousarray(labels, dtype=np.int64).tobytes()).hexdigest()[:16]
 
 
-def _corr_from_sums(S2: np.ndarray, s1: np.ndarray, nT: float) -> np.ndarray:
+def _corr_from_sums(S2, s1, nT, lg, idx, tile, labels=None, excluded=None, coefficients=None):
     """Centred correlation of a set's rows from its Gram and sums (float64);
     rows without variance get zeros and a unit diagonal."""
     C = S2 - np.outer(s1, s1) / nT
+    # A small Gram diagonal can be a real residual. Measure it and its
+    # cross-products directly before dividing by the two row norms.
+    live = lg.zz[idx] > 0
+    suspect = np.flatnonzero(live & (np.diag(C) <= np.sqrt(np.finfo(float).eps) * nT))
+    if suspect.size:
+        width = _sample_tile(idx.size, lg.n, tile)
+        sum_f64 = np.zeros(idx.size)
+        for start in range(0, lg.n, width):
+            stop = min(start + width, lg.n)
+            if coefficients is None:
+                z = lg._projected64(idx, start, stop)
+            else:
+                z = lg.centred_calls(idx, start, stop)
+                z /= np.where(lg.sd[idx] > 0, lg.sd[idx], 1.)[:, None]
+                z -= coefficients @ lg.Q[start:stop].T
+            if labels is not None:
+                z = z[:, ~np.isin(labels[start:stop], excluded)]
+            sum_f64 += z.sum(axis=1)
+        mean = (sum_f64 / nT)[:, None]
+        cross = np.zeros((suspect.size, idx.size))
+        for start in range(0, lg.n, width):
+            stop = min(start + width, lg.n)
+            if coefficients is None:
+                z = lg._projected64(idx, start, stop)
+            else:
+                z = lg.centred_calls(idx, start, stop)
+                z /= np.where(lg.sd[idx] > 0, lg.sd[idx], 1.)[:, None]
+                z -= coefficients @ lg.Q[start:stop].T
+            if labels is not None:
+                z = z[:, ~np.isin(labels[start:stop], excluded)]
+            z -= mean
+            cross += z[suspect] @ z.T
+        C[suspect] = cross
+        C[:, suspect] = cross.T
     C = (C + C.T) / 2.0
-    d = np.diag(C).copy()
-    good = d > 1e-10 * nT
+    d = np.diag(C)
+    # Full-panel rank is already known. A split may lose rank even when
+    # the whole panel is polymorphic.
+    cutoff = 0 if labels is None else (max(32, lg.n) * np.finfo(float).eps)**2 * nT
+    good = live & (d > cutoff)
     dinv = np.where(good, 1.0 / np.sqrt(np.where(good, d, 1.0)), 0.0)
     R = C * np.outer(dinv, dinv)
     R[~good, :] = 0.0
@@ -636,7 +694,14 @@ def _split_sums_hardcall(lg, idx, labels, n_parts, tile):
     q = Q.shape[1]
     T = _sample_tile(k, n, tile)
     lut = np.ascontiguousarray(np.broadcast_to(_LUT_CALL, (k, 4)), dtype=np.float32)
-    acc = [dict(XX=np.zeros((k, k)), XO=np.zeros((k, k)), OO=np.zeros((k, k)),
+    # For unweighted standardized calls, ||z||² is the integer called count.
+    # Recover it from the prepared projection without rescanning each tile.
+    coeff = lg._projection[idx]
+    complete = np.all(lg.zz[idx] + np.einsum("ij,ij->i", coeff, coeff) > n - .5)
+    if complete and q:
+        ones = np.ones(T)
+    acc = [dict(XX=np.zeros((k, k)), XO=None if complete else np.zeros((k, k)),
+                OO=None if complete else np.zeros((k, k)),
                 A=np.zeros((k, q)), B=np.zeros((k, q)), sx=np.zeros(k), so=np.zeros(k))
            for _ in range(n_parts)]
     buf = np.empty((k, T), dtype=np.float32)
@@ -652,17 +717,19 @@ def _split_sums_hardcall(lg, idx, labels, n_parts, tile):
             if not cols.size:
                 continue
             X = Xt[:, cols]
-            O = (X >= 0).astype(np.float32)
-            np.maximum(X, 0.0, out=X)
-            Qp = Q[s0 + cols]
             a = acc[p]
+            if not complete:
+                O = (X >= 0).astype(np.float32)
+                np.maximum(X, 0.0, out=X)
+                a["XO"] += X @ O.T
+                a["OO"] += O @ O.T
+                a["so"] += O.sum(axis=1, dtype=np.float64)
             a["XX"] += X @ X.T
-            a["XO"] += X @ O.T
-            a["OO"] += O @ O.T
-            a["A"] += X.astype(np.float64) @ Qp
-            a["B"] += O.astype(np.float64) @ Qp
             a["sx"] += X.sum(axis=1, dtype=np.float64)
-            a["so"] += O.sum(axis=1, dtype=np.float64)
+            if q:
+                Qp = Q[s0 + cols]
+                a["A"] += X.astype(np.float64) @ Qp
+                a["B"] += ones[:cols.size] @ Qp if complete else O.astype(np.float64) @ Qp
     mu = lg.mean[idx]
     sd = lg.sd[idx]
     inv = np.where(sd > 0, 1.0 / np.where(sd > 0, sd, 1.0), 0.0)
@@ -674,7 +741,11 @@ def _split_sums_hardcall(lg, idx, labels, n_parts, tile):
         a = acc[p]
         rows = labels == p
         Qp = Q[rows]
-        S = a["XX"] - mu[None, :] * a["XO"] - (mu[None, :] * a["XO"]).T + np.outer(mu, mu) * a["OO"]
+        if complete:
+            a["so"] = a["OO"] = Qp.shape[0]
+            a["XO"] = a["sx"][:, None]
+        xo = mu[None, :] * a["XO"]
+        S = a["XX"] - xo - xo.T + np.outer(mu, mu) * a["OO"]
         zz = S * np.outer(inv, inv)
         U = (a["A"] - mu[:, None] * a["B"]) * inv[:, None]
         G2 = zz - C @ U.T - U @ C.T + C @ (Qp.T @ Qp) @ C.T
@@ -689,7 +760,8 @@ def build_split_blocks(lg, order: np.ndarray, block_size: int, kind: str, labels
     ``excluded``, each block the centred correlation of the projected rows
     of that training set only (R_train = R_all - R_excluded on the Gram
     scale, renormalised). One genotype pass; part Grams are summed, not
-    recomputed. Returns a list of covers sharing one layout."""
+    recomputed, except for direct checks of rows near rank loss.
+    Returns a list of covers sharing one layout."""
     if kind not in LD_KINDS:
         raise ValueError(f"ld must be one of {list(LD_KINDS)}, got {kind!r}")
     order = np.asarray(order, dtype=np.int64)
@@ -710,13 +782,12 @@ def build_split_blocks(lg, order: np.ndarray, block_size: int, kind: str, labels
             S2 = S_all - sum(parts[p][0] for p in ex)
             s1 = s_all - sum(parts[p][1] for p in ex)
             nT = n_all - sum(parts[p][2] for p in ex)
-            R = _corr_from_sums(S2, s1, nT)
+            R = _corr_from_sums(S2, s1, nT, lg, idx, tile, labels, ex)
             covers[j].append((quantize_d8(R) if quant else R.astype(np.float32),
                               np.arange(a, b)))
     return covers
 
 
-# --------------------------------------------------------------------------- spectrum
 def _dense_float(R) -> np.ndarray:
     R = np.asarray(R)
     if R.dtype == np.int8:
@@ -755,19 +826,24 @@ def cover_spectrum(blocks) -> dict:
 
 def ridge_block_d8(R: np.ndarray, lam_min: float, margin: float = 0.0, max_doublings: int = 8):
     """Floor a D8 block's spectrum at ``margin``: requantise
-    (R + c I) / (1 + c) (unit diagonal, D8 code) with c = margin - lam_min,
-    doubling c until the requantised block's lambda_min >= 0 (requantising
-    re-rounds the off-diagonals). Returns ``(block, c, lambda_min_after)``;
-    float blocks are floored exactly, without requantising."""
+    (R + c I) / (1 + c) with a unit diagonal. Increase c until the stored
+    matrix reaches the margin, including D8 or float32 rounding. Returns
+    ``(block, c, lambda_min_after)`` or raises if the budget is exhausted."""
+    if not 0 <= margin < 1:
+        raise ValueError("margin must be in [0, 1)")
+    if max_doublings < 0:
+        raise ValueError("max_doublings must be nonnegative")
     if lam_min >= margin:
         return R, 0.0, lam_min
     A = _dense_float(R)
-    c = float(margin - lam_min)
-    for _ in range(max_doublings):
+    c = float((margin - lam_min) / (1 - margin))
+    for attempt in range(max_doublings + 1):
+        if attempt:
+            quantum = 1.0 / _Q8 if R.dtype == np.int8 else np.finfo(np.float32).eps
+            c = max(2.0 * c, quantum)
         F = (A + c * np.eye(A.shape[0])) / (1.0 + c)
         out = quantize_d8(F) if np.asarray(R).dtype == np.int8 else F.astype(np.float32)
         after = block_lambda_min(out)
-        if after >= 0.0:
+        if after >= margin:
             return out, c, after
-        c *= 2.0
-    return out, c, after
+    raise ValueError(f"LD ridge c={c:g} failed to reach spectral margin {margin:g}")

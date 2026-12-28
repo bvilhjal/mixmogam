@@ -30,6 +30,7 @@ __all__ = ["PackedCalls"]
 CODE_CALLS = np.array([2, -1, 1, 0], dtype=np.int8)
 CALL_CODES = np.array([3, 2, 0, 1], dtype=np.uint8)
 _SHIFTS = np.array([0, 2, 4, 6], dtype=np.uint8)
+_BYTE_CALLS = CODE_CALLS[(np.arange(256, dtype=np.uint8)[:, None] >> _SHIFTS) & 3]
 # Called count plus dosage sum << 32 of each byte, for 1..4 valid samples.
 # The explicit valid-slot row ignores arbitrary bits beyond n_samples.
 _BYTE_QC = np.zeros((5, 256), dtype=np.int64)
@@ -63,11 +64,15 @@ def _map_readonly(fh, offset, shape, *, stat=None):
 
 def _decode_columns_compiled(data, idx, n_samples, out):
     """Decode packed rows directly, without a four-byte-per-call scratch."""
+    full = n_samples // 4
     for r in range(idx.size):
         source = data[idx[r]]
-        for i in range(n_samples):
-            code = (source[i // 4] >> (2 * (i % 4))) & 3
-            out[r, i] = CODE_CALLS[code]
+        for b in range(full):
+            byte = source[b]
+            for slot in range(4):
+                out[r, 4 * b + slot] = _BYTE_CALLS[byte, slot]
+        for i in range(4 * full, n_samples):
+            out[r, i] = _BYTE_CALLS[source[full], i & 3]
 
 
 def _pack_compiled(G, data, sample_major):
@@ -169,6 +174,28 @@ def _column_indices(key, m):
     return np.where(idx < 0, idx + m, idx)
 
 
+def _sample_indices(key, n):
+    """Like arange(n)[key], without building the full range for a subset."""
+    if isinstance(key, slice):
+        return np.arange(*key.indices(n), dtype=np.int64)
+    idx = np.asarray(key)
+    if idx.dtype == bool and idx.shape == (n,):
+        return np.flatnonzero(idx)
+    if idx.dtype.kind not in "iu":
+        if isinstance(key, list) and not key:
+            return np.empty(0, dtype=np.int64)
+        return np.arange(n, dtype=np.int64)[key]  # newaxis, ellipsis or invalid index
+    if idx.dtype.kind == "u":
+        if idx.size and int(idx.max()) >= n:
+            raise IndexError("sample index out of range")
+        return idx.astype(np.int64, copy=False)
+    idx = idx.astype(np.int64, copy=False)
+    low = idx.min(initial=0)
+    if low < -n or idx.max(initial=-1) >= n:
+        raise IndexError("sample index out of range")
+    return np.where(idx < 0, idx + n, idx) if low < 0 else idx
+
+
 class PackedCalls:
     """Two-bit hard calls standing in for an (n_samples, n_variants) int8 array.
 
@@ -184,13 +211,16 @@ class PackedCalls:
 
     def __init__(self, data, n_samples: int):
         data = data if isinstance(data, np.memmap) else np.asarray(data)
-        if (data.dtype != np.uint8 or data.ndim != 2 or not isinstance(n_samples, (int, np.integer))
+        if not isinstance(n_samples, (int, np.integer)):
+            raise ValueError("packed calls need an integer sample count")
+        n_samples = int(n_samples)
+        if (data.dtype != np.uint8 or data.ndim != 2
                 or n_samples < 0 or data.shape[1] != (n_samples + 3) // 4):
             raise ValueError("packed calls need (variants, ceil(samples / 4)) uint8 rows")
         if not data.flags.c_contiguous:
             raise ValueError("packed rows must be C-contiguous")
         self.data = data
-        self.shape = (int(n_samples), data.shape[0])
+        self.shape = (n_samples, data.shape[0])
 
     # ------------------------------------------------------------------
     @classmethod
@@ -233,8 +263,7 @@ class PackedCalls:
         step = max(1, _CHUNK_CALLS // max(4 * self.data.shape[1], 1))
         for start in range(0, idx.size, step):
             rows = np.asarray(self.data[idx[start : start + step]])
-            codes = (rows[:, :, None] >> _SHIFTS) & 3
-            out[start : start + rows.shape[0]] = CODE_CALLS[codes.reshape(rows.shape[0], -1)[:, :n]]
+            out[start : start + rows.shape[0]] = _BYTE_CALLS[rows].reshape(rows.shape[0], -1)[:, :n]
         return out.T
 
     def _qc_columns(self, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -243,17 +272,47 @@ class PackedCalls:
         twice_ac = np.zeros(idx.size, dtype=np.int64)
         if HAS_NUMBA and idx.size and self.shape[0]:
             _qc_compiled(self.data, idx, self.shape[0], _QC_SEGMENT_BYTES, called, twice_ac)
-        elif idx.size:
-            calls = self._decode_columns(idx)
-            called[:] = (calls != -1).sum(axis=0)
-            twice_ac[:] = calls.sum(axis=0) + self.shape[0] - called
+        elif idx.size and self.shape[0]:
+            last = self.data.shape[1] - 1
+            valid = (self.shape[0] - 1) % 4 + 1
+            total = _BYTE_QC[valid, self.data[idx, last]]
+            called[:] = total & 0xFFFFFFFF
+            twice_ac[:] = total >> 32
+            step = min(_QC_SEGMENT_BYTES, max(1, _CHUNK_CALLS // (8 * idx.size)))
+            for b in range(0, last, step):
+                total = _BYTE_QC[4, self.data[idx, b:min(b + step, last)]].sum(axis=1)
+                called += total & 0xFFFFFFFF
+                twice_ac += total >> 32
         return called, twice_ac
 
     def __getitem__(self, key):
+        """Select samples and variants independently (Cartesian indexing)."""
         rows, cols = key if isinstance(key, tuple) else (key, slice(None))
-        if isinstance(cols, (int, np.integer)):
-            return self._decode_columns(_column_indices([cols], self.shape[1]))[rows, 0]
-        return self._decode_columns(_column_indices(cols, self.shape[1]))[rows]
+        scalar = isinstance(cols, (int, np.integer))
+        idx = _column_indices([cols] if scalar else cols, self.shape[1])
+        n = self.shape[0]
+        if isinstance(rows, slice) and rows.indices(n) == (0, n, 1):
+            calls = self._decode_columns(idx)
+            return calls[:, 0] if scalar else calls
+        if not scalar and isinstance(rows, (list, np.ndarray)):
+            mask = np.asarray(rows)
+            if mask.dtype == bool and mask.ndim == 2:  # cell mask, not a sample selection
+                return self._decode_columns(idx)[mask]
+        selected = _sample_indices(rows, n)
+        samples = selected.reshape(-1)
+        out = np.empty((samples.size, idx.size), dtype=np.int8)
+        # Bound both axes of the broadcast gather, including tall subsets.
+        height = max(1, min(samples.size, _CHUNK_CALLS // 16))  # two int64 vectors
+        width = max(1, _CHUNK_CALLS // height)
+        for i in range(0, samples.size, height):
+            take = samples[i:i + height, None]
+            byte, slot = take >> 2, take & 3
+            for j in range(0, idx.size, width):
+                raw = self.data[idx[j:j + width], byte]
+                out[i:i + height, j:j + width] = _BYTE_CALLS[raw, slot]
+        if selected.ndim == 0:
+            return out[0, 0] if scalar else out[0]
+        return out[:, 0].reshape(selected.shape) if scalar else out.reshape(*selected.shape, idx.size)
 
     def __array__(self, dtype=None, copy=None):
         out = self._decode_columns(np.arange(self.shape[1]))
@@ -348,8 +407,7 @@ class PackedCalls:
         boolean mask over the selected samples, makes their calls no-calls
         as they are repacked (:meth:`with_missing` without a second copy).
         """
-        idx = np.asarray(sample_indices)
-        rows = np.arange(self.shape[0], dtype=np.int64)[idx]
+        rows = _sample_indices(sample_indices, self.shape[0])
         n_new = rows.size
         nb = (n_new + 3) // 4
         if missing is not None:
@@ -357,7 +415,7 @@ class PackedCalls:
             if missing.shape != (n_new,):
                 raise ValueError("missing must be one boolean per selected sample")
         if (not in_memory and isinstance(self.data, np.memmap) and not self.data.flags.writeable
-                and np.array_equal(rows, np.arange(self.shape[0]))):
+                and n_new == self.shape[0] and np.array_equal(rows, np.arange(self.shape[0]))):
             if missing is None:
                 return PackedCalls(self.data, self.shape[0])
             if self.data.size:  # every row in place: copy rows, not samples
@@ -369,10 +427,10 @@ class PackedCalls:
         if HAS_NUMBA and rows.ndim == 1:
             self._repack(self.data, np.ascontiguousarray(rows), data, n_threads)
         else:
-            step = max(1, _CHUNK_CALLS // max(4 * self.data.shape[1], 1))
+            step = max(1, _CHUNK_CALLS // max(4 * nb, 1))
             for start in range(0, self.shape[1], step):
                 cols = np.arange(start, min(start + step, self.shape[1]))
-                data[start : start + cols.size] = PackedCalls.pack(self._decode_columns(cols)[idx]).data
+                data[start : start + cols.size] = PackedCalls.pack(self[rows, cols]).data
         result = PackedCalls(data, n_new)
         if missing is not None:
             result._set_missing(missing)
@@ -397,8 +455,7 @@ class PackedCalls:
 
         m, n_new = self.shape[1], rows.size
         nb = (n_new + 3) // 4
-        # The NumPy fallback decodes a tile before selecting its samples.
-        per_row = max(self.data.shape[1], nb, 1) if HAS_NUMBA else max(8 * self.shape[0], nb, 1)
+        per_row = max(self.data.shape[1], nb, 1) if HAS_NUMBA else max(8 * n_new, 1)
         step = max(1, _SPILL_BYTES // per_row)
         source = Readahead.for_array(self.data, _SPILL_BYTES)
         buffer = np.empty((min(step, m), nb), dtype=np.uint8)
@@ -414,7 +471,7 @@ class PackedCalls:
                     self._repack(self.data[start:stop], rows, out, n_threads)
                 else:
                     calls = PackedCalls(self.data[start:stop], self.shape[0])
-                    out[:] = PackedCalls.pack(np.asarray(calls)[rows]).data
+                    out[:] = PackedCalls.pack(calls[rows]).data
                 if missing is not None:
                     PackedCalls(out, n_new)._set_missing(missing)
                 fh.write(out.data)

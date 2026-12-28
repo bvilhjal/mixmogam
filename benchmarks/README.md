@@ -1,11 +1,26 @@
 # Benchmarks
 
 The measured-evidence suite. Each run writes an archive under
-`results/<run-id>/` with a source snapshot, and runners refuse to start on
+`results/<run-id>/` with a source snapshot (by commit and file hashes on a
+clean tree, otherwise a file copy), and runners refuse to start on
 battery power or with macOS Low Power Mode on. [`DESIGN.md`](DESIGN.md) maps
 which question each driver answers and what its evidence can support; read it
 before adding a driver or quoting a number. `python benchmarks/index.py`
 lists the archives.
+
+The [retrospective calibration study](results/20261228-retrospective/README.md)
+compares both quantitative BOLT-style inf denominators on simulated
+families and unrelated samples. It uses European haplotype windows from
+1000 Genomes and independent coalescent panels. See the [analysis
+plan](retrospective_plan.md) and [cost plan](retrospective_cost_plan.md).
+
+The [28 December focused rerun](results/20261228-working-tree/README.md)
+compares the revised working tree with its frozen parent. It repeats
+the matched detection and calibration checks, reruns LDAK-KVIK 6.3 and
+tests binary HRATT, thinning and LDpred3 penalty alignment. Only the
+[paired measurements](revision_pairs_plan.md) support revision speed
+comparisons. The [scope amendment](december_replay_plan.md#scope-amendment-28-december-2026)
+lists the deferred studies.
 
 The [20 December checks](results/20261220-dev13-checks/README.md)
 compare detection on held-out panels at a common target null rejection
@@ -147,7 +162,7 @@ thread HRATT-HE took 29 s (22 s under the null) and BOLT-style inf (mixmogam) 35
 
 The same driver at m = 20,000 and n from 1,000 to 50,000 gives the
 [sample-size ladder](results/20261026T161500Z-kvik-sample-scaling/README.md).
-Both HRATT paths scale approximately linearly (local exponents 0.86 and 0.96),
+Both HRATT paths scale approximately linearly (local exponents 0.85 and 0.97),
 BOLT-style inf (mixmogam) superlinearly (1.21, its CG count growing from 10 to 22), and
 `exact`, whose dense factorizations scale as n^3, was run only to n = 2,500.
 
@@ -397,7 +412,10 @@ OPENBLAS_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
 
 - `run_benchmarks.py`: the batched exact scan against a float64 port of the
   v1 per-SNP loop (`tests/_reference.py`), checking agreement while timing
-  both; scan throughput across shapes; batched permutations.
+  both, scan throughput across shapes and batched permutations. The
+  reference loop times a subset. Its full time and speed ratio are
+  estimates. The driver reports `skipped_memory` if even the simulator's
+  minimum array footprint exceeds the detected memory limit.
 - `sim_study.py`: phensim coalescent datasets crossed with method variants
   (exact vs SLQ fits; exact scans with and without LOCO; K-free
   BOLT-style inf (mixmogam); the truncated-spectrum scan; LM vs LMM; batched

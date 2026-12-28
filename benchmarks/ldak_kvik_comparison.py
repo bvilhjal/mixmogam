@@ -9,6 +9,7 @@ LDAK-KVIK outputs:
     python benchmarks/ldak_kvik_comparison.py --rerun-from OLD_RUN --methods exact \
         bolt-inf hratt --ldak /path/to/ldak --out NEW_RUN
 
+Include ldak-kvik in --methods to start from inputs alone and rerun both official steps.
 Every association worker reads the same on-disk PLINK inputs. A failed worker
 is retained as a failed result; its missing markers never become p=1.
 """
@@ -35,7 +36,7 @@ sys.path.insert(0, str(ROOT))
 METHODS = ["exact", "bolt-inf", "hratt", "ldak-kvik"]
 CELLS = ["unstructured", "structured", "confounded", "confounded-pc"]
 sys.path.insert(0, str(ROOT / "benchmarks"))
-from _harness import THREAD_VARS, digest, power_state, wait_for_quiet  # noqa: E402
+from _harness import THREAD_VARS, digest, git_state, power_state, wait_for_quiet  # noqa: E402
 
 
 def clean_json(x):
@@ -83,7 +84,7 @@ def decode_bed_a2(path, n, m):
 def measured(command, work, name, threads, max_load=None):
     """Isolated process wall time and OS peak RSS, including CLI startup/I/O."""
     waited = wait_for_quiet(max_load)
-    power_state()
+    power = power_state()
     load = os.getloadavg()
     env = dict(os.environ, **{key: str(threads) for key in THREAD_VARS})
     t = time.perf_counter()
@@ -99,7 +100,7 @@ def measured(command, work, name, threads, max_load=None):
     result = {"command": command, "cwd": str(work), "exit_code": proc.returncode,
               "wall_seconds": wall, "peak_rss_bytes": rss, "threads": threads,
               "user_seconds": usage.ru_utime, "system_seconds": usage.ru_stime,
-              "load_average_before": load, "load_wait_seconds": waited,
+              "load_average_before": load, "load_wait_seconds": waited, "power": power,
               "resource_measurement": "os.wait4 per-child kernel rusage"}
     save_json(work / f"{name}.command.json", result)
     if proc.returncode or rss <= 0:
@@ -393,6 +394,21 @@ def parse_reference(path, variant_ids):
     return np.array([float(by_id[v]["Wald_P"]) for v in variant_ids])
 
 
+def reference_diagnostics(log):
+    """Count each fit issue once, even when several VB scans warn.
+
+    The cap on the number of comparison predictors is routine on small
+    panels. Keep model-selection fallbacks separate from fit warnings.
+    """
+    markers = ("heritability is very low", "heritability is very high",
+               "very imprecise", "did not converge")
+    issues = [term for term in markers if term in log]
+    return {"fit_status": "flagged" if issues else "ok", "fit_issues": ", ".join(issues),
+            "offset_excluded": "exclude the polygenic contribution" in log,
+            "chunk_warnings": log.count("excluding Chunk"),
+            "nonconvergence_warnings": log.count("did not converge")}
+
+
 def run_method(case, method, args):
     config = json.loads((case / "case.json").read_text())
     ids = np.load(case.parent / "truth.npz")["variant_ids"]
@@ -424,7 +440,16 @@ def run_method(case, method, args):
     valid = np.isfinite(p) & (p >= 0) & (p <= 1)
     if not valid.all():
         raise ValueError(f"{method}: {int((~valid).sum())} invalid/missing p-values")
+    # A worker may return a complete vector even if its iterative fit failed.
+    if method == "ldak-kvik":
+        diagnostics = reference_diagnostics((case / "ldak-step1.log").read_text())
+    else:
+        extra = json.loads((case / f"{method}.diagnostics.json").read_text())["result"]
+        issues = [k for k in ("cv_converged", "loco_converged", "null_converged")
+                  if k in extra and not np.all(extra[k])]
+        diagnostics = {"fit_status": "not_converged" if issues else "ok", "fit_issues": ", ".join(issues)}
     result = {"method": method, "status": "ok", "n_tested": len(p),
+              **diagnostics,
               "wall_seconds": sum(r["wall_seconds"] for r in resources),
               "peak_rss_bytes": max(r["peak_rss_bytes"] for r in resources)}
     save_json(case / f"{method}.status.json", result)
@@ -491,12 +516,11 @@ def link_or_copy(source, target):
         shutil.copy2(source, target)
 
 
-def prepare_rerun(old, out, methods):
+def prepare_rerun(old, out, methods, *, inputs_only=False):
     """Re-create an archive's panels so that ``methods`` can run again.
 
-    Genotype files are checked against the hashes recorded at export. Every
-    other file, inputs and the outputs of methods not rerun (such as official
-    LDAK-KVIK), is linked unchanged. Returns the cases and the reused hashes.
+    Verify genotype hashes at export. A fresh LDAK run takes inputs only.
+    Local-only runs also keep other methods' results. Return cases and hashes.
     """
     if (old / ".gitignore").exists():
         shutil.copy2(old / ".gitignore", out / ".gitignore")
@@ -507,6 +531,9 @@ def prepare_rerun(old, out, methods):
                 raise ValueError(f"{panel / name} differs from its export record")
         (out / panel.name).mkdir()
         for item in sorted(panel.iterdir()):
+            if inputs_only and item.is_file() and item.name not in {
+                    "geno.bed", "geno.bim", "geno.fam", "export_check.json", "truth.npz"}:
+                continue
             target = out / panel.name / item.name
             if item.is_file():
                 link_or_copy(item, target)
@@ -516,6 +543,10 @@ def prepare_rerun(old, out, methods):
                 raise ValueError(f"unexpected directory {item}")
             target.mkdir()
             for file in sorted(item.iterdir()):
+                # LDAK writes reference.* and ldak-step*. Never link an old
+                # log or compressed output into a directory it will write to.
+                if inputs_only and file.name not in {"case.json", "phenotype.txt", "covariates.txt"}:
+                    continue
                 if not any(file.name.startswith(f"{method}.") for method in methods):
                     link_or_copy(file, target / file.name)
                     reused[f"{panel.name}/{item.name}/{file.name}"] = digest(file)
@@ -524,21 +555,23 @@ def prepare_rerun(old, out, methods):
 
 
 def rerun(args):
-    """Run local methods again on an archive's inputs, reusing everything else."""
-    if args.out is None or "ldak-kvik" in args.methods:
-        raise SystemExit("--rerun-from needs a new --out and local --methods only")
+    """Replay local fits, or use only inputs when also rerunning LDAK."""
+    if args.out is None or len(set(args.methods)) != len(args.methods):
+        raise SystemExit("--rerun-from needs a new --out and distinct methods")
+    fresh = "ldak-kvik" in args.methods
     old = args.rerun_from.resolve()
     out = args.out.resolve()
     args.out, args.plan, args.rerun_from = str(out), str(old / "plan.md"), str(old)
     args.ldak = str(Path(args.ldak).expanduser().resolve())
     out.mkdir(parents=True, exist_ok=False)
     archive_sources(out, args)
-    cases, reused = prepare_rerun(old, out, args.methods)
+    cases, reused = prepare_rerun(old, out, args.methods, inputs_only=fresh)
+    if not cases:
+        raise ValueError(f"no cases in {old}")
     save_json(out / "rerun.json", {
         "rerun_from": str(old), "rerun_methods": args.methods,
         "original_args": json.loads((old / "environment.json").read_text())["args"],
-        "reused": "inputs and the outputs of every other method, linked unchanged; "
-                  "genotypes verified against their export hashes",
+        "reused": "inputs only" if fresh else "inputs and outputs of other methods",
         "reused_sha256": reused})
     failures = 0
     for case in cases:
@@ -568,10 +601,11 @@ def archive_sources(out, args):
     for package, directory in [("mixmogam", ROOT), ("phensim", Path(phensim.__file__).resolve().parents[1])]:
         shutil.copytree(directory / package, src / package,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
-        origins[package] = {"head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip(),
-                            "status": subprocess.check_output(["git", "status", "--porcelain"], cwd=directory, text=True)}
-        (src / f"{package}.diff").write_bytes(subprocess.check_output(["git", "diff", "HEAD"], cwd=directory))
+        origins[package] = git_state(directory)
+        if origins[package]:
+            (src / f"{package}.diff").write_bytes(subprocess.check_output(["git", "diff", "HEAD"], cwd=directory))
     shutil.copy(Path(__file__), src / Path(__file__).name)
+    shutil.copy(Path(__file__).with_name("_harness.py"), src / "_harness.py")
     shutil.copy(args.plan, out / "plan.md")
     files = {str(p.relative_to(src)): digest(p) for p in src.rglob("*") if p.is_file()}
     banner = subprocess.run([args.ldak], capture_output=True, text=True).stdout
@@ -612,7 +646,7 @@ def main():
                     help="Freeze sources and prepare/export panels, without fitting association methods")
     ap.add_argument("--prepare", type=Path)
     ap.add_argument("--rerun-from", type=Path,
-                    help="Existing archive: rerun --methods on its inputs, reusing all other outputs")
+                    help="Use archived inputs. Including ldak-kvik starts a fresh comparison. Local-only runs retain other methods.")
     ap.add_argument("--max-load", type=float,
                     help="wait before each timed run until the one-minute load average is below "
                          "this value; the load and the wait are recorded")

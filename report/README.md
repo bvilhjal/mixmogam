@@ -160,20 +160,20 @@ The paper and supplement retain the version that produced each result.
 The December comparison uses the archived LDAK 6.3 binary as a reference.
 
 From the repository root, use Tectonic and Poppler's `pdfinfo` with the
-checked-in tables and figures. This development checkout also needs the
-Python `packaging` library for version comparison.
+checked-in tables and figures.
 
 ```sh
-python report/make_report_manifest.py --unreleased --rebuild-pdf
+python report/make_report_manifest.py --rebuild-pdf
 ```
 
 The two documents cite each other by number, so the builder compiles the
 paper, the supplement and the paper again, and stops on an undefined
 reference in either.
 
-For a dated release, omit `--unreleased`. The default checks that the
-package version matches the latest dated changelog entry. Development
-builds require an `[Unreleased]` section and a newer development version.
+The default checks that the package version matches the latest dated
+changelog entry. For a newer development version, install the Python
+`packaging` library and add `--unreleased`. That mode also requires an
+`[Unreleased]` section.
 The manifest records the working version and the last release separately.
 
 To regenerate the paper's Figures 2 to 5 and the November and December

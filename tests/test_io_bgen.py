@@ -55,11 +55,12 @@ def fake_bgen(tmp_path, monkeypatch):
 
     reader = Reader()
 
-    def open_bgen(filename, *, allow_complex, verbose):
+    def open_bgen(filename, *, metadata_filepath, allow_complex, verbose):
         assert filename == path and allow_complex and not verbose
         return reader
 
     monkeypatch.setitem(sys.modules, "bgen_reader", SimpleNamespace(open_bgen=open_bgen))
+    monkeypatch.setattr(module, "_cache_directory", lambda: tmp_path / "cache")
     monkeypatch.setattr(module, "_READ_BYTES", 64 * 5)
     return path, reader
 

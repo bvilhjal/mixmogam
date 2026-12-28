@@ -1,0 +1,126 @@
+{
+  "independent": {
+    "bolt": {
+      "detection": 0.8359375,
+      "rejection": 0.0010444972826086957
+    },
+    "hratt": {
+      "detection": 0.8115234375,
+      "rejection": 0.001002038043478261
+    },
+    "difference": 0.0244140625,
+    "interval": [
+      0.0068359375,
+      0.041015625
+    ]
+  },
+  "linked": {
+    "bolt": {
+      "detection": 0.810546875,
+      "rejection": 0.0009314903846153846
+    },
+    "hratt": {
+      "detection": 0.8291015625,
+      "rejection": 0.0010667067307692309
+    },
+    "difference": -0.0185546875,
+    "interval": [
+      -0.03515625,
+      0.009765625
+    ]
+  },
+  "equal2": {
+    "standard": {
+      "rejection": 0.024414062500000003,
+      "rejection_se": 0.0011260013174610418,
+      "detection": 0.615234375,
+      "difference": 0.0,
+      "difference_se": 0.0
+    },
+    "sensitivity": {
+      "rejection": 0.010141225961538464,
+      "rejection_se": 0.0005032933700856586,
+      "detection": 0.4296875,
+      "difference": -0.185546875,
+      "difference_se": 0.01239997310853522
+    }
+  },
+  "equal4": {
+    "standard": {
+      "rejection": 0.015579927884615385,
+      "rejection_se": 0.0007204720693785142,
+      "detection": 0.580078125,
+      "difference": 0.0,
+      "difference_se": 0.0
+    },
+    "sensitivity": {
+      "rejection": 0.010637019230769233,
+      "rejection_se": 0.0005150101708660615,
+      "detection": 0.5009765625,
+      "difference": -0.0791015625,
+      "difference_se": 0.0091834823681419
+    }
+  },
+  "equal16": {
+    "standard": {
+      "rejection": 0.011598557692307693,
+      "rejection_se": 0.0005379129830380138,
+      "detection": 0.533203125,
+      "difference": 0.0,
+      "difference_se": 0.0
+    },
+    "sensitivity": {
+      "rejection": 0.010501802884615384,
+      "rejection_se": 0.0005006591052849987,
+      "detection": 0.51171875,
+      "difference": -0.021484375,
+      "difference_se": 0.004408393149918351
+    }
+  },
+  "four": {
+    "standard": {
+      "rejection": 0.014204545454545452,
+      "rejection_se": 0.0008807327290595774,
+      "detection": 0.298828125,
+      "difference": 0.0,
+      "difference_se": 0.0
+    },
+    "sensitivity": {
+      "rejection": 0.0068359375,
+      "rejection_se": 0.0005020420809584019,
+      "detection": 0.203125,
+      "difference": -0.095703125,
+      "difference_se": 0.01298124562359977
+    },
+    "exact": {
+      "rejection": 0.011487926136363636,
+      "rejection_se": 0.0006600304001789729,
+      "detection": 0.314453125,
+      "difference": 0.015625,
+      "difference_se": 0.010228963604812142
+    }
+  },
+  "hm3": {
+    "standard": {
+      "rejection": 0.009623579545454546,
+      "rejection_se": 0.0005509940615574928,
+      "detection": 0.28125,
+      "difference": 0.0,
+      "difference_se": 0.0
+    },
+    "sensitivity": {
+      "rejection": 0.008735795454545454,
+      "rejection_se": 0.0004913271109092228,
+      "detection": 0.2734375,
+      "difference": -0.0078125,
+      "difference_se": 0.003812109659955208
+    },
+    "exact": {
+      "rejection": 0.009605823863636363,
+      "rejection_se": 0.0005247721533835645,
+      "detection": 0.322265625,
+      "difference": 0.041015625,
+      "difference_se": 0.009665909560547754
+    }
+  }
+}

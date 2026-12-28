@@ -145,3 +145,14 @@ MCSE means Monte Carlo standard error.
 Reported without criteria: binary effects against the population log odds
 ratios, the fitted score coefficients, dropped scores, and the in-sample
 binary failures.
+
+## Replay amendment, 28 December 2026
+
+The S4 pooled ablation sets the ancestry variance ratio to one as well
+as pooling the allele frequencies for the saddlepoint calculation.
+The current production shortcut otherwise computes this ratio directly
+without consulting the allele frequency function. The replay uses the
+built-in exact PCs as in the December exact-PC comparison.
+[Status and uncertainty rules](hratt_weights_binary_plan.md#replay-amendment-28-december-2026)
+apply here too. The permitted in-sample binary control failures remain
+visible in the status table.

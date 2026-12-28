@@ -33,10 +33,13 @@ phenotype enters its own score, and the LD blocks are the correlations of
 those same rows (:func:`ld_blocks`; LDpred3's own panel builder expects
 non-negative dosages with negatives as missing calls and cannot carry them).
 The model is block-independent given its hyperparameters, so for
-``ldpred3-inf`` (shared genome-wide h2) the LOCO score of a sample is
+``ldpred3-inf`` (fixed per-marker prior h2 / m) the LOCO score of a sample is
 exactly its genome-wide fitted value less its own group's share: the
 subtraction in :func:`~mixmogam.twostep._out_of_fold_loco` *is* the
-leave-chromosome-out refit. ``ldpred3-lassosum2`` chooses its
+leave-chromosome-out refit. A forced refit scales h2 by the retained
+marker fraction. Both paths apply the whole-cohort covariate projection
+to each fold's fitted values before selecting its held-out rows.
+``ldpred3-lassosum2`` chooses its
 hyperparameters on all chromosomes, so that subtraction is not
 a full refit; with evidence of relatives, :func:`ldpred3_stage1_scores`
 re-fits leave-group-out (``refit=True``), the same k x groups pattern
@@ -78,9 +81,10 @@ smallest s = 0.2 tolerates lambda_min >= -0.25. ``"check"`` (the D8 default)
 records each block's lambda_min (LAPACK up to 2,000 variants, Lanczos
 above) and warns when that tolerance is exceeded; ``"floor"`` raises
 lassosum2's smallest s to (c / (1 + c)), c = -min lambda_min + 1e-3 (exact,
-no requantising), and for the other fits replaces each negative block by
-(R + c I) / (1 + c), requantised and checked; ``"ridge"`` does the latter for
-every fit; ``"off"`` skips the check (the f32 default).
+no requantising). For the other fits it shrinks blocks with minimum
+eigenvalue below 1e-3 to (R + c I) / (1 + c), checking the same floor
+after rounding. ``"ridge"`` does the latter for every fit. ``"off"`` skips
+the check (the f32 default).
 
 The fitters are deterministic (``ldpred3_inf``'s closed form, lassosum2's
 coordinate descent with pseudo-validation on the fold's own rows), so the
@@ -136,13 +140,14 @@ def _held_mask(n: int, held) -> np.ndarray:
     return mask
 
 
-def fold_marginals(lg, ys: np.ndarray, folds, held) -> MarginalFits:
+def fold_marginals(lg, ys: np.ndarray, folds, held, *, validation=True) -> MarginalFits:
     """Marginal regressions per cross-fit training set and their complements.
 
     The sets are the training complements of each fold (``folds`` labels
     0..k-1 per sample) and of the model-selection hold-out ``held`` (indices),
     then each set's complement -- the validation rows lassosum2 selects its
-    penalty on. One genotype pass accumulates every set's cross-products, so
+    penalty on. Set ``validation=False`` for training columns only.
+    One genotype pass accumulates every set's cross-products, so
     k additional fits cost no additional genotype traffic beyond this.
 
     ``held`` rows take part in the fold training complements: the hold-out
@@ -166,11 +171,12 @@ def fold_marginals(lg, ys: np.ndarray, folds, held) -> MarginalFits:
         labels.append(f"train: complement of fold {f}")
     masks.append(~held_mask)
     labels.append("train: complement of the hold-out")
-    for f in range(k):
-        masks.append(folds == f)
-        labels.append(f"validation: fold {f}")
-    masks.append(held_mask)
-    labels.append("validation: hold-out")
+    if validation:
+        for f in range(k):
+            masks.append(folds == f)
+            labels.append(f"validation: fold {f}")
+        masks.append(held_mask)
+        labels.append("validation: hold-out")
     M = np.column_stack([mask.astype(np.float64) for mask in masks])
     counts = M.sum(axis=0)
     q = lg.Q.shape[1]
@@ -191,16 +197,24 @@ def fold_marginals(lg, ys: np.ndarray, folds, held) -> MarginalFits:
         s1[idx] = Z @ W
         s2[idx] = (Z * Z) @ M
         mean[idx] = Z.mean(axis=1)
-    beta = np.where(s2 > 0, s1 / np.where(s2 > 0, s2, 1.0), 0.0)
+        del Z
     y2 = (ys * ys) @ M
-    rss = np.maximum(y2[None, :] - beta * s1, 0.0)
     df = counts - q - 1
     if np.any(df <= 0):
         raise ValueError("training sets leave no residual degrees of freedom")
-    se2 = (rss / df[None, :]) / np.where(s2 > 0, s2, 1.0)
-    se = np.sqrt(np.where(s2 > 0, se2, 0.0))
-    return MarginalFits(beta=beta, se=se, n_eff=n_eff, labels=tuple(labels),
-                        scale=column_scale(lg, mean))
+    scale = column_scale(lg, mean)
+    # Reuse the two cross-product arrays. A rank-zero marker can retain
+    # rounding noise in the decoded rows even when its prepared norm is zero.
+    for start in range(0, m, 4096):
+        sl = slice(start, start + 4096)
+        num, den = s1[sl], s2[sl]
+        ok = (den > 0) & (scale[sl, None] > 0)
+        base = np.where(ok, den, 1.0)
+        beta = np.where(ok, num / base, 0.0)
+        rss = np.maximum(y2 - beta * num, 0.0)
+        np.sqrt(np.where(ok, (rss / df) / base, 0.0), out=den)
+        num[:] = beta
+    return MarginalFits(beta=s1, se=s2, n_eff=n_eff, labels=tuple(labels), scale=scale)
 
 
 def column_scale(lg, mean: np.ndarray) -> np.ndarray:
@@ -299,8 +313,6 @@ def _fit_effects(ldpred3, blocks, beta_std, n_eff, method, h2, fit_kwargs, diag=
     """One LDpred3 fit's standardized effects, in the block cover's order;
     ``diag`` (a list) collects lassosum2's KKT check."""
     if method == "inf":
-        if fit_kwargs:
-            raise ValueError(f"stage1 'ldpred3-inf' takes no fit keywords, got {sorted(fit_kwargs)}")
         return np.asarray(ldpred3.ldpred3_by_blocks(
             blocks, beta_std, n_eff, method="inf", h2=h2), dtype=np.float64)
     res = ldpred3.lassosum2(blocks, beta_std, **fit_kwargs)
@@ -330,12 +342,13 @@ def _stage1_blocks(lg, order, scale, block_size, ld, ld_cache, ld_tile, info, sp
     cache = _ld8.resolve_cache(ld_cache)
     size = _ld8._validate_block_size(block_size)
     extra = None
+    source = None
     n_covers = 1 if split is None else len(split[2])
     if split is not None and cache is not None:
         # Exact training LD needs all calls and the projection, not just
         # the sampled fingerprints used to estimate cohort overlap.
-        from mixmogam._stream import panel_fingerprint
-        extra = (extra, "split", _ld8.split_cache_extra(split[0]), panel_fingerprint(lg.gt),
+        source = _ld8._source_digest(lg)
+        extra = ("split", _ld8.split_cache_extra(split[0]), source,
                  _ld8._covariate_digest(lg))
     keys = None
     if cache is not None:
@@ -344,7 +357,7 @@ def _stage1_blocks(lg, order, scale, block_size, ld, ld_cache, ld_tile, info, sp
         t0 = time.perf_counter()
         got = [cache.get(key) for key in keys]
         if all(c is not None for c in got):
-            chk = _ld8.reuse_check(lg, got[0][1])
+            chk = _ld8.reuse_check(lg, got[0][1], source=source)
             info.update(ld_cache="hit", ld_key=keys[0], ld_load_s=time.perf_counter() - t0,
                         ld_bytes=sum(_ld8.cover_nbytes(c[0]) for c in got),
                         ld_cache_overlap=chk["overlap"], ld_cache_coverage=chk["coverage"],
@@ -370,7 +383,7 @@ def _stage1_blocks(lg, order, scale, block_size, ld, ld_cache, ld_tile, info, sp
                 ld_bytes=sum(_ld8.cover_nbytes(c) for c in covers))
     if cache is not None:
         t0 = time.perf_counter()
-        meta = _ld8.cover_meta(lg)
+        meta = _ld8.cover_meta(lg, source=source)
         for key, c in zip(keys, covers):
             cache.put(key, c, meta)
         info.update(ld_key=keys[0], ld_store_s=time.perf_counter() - t0)
@@ -387,9 +400,8 @@ def _psd_cover(blocks, mode, info, method, ctx):
 
     ``"check"`` records each block's lambda_min (LAPACK below 2,000
     variants, Lanczos above) in ``info['ld_spectrum']``; ``"ridge"`` also
-    floors every block with lambda_min < 0 to (R + c I) / (1 + c),
-    requantised for D8, with c doubled from -lambda_min + 1e-3 until the
-    stored block is PSD; ``"floor"`` is ``"ridge"`` except for lassosum2,
+    shrinks each block to (R + c I) / (1 + c) as needed for a minimum
+    eigenvalue of 1e-3 after rounding. ``"floor"`` is ``"ridge"`` except for lassosum2,
     whose own LD shrinkage (1 - s) R + s I is PSD for s / (1 - s) >=
     -lambda_min, so it raises the smallest s instead (exact, no requantising;
     :func:`_lassosum2_s_floor`)."""
@@ -409,7 +421,7 @@ def _psd_cover(blocks, mode, info, method, ctx):
     if mode == "ridge" or (mode == "floor" and method != "ldpred3-lassosum2"):
         out, cs = [], []
         for (R, idx), l in zip(blocks, lam):
-            R2, c, _ = _ld8.ridge_block_d8(R, float(l), margin=_PSD_EPS) if l < 0 else (R, 0.0, l)
+            R2, c, _ = _ld8.ridge_block_d8(R, float(l), margin=_PSD_EPS)
             out.append((R2, idx))
             cs.append(c)
         cs = np.asarray(cs)
@@ -419,7 +431,7 @@ def _psd_cover(blocks, mode, info, method, ctx):
     rec.append(entry)
     if mode == "check" and method == "ldpred3-lassosum2" and ctx is not None:
         s_min = min(ctx)
-        if spec["min"] < -s_min / (1.0 - s_min):
+        if s_min < 1 and spec["min"] < -s_min / (1.0 - s_min):
             warnings.warn(f"an LD block has lambda_min {spec['min']:.3f} below -s/(1-s) = "
                           f"{-s_min / (1 - s_min):.3f} of lassosum2's smallest s = {s_min}; "
                           "its (1-s)R + sI is indefinite (stage1_kwargs ld_psd='floor' raises s)",
@@ -446,7 +458,9 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
     ``method`` is ``"ldpred3-inf"`` (the infinitesimal closed form at the
     genome-wide ``h2`` of the variance fit), ``"ldpred3-lassosum2"``
     (penalty selected per fold by pseudo-validation on that fold's own rows).
-    ``fit_kwargs`` (with ``block_size``) pass to lassosum2, except the LD
+    Supply ``penalty_factors`` in model-panel order, after SNP selection.
+    Validation effects come from the held-out samples of each fit.
+    ``fit_kwargs`` pass to lassosum2, except the LD
     options: ``ld`` (``"f32"``, the default float32 blocks, or an int8 /
     hard-call representation of :mod:`mixmogam._ld8`), ``ld_cache``
     (reuse a cover across traits) and ``ld_tile``. The
@@ -487,6 +501,21 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
         raise ValueError(f"stage1_kwargs['ld_psd'] must be one of {list(_PSD_MODES)}, "
                          f"got {ld_psd!r}")
     _validate_block_size(block_size)
+    if method == "ldpred3-inf" and fit_kwargs:
+        raise ValueError(f"stage1 'ldpred3-inf' takes no fit keywords, got {sorted(fit_kwargs)}")
+    if "validation_beta" in fit_kwargs or fit_kwargs.get("lfdr") is not None:
+        raise ValueError("stage 1 supplies its own validation_beta and cannot use lfdr")
+    if "s_seq" in fit_kwargs:
+        grid = np.asarray(fit_kwargs["s_seq"], dtype=np.float64)
+        if grid.ndim != 1 or not grid.size or not np.all((grid > 0) & (grid <= 1)):
+            raise ValueError("s_seq must be a non-empty grid of shrinkage values in (0, 1]")
+        fit_kwargs["s_seq"] = tuple(grid.tolist())
+    order = np.argsort(lg.groups, kind="stable")
+    if fit_kwargs.get("penalty_factors") is not None:
+        pf = np.asarray(fit_kwargs["penalty_factors"], dtype=np.float64)
+        if pf.shape != (lg.m,) or not np.isfinite(pf).all() or np.any(pf <= 0):
+            raise ValueError("penalty_factors must hold one finite positive value per model SNP")
+        fit_kwargs["penalty_factors"] = pf[order]
     if h2 <= 0:  # no polygenic variance: no scores, as in the elastic-net path
         held_mask = _held_mask(lg.n, held)
         ys = np.asarray(ys, dtype=np.float64).ravel()
@@ -504,9 +533,8 @@ def ldpred3_stage1_scores(st, ys: np.ndarray, h2: float, folds, held,
     info = {"ld": ld, "method": method, "ld_split": ld_split, "ld_psd": ld_psd,
             "ldpred3_version": getattr(ldpred3, "__version__", None)}
     t0 = time.perf_counter()
-    marg = fold_marginals(lg, ys, folds, held)
+    marg = fold_marginals(lg, ys, folds, held, validation=method == "ldpred3-lassosum2")
     info["marginals_s"] = time.perf_counter() - t0
-    order = np.argsort(lg.groups, kind="stable")
     # Column indices of MarginalFits: k fold training complements, the
     # hold-out complement, then the matching validation sets.
     n_sets = len(marg.labels)
@@ -668,15 +696,26 @@ def _ldpred3_leave_group_scores(ldpred3, lg, covers, order, scale, marg, train_c
             kwargs = dict(fit_kwargs)
             if short == "lassosum2":
                 kwargs["validation_beta"] = val_ord[cat]
+                if kwargs.get("penalty_factors") is not None:
+                    kwargs["penalty_factors"] = fit_kwargs["penalty_factors"][cat]
+            prior_h2 = h2 * (cat.size / lg.m) if short == "inf" else h2
             e = _fit_effects(ldpred3, sub, beta_ord[cat], float(marg.n_eff[train_cols[j]]),
-                             short, h2, kwargs, fit_diag)
+                             short, prior_h2, kwargs, fit_diag)
             n_leave += 1
             with np.errstate(divide="ignore", invalid="ignore"):
                 e = np.where(scale[cat] > 0, e / np.where(scale[cat] > 0, scale[cat], 1.0), 0.0)
-            beta = np.zeros(lg.m)
-            beta[order[cat]] = e
-            # Unprojected z'beta, same units as _out_of_fold_loco.
-            prediction[rows, g] = _fitted_unprojected(lg, beta)[rows]
+            # Only the held-out rows need decoding. Q'z for the full
+            # cohort was prepared once, before the fold fits.
+            idx = order[cat]
+            pred = np.zeros(rows.size)
+            coef = np.zeros(lg.Q.shape[1])
+            for start in range(0, idx.size, lg.block):
+                take = slice(start, start + lg.block)
+                snps = idx[take]
+                coef += lg._projection[snps].T @ e[take]
+                for lo, hi, z in lg.gathered_tiles(snps, rows, max(1, 2**21 // snps.size)):
+                    pred[lo:hi] += z.T @ e[take]
+            prediction[rows, g] = pred - lg.Q[rows] @ coef
     return prediction, n_leave
 
 

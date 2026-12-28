@@ -50,6 +50,8 @@ HM3_OPTIONS = {"build": "auto", "map": None, "min_frac": 0.5, "min_snps": 300_00
 
 _BASES = {"A": 0, "C": 1, "G": 2, "T": 3}
 _NA38 = -1
+_MAX_U32 = np.iinfo(np.uint32).max
+_I32 = np.iinfo(np.int32)
 _CHR_ALIAS = {"X": 23, "Y": 24, "XY": 25, "MT": 26, "M": 26}
 _BUILD_ALIAS = {"grch37": "GRCh37", "hg19": "GRCh37", "b37": "GRCh37", "37": "GRCh37",
                 "grch38": "GRCh38", "hg38": "GRCh38", "b38": "GRCh38", "38": "GRCh38"}
@@ -91,24 +93,32 @@ def resolve_hm3_map(map=None) -> str:
 @lru_cache(maxsize=4)
 def _load(path: str) -> dict:
     with np.load(path, allow_pickle=False) as z:
-        chrom = z["chr"].astype(np.int16)
-        pos37 = np.cumsum(z["dpos37"].astype(np.int64))
-        d38 = z["d38"].astype(np.int64)
-        pos38 = np.where(d38 == np.iinfo(np.int32).min, _NA38, pos37 + d38)
-        al = z["alleles"]
-        rsid = z["rsid"].astype(np.int64)
+        chrom, d37, d38, al, rsid = (z[k] for k in ("chr", "dpos37", "d38", "alleles", "rsid"))
         meta = {k[5:]: str(z[k]) for k in z.files if k.startswith("meta_")}
+    if not chrom.size:
+        raise ValueError(f"{path}: HM3 map is empty")
+    if any(x.shape != (chrom.size,) or x.dtype.kind not in "iu" for x in (chrom, d37, d38, al, rsid)):
+        raise ValueError(f"{path}: HM3 map requires aligned integer columns")
+    if chrom.min() < 1 or chrom.max() > 26:
+        raise ValueError(f"{path}: HM3 map chromosomes must lie in [1, 26]")
+    if rsid.min() < 0 or rsid.max() > _MAX_U32:
+        raise ValueError(f"{path}: HM3 map rsIDs exceed uint32 bounds")
+    if any(x.min() < _I32.min or x.max() > _I32.max for x in (d37, d38)):
+        raise ValueError(f"{path}: HM3 map position deltas exceed int32 bounds")
+    pos37 = np.cumsum(d37, dtype=np.int64)
+    pos38 = np.where(d38 == _I32.min, _NA38, pos37 + d38)
+    _validate_positions(pos37)
+    _validate_positions(pos38[d38 != _I32.min])
+    chrom = chrom.astype(np.int16)
+    rsid = rsid.astype(np.int64)
     rsid[rsid == 0] = -1  # 0: no rsID
     # rows sharing a GRCh37 site (multi-allelic sites of HapMap3+): row -> rows at its site
     keys = _site_keys(chrom, pos37)
     srt = np.argsort(keys, kind="stable")
-    ks = keys[srt]
-    dup = np.flatnonzero(ks[1:] == ks[:-1])
     siblings = {}
-    for j in dup:
-        group = [int(r) for r in srt[(ks == ks[j])]]
-        for r in group:
-            siblings[r] = group
+    for group in _duplicate_groups(keys[srt], srt).values():
+        rows = group.tolist()
+        siblings.update((r, rows) for r in rows)
     return {"chr": chrom, "pos37": pos37, "pos38": pos38, "rsid": rsid,
             "a0": (al >> 2).astype(np.int8), "a1": (al & 3).astype(np.int8),
             "siblings": siblings, "meta": meta}
@@ -157,7 +167,11 @@ def _rs_numbers(ids) -> np.ndarray:
     for j, s in enumerate(arr):
         m = _RS.match(s.strip())
         if m:
-            out[j] = int(m.group(1))
+            number = int(m.group(1))
+            if number > _MAX_U32:
+                raise ValueError(f"rsID {s!r} exceeds uint32 bounds")
+            if number:
+                out[j] = number
     return out
 
 
@@ -175,15 +189,32 @@ def _site_keys(chrom, pos):
     return chrom.astype(np.int64) * (1 << 32) + pos.astype(np.int64)
 
 
-def _position_hits(hm, build, chrom, pos, valid):
+def _validate_positions(pos):
+    if pos.size and (pos.min() < 1 or pos.max() > _MAX_U32
+                     or (pos.dtype.kind == "f" and np.any(pos != np.floor(pos)))):
+        raise ValueError("HM3 positions must be integers in [1, 2**32 - 1]")
+
+
+def _duplicate_groups(keys_sorted, order):
+    """Rows for each repeated nonnegative key, in stable order."""
+    starts = np.flatnonzero((keys_sorted[1:] == keys_sorted[:-1]) & (keys_sorted[1:] >= 0))
+    if not starts.size:
+        return {}
+    first = np.r_[True, np.diff(starts) != 1]
+    return {keys_sorted[i]: order[i:np.searchsorted(keys_sorted, keys_sorted[i], side="right")]
+            for i in starts[first]}
+
+
+def _position_hits(hm, build, chrom, pos, valid, *, with_groups=False):
     col = hm["pos37"] if build == "GRCh37" else hm["pos38"]
     ok = col >= 0
     keys = _site_keys(hm["chr"][ok], col[ok])
     order = np.flatnonzero(ok)
     srt = np.argsort(keys, kind="stable")
     hits = np.full(chrom.size, -1, dtype=np.int64)
-    hits[valid] = _lookup(keys[srt], order[srt], _site_keys(chrom[valid], pos[valid]))
-    return hits
+    keys, order = keys[srt], order[srt]
+    hits[valid] = _lookup(keys, order, _site_keys(chrom[valid], pos[valid]))
+    return (hits, _duplicate_groups(keys, order)) if with_groups else hits
 
 
 def match_hm3(gt, *, build: str = "auto", map=None, maf=None, min_maf: float = 0.01,
@@ -212,8 +243,11 @@ def match_hm3(gt, *, build: str = "auto", map=None, maf=None, min_maf: float = 0
     m = gt.n_variants
     n_hm = hm["chr"].size
     chrom = normalize_chromosome(gt.chromosome)
-    pos = np.asarray(gt.position, dtype=np.int64)
-    valid = (chrom > 0) & (pos > 0)
+    pos = np.asarray(gt.position)
+    if pos.dtype.kind not in "iuf":
+        pos = pos.astype(np.int64)
+    valid = (chrom > 0) & (chrom <= 26) & (pos > 0)
+    _validate_positions(pos[valid])
     report = {"n_panel": int(m), "n_hm3": int(n_hm), "map": hm["meta"].get("name", "custom"),
               "panel_chromosomes_unrecognized": int(np.count_nonzero(chrom < 0)),
               "panel_non_autosomal": int(np.count_nonzero((chrom > 22))),}
@@ -242,13 +276,30 @@ def match_hm3(gt, *, build: str = "auto", map=None, maf=None, min_maf: float = 0
                           f"({overlap[used]}); check the build", RuntimeWarning, stacklevel=3)
     report["build_requested"], report["build"] = req, used
 
-    pos_hit = (_position_hits(hm, used, chrom, pos, valid) if used is not None
-               else np.full(m, -1, dtype=np.int64))
+    pos_hit, pos_groups = (_position_hits(hm, used, chrom, pos, valid, with_groups=True)
+                           if used is not None else (np.full(m, -1, dtype=np.int64), {}))
+    map_pos = hm["pos38"] if used == "GRCh38" else hm["pos37"]
     rs = _rs_numbers(gt.variant_ids)
     srt = np.argsort(hm["rsid"], kind="stable")
+    map_rs = hm["rsid"][srt]
     rs_hit = np.full(m, -1, dtype=np.int64)
     has_rs = rs >= 0
-    rs_hit[has_rs] = _lookup(hm["rsid"][srt], srt, rs[has_rs])
+    rs_hit[has_rs] = _lookup(map_rs, srt, rs[has_rs])
+    rs_groups = _duplicate_groups(map_rs, srt)
+    rs_candidates = {}
+    if rs_groups:
+        for j in np.flatnonzero(np.isin(rs, list(rs_groups))):
+            rows = rs_groups[rs[j]]
+            if chrom[j] > 0:
+                rows = rows[hm["chr"][rows] == chrom[j]]
+            if pos_hit[j] >= 0:
+                at_site = rows[map_pos[rows] == pos[j]]
+                if at_site.size:
+                    rows = at_site
+            if rows.size:
+                rs_hit[j] = rows[0]
+                if rows.size > 1:
+                    rs_candidates[j] = rows
     dropped = {}
 
     def drop(mask, reason):
@@ -262,7 +313,7 @@ def match_hm3(gt, *, build: str = "auto", map=None, maf=None, min_maf: float = 0
     rs_hit[wrong_chr] = -1
     both = (rs_hit >= 0) & (pos_hit >= 0)
     rs0, ps0 = np.maximum(rs_hit, 0), np.maximum(pos_hit, 0)
-    same_site = (hm["chr"][rs0] == hm["chr"][ps0]) & (hm["pos37"][rs0] == hm["pos37"][ps0])
+    same_site = (hm["chr"][rs0] == hm["chr"][ps0]) & (map_pos[rs0] == map_pos[ps0])
     conflict = both & (rs_hit != pos_hit) & ~same_site
     drop(conflict, "rsID and position name different HM3 variants")
     hit = np.where(rs_hit >= 0, rs_hit, pos_hit)
@@ -281,17 +332,20 @@ def match_hm3(gt, *, build: str = "auto", map=None, maf=None, min_maf: float = 0
     if has_alleles:
         p1 = _allele_codes(np.asarray(gt.allele1)[cand])
         p2 = _allele_codes(np.asarray(gt.allele2)[cand])
-        sib = hm["siblings"]
-        if sib:  # a multi-allelic HM3 site: take the variant with the panel's bases
-            for i in np.flatnonzero(np.isin(h, np.fromiter(sib, dtype=np.int64))):
-                if p1[i] < 0 or p2[i] < 0:
-                    continue
-                pair, comp = {int(p1[i]), int(p2[i])}, {3 - int(p1[i]), 3 - int(p2[i])}
-                fits = [r for r in sib[int(h[i])] if {int(hm["a0"][r]), int(hm["a1"][r])} == pair]
-                fits = fits or [r for r in sib[int(h[i])]
-                                if {int(hm["a0"][r]), int(hm["a1"][r])} == comp]
-                if fits:
-                    h[i] = fits[0]
+        candidates = {np.searchsorted(cand, j): rows for j, rows in rs_candidates.items() if hit[j] >= 0}
+        if pos_groups:
+            by_pos = np.flatnonzero(rs_hit[cand] < 0)
+            keys = _site_keys(chrom[cand[by_pos]], pos[cand[by_pos]])
+            for j in np.flatnonzero(np.isin(keys, list(pos_groups))):
+                candidates[by_pos[j]] = pos_groups[keys[j]]
+        for i, rows in candidates.items():
+            if p1[i] < 0 or p2[i] < 0:
+                continue
+            pair, comp = {int(p1[i]), int(p2[i])}, {3 - int(p1[i]), 3 - int(p2[i])}
+            fits = [r for r in rows if {int(hm["a0"][r]), int(hm["a1"][r])} == pair]
+            fits = fits or [r for r in rows if {int(hm["a0"][r]), int(hm["a1"][r])} == comp]
+            if fits:
+                h[i] = fits[0]
     a0, a1 = hm["a0"][h], hm["a1"][h]
     ambiguous = a0 == 3 - a1
     allele_report = {}
@@ -405,7 +459,7 @@ def _read_table(path):
     import gzip
 
     opener = gzip.open if p.endswith(".gz") else open
-    with opener(p, "rt") as fh:
+    with opener(p, "rt", encoding="utf-8") as fh:
         lines = [line for line in fh if line.strip() and not line.startswith("#")]
     if not lines:
         raise ValueError(f"no rows in {p}")
@@ -434,25 +488,34 @@ def build_hm3_map(table, out, *, name: str = "custom", source: str = "", licence
     pos37 = np.asarray(t["pos"]).astype(np.float64)
     p38 = t.get("pos_hg38")
     pos38 = (np.full(chrom.size, np.nan) if p38 is None else
-             np.array([np.nan if (x is None or str(x) in ("", "NA", "nan", "<NA>")) else float(x)
+             np.array([np.nan if (x is None or str(x) in ("", "NA", "nan", "<NA>", "-1")) else float(x)
                        for x in np.asarray(p38, dtype=object)]))
     a0, a1 = _allele_codes(t["a0"]), _allele_codes(t["a1"])
     rs = _rs_numbers(t["rsid"])
-    ok = (chrom > 0) & np.isfinite(pos37) & (a0 >= 0) & (a1 >= 0) & (a0 != a1)
+    ok = (chrom > 0) & (chrom <= 26) & np.isfinite(pos37) & (a0 >= 0) & (a1 >= 0) & (a0 != a1)
     if require_rsid:
         ok &= rs >= 0
     no_rsid = int(np.count_nonzero(ok & (rs < 0)))
     _, rs_counts = np.unique(rs[ok & (rs >= 0)], return_counts=True)
     rs = np.where(rs >= 0, rs, 0)  # 0: no rsID
     chrom, pos37, pos38, a0, a1, rs = chrom[ok], pos37[ok], pos38[ok], a0[ok], a1[ok], rs[ok]
+    if not chrom.size:
+        raise ValueError("HM3 map is empty after filtering")
+    _validate_positions(pos37)
+    _validate_positions(pos38[~np.isnan(pos38)])
     order = np.lexsort((pos37, chrom))
     chrom, pos37, pos38, a0, a1, rs = (x[order] for x in (chrom, pos37, pos38, a0, a1, rs))
     p37 = pos37.astype(np.int64)
-    d38 = np.where(np.isfinite(pos38), pos38 - pos37, np.iinfo(np.int32).min)
+    d37 = np.diff(p37, prepend=0)
+    has_pos38 = np.isfinite(pos38)
+    d38 = np.where(has_pos38, pos38 - pos37, _I32.min)
+    if d37.min() < _I32.min or d37.max() > _I32.max or np.any(
+            has_pos38 & ((d38 <= _I32.min) | (d38 > _I32.max))):
+        raise ValueError("HM3 map position deltas exceed int32 bounds")
     meta = {"name": name, "source": source, "licence": licence, "n": str(chrom.size),
             **{k: str(v) for k, v in (extra_meta or {}).items()}}
     np.savez_compressed(out, chr=chrom.astype(np.int8),
-                        dpos37=np.diff(p37, prepend=0).astype(np.int32),
+                        dpos37=d37.astype(np.int32),
                         d38=d38.astype(np.int32), rsid=rs.astype(np.uint32),
                         alleles=(a0.astype(np.uint8) * 4 + a1.astype(np.uint8)).astype(np.uint8),
                         **{f"meta_{k}": np.array(v) for k, v in meta.items()})

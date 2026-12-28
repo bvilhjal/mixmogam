@@ -26,7 +26,7 @@ def _repair_products(lg, C, left, right):
             C[take, part] = Z @ lg._projected64(right[part]).T
 
 
-def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
+def ld_scores(lg, window_bp: int = 1_000_000, block: int = 128,
               max_memory_gib: float = 1.0) -> np.ndarray:
     """LD score of every variant from the standardized genotypes in ``lg``.
 
@@ -44,6 +44,8 @@ def ld_scores(lg, window_bp: int = 1_000_000, block: int = 512,
     window, and their correlation workspaces conservatively; as elsewhere,
     one target block and one complete window row are the minimum allocation.
     Chunking changes neither the window definition nor the genotype values.
+    A target block is multiplied by the union of its rows' windows, so a
+    ``block`` that spans several windows computes pairs it then discards.
     """
     if (not isinstance(block, (int, np.integer)) or isinstance(block, (bool, np.bool_))
             or block < 1):

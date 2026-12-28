@@ -32,7 +32,8 @@ import numpy as np
 
 from mixmogam._fast import HAS_NUMBA
 from mixmogam._packed import PackedCalls
-from mixmogam._vb import _numba_thread_limit, _validate_n_threads
+from mixmogam import _vb
+from mixmogam._vb import _validate_n_threads
 
 if HAS_NUMBA:
     from numba import njit, prange
@@ -806,7 +807,7 @@ def prepare_moments(G, idx, Q, n_threads=1, sq_weights=None):
     if n_threads == 1:
         (_moments_packed_serial if packed else _moments_columns_serial)(*args)
     else:
-        with _numba_thread_limit(min(n_threads, max(idx.size, 1))):
+        with _vb._numba_thread_limit(min(n_threads, max(idx.size, 1))):
             (_moments_packed_parallel if packed else _moments_columns_parallel)(*args)
     return mean, sd, coefficients, zz
 
@@ -828,8 +829,8 @@ def _wide_rows(out):
 def decode_table(G, idx, lut, out, n_threads=1, compiled=True, start=0):
     """Decode variants ``idx`` into rows of ``out`` from their lookup rows.
 
-    ``lut`` (k, 4) holds each requested variant's standardized values of
-    calls 0, 1 and 2, then 0 for a no-call (index ``code & 3``), already in
+    ``lut`` (k, 4) holds each requested variant's values for
+    calls 0, 1 and 2, then its no-call value (index ``code & 3``), already in
     the storage precision; ``out`` may be wider (float64 rows hold the same
     values). Its columns are samples ``start`` to ``start + out.shape[1]``.
     The compiled kernels follow the storage layout; without Numba (or with
@@ -840,25 +841,36 @@ def decode_table(G, idx, lut, out, n_threads=1, compiled=True, start=0):
     if not (HAS_NUMBA and compiled):
         step = max(1, _NUMPY_DECODE_CELLS // max(out.shape[1], 1))
         for first in range(0, idx.size, step):
+            if isinstance(G, PackedCalls):
+                take = idx[first:first + step]
+                table = lut[first:first + step, [2, 3, 1, 0]]  # PLINK code order
+                for slot in range(min(4, out.shape[1])):
+                    dest = out[first:first + step, slot::4]
+                    b, shift = divmod(start + slot, 4)
+                    codes = (G.data[take, b:b + dest.shape[1]] >> (2 * shift)) & 3
+                    dest[:] = np.take_along_axis(table, codes, axis=1)
+                continue
             codes = np.asarray(G[start:stop, idx[first : first + step]]).T.astype(np.intp) & 3
             out[first : first + codes.shape[0]] = np.take_along_axis(
                 lut[first : first + codes.shape[0]], codes, axis=1)
         return out
     if isinstance(G, PackedCalls):
         whole = start == 0 and out.shape[1] == G.shape[0]  # the tight full-width kernels
-        quad = _wide_rows(out) if whole else None
+        aligned = out.dtype == np.float32 and start % 4 == 0
+        quad = _wide_rows(out) if whole or aligned else None
         wide = quad is not None
+        data = G.data[:, start // 4:] if wide and start else G.data
         if n_threads > 1:
-            with _numba_thread_limit(min(_validate_n_threads(n_threads), max(idx.size, 1))):
+            with _vb._numba_thread_limit(min(_validate_n_threads(n_threads), max(idx.size, 1))):
                 if wide:
-                    _decode_packed_wide_parallel(G.data, idx, lut, out, quad)
+                    _decode_packed_wide_parallel(data, idx, lut, out, quad)
                 elif whole:
                     _decode_packed_parallel(G.data, idx, lut, out)
                 else:
                     _decode_packed_span_parallel(G.data, idx, lut, out, start)
         else:
             if wide:
-                _decode_packed_wide(G.data, idx, lut, out, quad)
+                _decode_packed_wide(data, idx, lut, out, quad)
             elif whole:
                 _decode_packed(G.data, idx, lut, out)
             else:
@@ -869,7 +881,7 @@ def decode_table(G, idx, lut, out, n_threads=1, compiled=True, start=0):
         n_threads = _validate_n_threads(n_threads)
         kernel = _decode_samples_parallel if sample_major else _decode_variants_parallel
         work = (out.shape[1] + _TILE - 1) // _TILE if sample_major else idx.size
-        with _numba_thread_limit(min(n_threads, max(work, 1))):
+        with _vb._numba_thread_limit(min(n_threads, max(work, 1))):
             kernel(G, idx, lut, out, start)
     else:
         (_decode_samples if sample_major else _decode_variants)(G, idx, lut, out, start)
@@ -892,11 +904,14 @@ def gather_table(G, idx, lut, rows, out, scale=None, compiled=True):
         scale = np.ascontiguousarray(scale, dtype=lut.dtype)
     if not (HAS_NUMBA and compiled):
         low, high = (int(rows.min()), int(rows.max()) + 1) if rows.size else (0, 0)
-        step = max(1, _NUMPY_DECODE_CELLS // max(high - low, rows.size, 1))
+        span = rows.size if isinstance(G, PackedCalls) else max(high - low, rows.size)
+        step = max(1, _NUMPY_DECODE_CELLS // max(span, 1))
         array = isinstance(G, np.ndarray)
         for first in range(0, idx.size, step):
             take = idx[first : first + step]
-            if not array:  # other storage reads the samples' span, then picks
+            if isinstance(G, PackedCalls):
+                codes = G[rows, take].T
+            elif not array:  # other storage reads the samples' span, then picks
                 codes = np.asarray(G[low:high, take])[rows - low].T
             elif G.strides[0] > G.strides[1]:  # sample-major: along each sample
                 codes = G[np.ix_(rows, take)].T
@@ -938,7 +953,7 @@ def score_table(G, idx, lut, w, out, scale=None, n_threads=1) -> bool:
     w = np.ascontiguousarray(w, dtype=np.float64)
     tasks = (idx.size + _SCORE_ROWS - 1) // _SCORE_ROWS
     if n_threads > 1 and tasks > 1:
-        with _numba_thread_limit(min(_validate_n_threads(n_threads), tasks)):
+        with _vb._numba_thread_limit(min(_validate_n_threads(n_threads), tasks)):
             parallel(source, idx, lut, w, factors, out)
     else:
         serial(source, idx, lut, w, factors, out)

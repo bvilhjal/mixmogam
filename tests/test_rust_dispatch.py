@@ -15,7 +15,7 @@ def test_native_cpu_dispatch():
     except ImportError:  # NumPy 1.x
         from numpy.core._multiarray_umath import __cpu_features__ as features
 
-    supported = features["AVX2"] and features["FMA3"]
+    supported = (features["AVX2"] and features["FMA3"]) or features["NEON"]
     assert native.cpu_supported() == supported
     if supported:
         np.testing.assert_array_equal(native.math_batch("exp", np.zeros(1)), [1.0])
@@ -31,7 +31,7 @@ def native():
     from mixmogam import _rust
 
     if not _rust.available():
-        pytest.skip("requires the matching Rust backend and an AVX2/FMA CPU")
+        pytest.skip("requires the matching Rust backend and an AVX2/FMA or ARM64 CPU")
     return _rust.require()
 
 

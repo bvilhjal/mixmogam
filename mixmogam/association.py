@@ -30,7 +30,7 @@ import numpy as np
 from scipy import linalg
 from scipy.linalg.blas import dsyrk
 
-from mixmogam._chol import CholeskyREML, TridiagonalREML
+from mixmogam._chol import BandREML, CholeskyREML, TridiagonalREML
 from mixmogam._loco import loco_groups
 from mixmogam._fast import standardize_block
 from mixmogam.kinship import _mirror_upper
@@ -118,7 +118,7 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
     """Exact EMMAX with a REML refit per LOCO group, through Cholesky
     factorizations of K_{-g} + delta I (:mod:`mixmogam._chol`) rather than
     one eigendecomposition per group."""
-    solver = {"cholesky": CholeskyREML, "tridiagonal": TridiagonalREML}[variance_solver]
+    solver = {"cholesky": CholeskyREML, "tridiagonal": TridiagonalREML, "band": BandREML}[variance_solver]
     n, m = gt.n_samples, gt.n_variants
     groups, labels = (loco_groups(gt.chromosome, max_loco_groups) if loco
                       else (np.zeros(m, dtype=np.int64), [tuple(np.unique(gt.chromosome))]))
@@ -137,7 +137,7 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
     f = np.full(m, np.nan)
     beta = np.full(m, np.nan)
     se = np.full(m, np.nan)
-    h2, delta, evaluations = [], [], []
+    h2, delta, evaluations, multimodal = [], [], [], []
     for g in range(len(labels)):
         idx = np.nonzero(groups == g)[0]
         if direct[g]:
@@ -154,6 +154,7 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
         h2.append(fit["pseudo_heritability"])
         delta.append(fit["delta"])
         evaluations.append(fit["evaluations"])
+        multimodal.append(fit["multimodal"])
         L = reml.factor()
         fac = _cholesky_scan_factors(reml, L, dtype)
         Ld = L if np.dtype(dtype) == np.float64 else L.astype(dtype, order="F")
@@ -171,7 +172,8 @@ def _gwas_exact(y, gt, X, loco: bool, max_loco_groups: int, block: int,
                       "n_loco_groups": len(labels), "loco_groups": labels,
                       "pseudo_heritability": np.array(h2), "delta": np.array(delta),
                       "variance_solver": variance_solver,
-                      "reml_factorizations": np.array(evaluations)})
+                      "reml_factorizations": np.array(evaluations),
+                      "multimodal": np.array(multimodal)})
     return res
 
 
@@ -206,14 +208,17 @@ def gwas(
         groups of balanced size (BOLT-LMM's genome segments)
     genome_build : optional declared coordinate assembly (e.g. GRCh38 or
         TAIR10), preserved in the result and CSV; no coordinate conversion
-    kwargs : passed to the two-step method (see :mod:`mixmogam.twostep`);
+    kwargs : passed to the two-step method (see :mod:`mixmogam.twostep`).
+        Explicit ``method="bolt-inf", denominator="retrospective"`` enables
+        experimental score calibration with optional external ``relatedness``
+        pairs. See :func:`mixmogam.twostep.bolt_inf` for assumptions.
         ``n_threads`` is supported by ``"exact"`` and ``"hratt"``. For
         ``"exact"`` it decodes genotype blocks in parallel (Numba) with
         unchanged values (default 1). The only other ``"exact"`` option is
         ``variance_solver``: ``"cholesky"`` (default) factorizes
         K_{-g} + delta I densely at every likelihood evaluation of the REML
-        search; ``"tridiagonal"`` (opt-in) reduces each group's kinship to
-        tridiagonal form once and evaluates the same likelihoods by banded
+        search. ``"band"`` and ``"tridiagonal"`` reduce each group's kinship
+        to band or tridiagonal form once and evaluate the same likelihoods by banded
         Cholesky factorizations, refactorizing densely only at the optimum
         for the scan. Likelihoods agree to about 1e-9. The faster solver
         depends on the panel and linear algebra library.
@@ -249,12 +254,18 @@ def gwas(
         raise ValueError("block must be a positive integer")
     if not np.isfinite(y).all():
         raise ValueError("y contains NaN or infinite values; drop those samples first")
+    retro = kwargs.get("denominator") == "retrospective"
+    if retro and method != "bolt-inf":
+        raise ValueError("denominator='retrospective' requires explicit method='bolt-inf'")
     hratt_only = sorted({"trait", "sample_weights", "spa_threshold", "spa_two_sided", "loco_folds",
                          "stage1", "stage1_kwargs", "model_snps", "model_snps_options",
                          "model_snps_include", "model_snps_h2_check", "model_snps_stream",
-                         "relatedness", "relatedness_threshold", "relatedness_correction",
+                         "relatedness_correction",
                          "relatedness_options"}
                         & set(kwargs))
+    if not retro and method != "hratt" and {"relatedness", "relatedness_threshold"} & kwargs.keys():
+        raise TypeError("relatedness requires method='hratt' or method='bolt-inf' "
+                        "with denominator='retrospective'")
     if hratt_only and method != "hratt":
         raise TypeError(f"{', '.join(hratt_only)}: options of method='hratt' only "
                         f"(binary outcomes, sampling weights, stage-1 options "
@@ -280,8 +291,8 @@ def gwas(
                 and n_threads == 1):
             from mixmogam._vb import _validate_n_threads
             n_threads = _validate_n_threads(n_threads)
-        if variance_solver not in ("cholesky", "tridiagonal"):
-            raise ValueError(f"variance_solver must be 'cholesky' or 'tridiagonal', got {variance_solver!r}")
+        if variance_solver not in ("cholesky", "tridiagonal", "band"):
+            raise ValueError(f"variance_solver must be 'cholesky', 'tridiagonal' or 'band', got {variance_solver!r}")
         dtype = np.float32 if dtype is None else dtype
         if np.dtype(dtype) not in (np.dtype(np.float32), np.dtype(np.float64)):
             raise ValueError("dtype must be float32 or float64")
@@ -398,6 +409,10 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
     if method == "auto":
         method = "exact" if max(idx.size for idx in members) <= EXACT_N_AUTO else "bolt-inf"
     weights = kwargs.pop("sample_weights", None)
+    if weights is not None:
+        weights = np.asarray(weights)
+        if weights.shape != (gt.n_samples,):
+            raise ValueError("sample_weights must hold one weight per sample")
     rel_pairs = _full_panel_pairs(kwargs.get("relatedness"), gt.n_samples)
     results = []
     for idx in members:
@@ -406,7 +421,7 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
             Xg = X[idx][:, np.ptp(X[idx], axis=0) > 0]
             Xg = Xg if Xg.shape[1] else None
         if weights is not None:
-            kwargs["sample_weights"] = np.asarray(weights)[idx]
+            kwargs["sample_weights"] = weights[idx]
         if rel_pairs is not None:
             i, j, r = rel_pairs
             pos = np.full(gt.n_samples, -1, dtype=np.int64)

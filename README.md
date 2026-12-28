@@ -12,7 +12,7 @@ single fits on one 1,000 x 20,000 panel, the fallback took 4.8 times as long for
 BOLT-style inf, 68 times for HRATT-HE and 187 times for BOLT-style mixture
 ([measurements](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261029-report-evidence/scale-study/measurements.csv)).
 
-Working version 2.3.0.dev13. The latest dated release is 2.3.0.dev10 (2026-12-08). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
+Development version 2.3.0.dev14 (2026-12-28). Changes are in the [changelog](https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md), the methods in the
 [design notes](https://github.com/bvilhjal/mixmogam/blob/master/docs/design.md), and the evidence in the
 [research report](https://github.com/bvilhjal/mixmogam/blob/master/report/README.md).
 
@@ -21,7 +21,7 @@ Working version 2.3.0.dev13. The latest dated release is 2.3.0.dev10 (2026-12-08
 | `gwas(..., method=)` | Implementation |
 |---|---|
 | `"exact"` | EMMAX with an exact REML refit per LOCO group. Cholesky is the default solver. |
-| `"bolt-inf"` | BOLT-style inf (mixmogam): an infinitesimal model after BOLT-LMM-inf, solved by conjugate gradients (CG), with retrospective calibration |
+| `"bolt-inf"` | BOLT-style inf (mixmogam): an infinitesimal model after BOLT-LMM-inf, solved by conjugate gradients (CG), with a constant score calibration by default |
 | `"bolt"` | BOLT-style mixture (mixmogam): a two-Gaussian mixture prior after BOLT-LMM, with variational fitting and cross-validation |
 | `"hratt"` | HRATT: cross-fitted elastic-net LOCO scores and structure-dependent calibration; quantitative or case-control, optionally sampling-weighted |
 | `"auto"` | `exact` through 5,000 samples; `bolt-inf` above |
@@ -32,7 +32,12 @@ Throughout these docs, *BOLT-style inf* and *BOLT-style mixture* mean mixmogam's
 **When a chromosome accounts for much of the panel**, a single calibration
 constant can make many p-values too small even if the calibration markers
 agree closely. Check the [LOCO diagnostics](docs/quickstart.md#checking-loco-calibration)
-and compare with `method="exact"` where feasible. In
+and compare with `method="exact"` where feasible. For quantitative traits,
+`method="bolt-inf", denominator="retrospective"` offers an experimental
+alternative. Supply close relatives with `relatedness=` and include
+ancestry covariates. See the [paired checks](benchmarks/results/20261228-retrospective/README.md).
+
+In
 [paired simulations](benchmarks/results/20261220-dev13-checks/README.md)
 at a common target false-positive rate, the adaptive mixture detected more
 targets than HRATT-REML under independence. With linked markers the evidence
@@ -48,12 +53,13 @@ Lanczos pass together (default 8).
 
 ## Install
 
-This guide uses the **2.3 development checkout**. Run the following in
-the repository root with Python 3.10 or later. The older 2.0.1 package
-lacks the saved HRATT fits and `step2` command used here.
+This guide uses the **2.3 development checkout**, with Python 3.10 or later.
+The older 2.0.1 package lacks the saved HRATT fits and `step2` command used here.
 
 ```sh
-python -m pip install -e ".[fast,formats,bgen,plot,hdf5,dataframe,test,lint]"
+git clone https://github.com/bvilhjal/mixmogam.git
+cd mixmogam
+python -m pip install -e ".[fast,plot]"
 python -m mixmogam --version
 python -m mixmogam step2 --help
 ```
@@ -63,9 +69,19 @@ Every extra is optional: `fast` adds Numba and threadpoolctl,
 `hdf5` h5py for legacy storage, `dataframe` pandas for `to_dataframe()`,
 `test` pytest and `lint` ruff.
 
+The `bgen` extra pulls in `cbgen`, which has no wheels for Python 3.13 or later
+and compiles from source there: it needs a C compiler, CMake and network access,
+and with GCC 14 or later also
+`CFLAGS="-std=gnu17 -Wno-error=implicit-function-declaration"`.
+
+```sh
+python -m pip install -e ".[test,lint]"   # developers
+```
+
 The optional Rust backend (`rust=True`, `mixmogam gwas --rust`) runs the
 variational sweeps of `hratt` and `bolt` and parses RegMap files. It needs a
-Rust toolchain and an x86-64 CPU with AVX2 and FMA:
+Rust toolchain and either an x86-64 CPU with AVX2 and FMA or an ARM64 CPU
+with NEON (e.g. Apple Silicon, AWS Graviton):
 
 ```sh
 python -m pip install ./native
@@ -184,7 +200,7 @@ gwas(y, gt, X, method="hratt", model_snps="hm3",
 ```
 
 ```
-mixmogam gwas --geno imputed_hardcalls --pheno y.txt --pcs 10 --out r.csv --model-snps hm3 [--hm3-build GRCh38]
+mixmogam gwas --geno imputed_hardcalls --pheno y.txt --pcs 10 --out r.csv --model-snps hm3
 mixmogam hm3 match --geno imputed_hardcalls             # the match report only
 mixmogam hm3 info [--map hm3-ldpred2]                   # map size and provenance
 ```
@@ -228,8 +244,8 @@ earlier versions.
 scores can remove less of the signal that relatives share and of population stratification,
 and null statistics can inflate. In family simulations with 2,000 people,
 HapMap3+ reduced the excess mean null statistic compared with HapMap3.
-Those subset comparisons are described in the `hratt` docstring. The repository
-does not archive the runs. HRATT tests structure on every variant.
+Those subset comparisons are described in the `hratt` docstring; the repository
+does not archive the runs. Whatever the subset, step 2 tests every variant.
 
 **Subset storage.** Mapped packed panels keep their subsets mapped. For other
 panels, `--model-snps-stream on` writes a temporary two-bit subset to disk.
@@ -429,7 +445,7 @@ methods you use. Each paper's PMID and lookup URL is in
 
 | If you use | Cite |
 |---|---|
-| the software itself | [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/master/CITATION.cff), version 2.3.0.dev10 |
+| the software itself | [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/master/CITATION.cff), version 2.3.0.dev14 |
 | `method="exact"` (EMMAX with an exact REML refit per LOCO group) | Kang HM et al. (2008). Efficient control of population structure in model organism association mapping. *Genetics* **178**(3). [doi:10.1534/genetics.107.080101](https://doi.org/10.1534/genetics.107.080101); Kang HM et al. (2010). Variance component model to account for sample structure in genome-wide association studies. *Nat Genet* **42**(4). [doi:10.1038/ng.548](https://doi.org/10.1038/ng.548) |
 | `method="bolt-inf"` or `method="bolt"` | Loh PR et al. (2015). Efficient Bayesian mixed-model analysis increases association power in large cohorts. *Nat Genet* **47**(3). [doi:10.1038/ng.3190](https://doi.org/10.1038/ng.3190) |
 | `method="hratt"`: its two-step design | Hof JP, Speed D (2025). LDAK-KVIK performs fast and powerful mixed-model association analysis of quantitative and binary phenotypes. *Nat Genet* **57**(9). [doi:10.1038/s41588-025-02286-z](https://doi.org/10.1038/s41588-025-02286-z). HRATT is inspired by, and is not, LDAK-KVIK |

@@ -16,13 +16,15 @@ Measurement conventions used throughout:
 
 * One measurement is one fresh process. Its wall time, user and system
   CPU time and peak resident set size come from ``os.wait4`` on the
-  child, not from Python allocation tracing (tracemalloc does not see
-  NumPy, BLAS or Numba allocations and is not RSS).
+  child, not from Python allocation tracing (tracemalloc traces Python
+  and, since NumPy 2.4, NumPy array allocations, but traced allocations
+  are not resident set size and miss BLAS and Numba workspaces).
 * Threads are pinned explicitly for every timed run, so a ratio between
   two runs is a ratio of code, not of the host's thread pool.
 * The load average is recorded, and optionally gated, before every
   measurement.
-* Every archive carries the source snapshot, the environment manifest
+* Every archive carries the source snapshot — or, on a clean tree, a
+  reference to it by commit and file hashes — the environment manifest
   and the hash of the prespecified plan the run followed.
 """
 
@@ -186,27 +188,61 @@ def git_state(root):
         return None
 
 
-def snapshot(source, destination, *, extra_files=()):
-    """Copy a source tree into an archive and hash every copied file.
+def _clean_commit(source, state):
+    """HEAD when every package ``.py`` file matches it, else None.
+
+    Clean means ``git diff HEAD -- mixmogam`` is empty and no untracked
+    ``.py`` file sits under ``mixmogam/``; anything else (dirty tree, no
+    repository, no ``git``) is not clean and the caller copies instead.
+    """
+    if state is None:
+        return None
+    try:
+        diff = subprocess.run(["git", "-C", str(source), "diff", "--quiet", "HEAD", "--", "mixmogam"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        untracked = subprocess.check_output(
+            ["git", "-C", str(source), "ls-files", "--others", "--exclude-standard", "--", "mixmogam"],
+            stderr=subprocess.DEVNULL, text=True)
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    if diff.returncode != 0 or any(line.endswith(".py") for line in untracked.splitlines()):
+        return None
+    return state["head"]
+
+
+def snapshot(source, destination, *, extra_files=(), copy_files=False):
+    """Snapshot a source tree into an archive, by copy or by reference.
 
     ``source`` is a package root (a directory holding ``mixmogam/``);
-    ``extra_files`` are individual files copied into the snapshot root.
-    The returned manifest ties every archived file to its hash.
+    ``extra_files`` are individual files copied into the snapshot root
+    either way. On a clean tree every package file already matches a
+    commit, so the archive records that commit and the SHA-256 of every
+    ``mixmogam`` ``.py`` file in ``snapshot.json`` without duplicating
+    the files (``mode == "reference"``); a dirty or non-git tree is
+    copied file by file as before, and ``copy_files=True`` forces a
+    copy. The returned manifest's ``snapshot`` is the importable root —
+    the copied tree, or the original tree in reference mode — so paired
+    drivers that run workers from the snapshot keep working;
+    ``snapshot_dir`` is always ``destination``.
     """
     source = Path(source).resolve()
     if not (source / "mixmogam" / "__init__.py").is_file():
         raise ValueError(f"not a mixmogam source root: {source}")
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
+    state = git_state(source)
+    commit = None if copy_files else _clean_commit(source, state)
+    copied = commit is None
     hashes = {}
     for path in sorted((source / "mixmogam").rglob("*.py")):
         relative = path.relative_to(source)
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target)
-        hashes[str(relative)] = digest(target)
-        if hashes[str(relative)] != digest(path):
-            raise RuntimeError(f"source changed during snapshot: {path}")
+        hashes[str(relative)] = digest(path)
+        if copied:
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+            if hashes[str(relative)] != digest(target):
+                raise RuntimeError(f"source changed during snapshot: {path}")
     for path in extra_files:
         path = Path(path)
         if not path.exists():
@@ -214,8 +250,14 @@ def snapshot(source, destination, *, extra_files=()):
         target = destination / path.name
         shutil.copy2(path, target)
         hashes[path.name] = digest(target)
-    return {"original_root": str(source), "snapshot": str(destination),
-            "git": git_state(source), "sha256": hashes}
+    manifest = {"original_root": str(source),
+                "snapshot": str(destination if copied else source),
+                "snapshot_dir": str(destination),
+                "mode": "copy" if copied else "reference",
+                "commit": state["head"] if state else None,
+                "git": state, "sha256": hashes}
+    save_json(destination / "snapshot.json", manifest)
+    return manifest
 
 
 def environment_manifest(extra=None) -> dict:
@@ -277,12 +319,16 @@ def measure(command, directory, env=None, *, max_load=None, label="worker"):
             raise RuntimeError(f"worker vanished: {directory}")
         proc.returncode = os.waitstatus_to_exitcode(status)
     wall = time.perf_counter() - started
+    child_env = os.environ if env is None else env
     result = {"command": list(map(str, command)), "exit_code": proc.returncode,
               "wall_seconds": wall,
               "peak_rss_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
               "user_seconds": usage.ru_utime, "system_seconds": usage.ru_stime,
               "load_average_before": load, "load_wait_seconds": waited,
               "power_state": power,
+              "thread_environment": {key: (None if child_env.get(key) is None
+                                           else str(child_env.get(key)))
+                                     for key in THREAD_VARS},
               "measurement": "fresh process; wall time and os.wait4 per-child rusage"}
     save_json(directory / f"{label}.json", result)
     if proc.returncode:
@@ -296,7 +342,7 @@ def compare_pvalues(left, right):
     """Agreement between two p-value vectors.
 
     Returns the maximum absolute error in log10 p over the variants that
-    are finite and positive in both, the Spearman correlation of the two
+    are valid and positive in both, the Spearman correlation of the two
     vectors, the overlap of their 100 smallest p-values, and whether the
     two vectors are bit-identical.
     """
@@ -308,8 +354,13 @@ def compare_pvalues(left, right):
     if a.shape != b.shape:
         return {"shape_equal": False, "left_shape": list(a.shape), "right_shape": list(b.shape)}
     identical = bool(np.array_equal(a, b, equal_nan=True))
-    usable = np.isfinite(a) & np.isfinite(b) & (a > 0) & (b > 0)
-    out = {"shape_equal": True, "identical": identical, "n_comparable": int(usable.sum())}
+    # A perfect log error on the intersection can hide lost tests or underflow.
+    valid_a, valid_b = (a >= 0) & (a <= 1), (b >= 0) & (b <= 1)
+    usable = valid_a & valid_b & (a > 0) & (b > 0)
+    out = {"shape_equal": True, "identical": identical, "n_comparable": int(usable.sum()),
+           "finite_mask_equal": bool(np.array_equal(np.isfinite(a), np.isfinite(b))),
+           "n_invalid_left": int((~valid_a).sum()), "n_invalid_right": int((~valid_b).sum()),
+           "n_zero_disagreements": int(((a == 0) != (b == 0)).sum())}
     if usable.any():
         error = np.abs(np.log10(a[usable]) - np.log10(b[usable]))
         out["max_abs_log10_error"] = float(error.max())
@@ -319,8 +370,8 @@ def compare_pvalues(left, right):
         out["spearman_p"] = float(rank) if np.isfinite(rank) else None
     k = min(100, int(usable.sum()))
     if k:
-        top_a = set(np.argsort(a)[:k].tolist())
-        top_b = set(np.argsort(b)[:k].tolist())
+        top_a = set(np.argsort(a[usable], kind="stable")[:k].tolist())
+        top_b = set(np.argsort(b[usable], kind="stable")[:k].tolist())
         out["top100_overlap"] = len(top_a & top_b)
     return out
 

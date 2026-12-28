@@ -1,6 +1,8 @@
 """Genotype, phenotype and covariate IO."""
 
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 __all__ = ["read_genotypes", "iter_genotypes"]
 
@@ -41,23 +43,40 @@ def _resolve(path, format, mmap, hard_call_threshold, sample_path):
         raise ValueError("hard_call_threshold and sample_path apply only to BGEN input")
     if format == "bgen" and hard_call_threshold is None:
         raise ValueError("BGEN requires an explicit hard_call_threshold/--hard-call-threshold")
-    if format in ("plink", "pgen", "eigenstrat", "tped"):
-        suffix = suffixes[format][0]
-        if path.lower().endswith(suffix):
-            path = path[:-len(suffix)]
     return path, format
 
 
+def _primary_file(path, suffix):
+    """Return the fileset prefix and the exact spelling of the primary file."""
+    path = str(path)
+    if path.lower().endswith(suffix):
+        return path[:-len(suffix)], path
+    return path, path + suffix
+
+
+@contextmanager
+def _staged_file(path):
+    """Stage on the destination filesystem, with a private directory per write."""
+    path = Path(path)
+    with TemporaryDirectory(dir=path.parent, prefix=".mixmogam-") as directory:
+        yield Path(directory) / path.name
+
+
 def _genotype_files(path, format, sample_path=None):
-    """Files consumed by a reader for a resolved path or prefix."""
+    """Files consumed by a reader for a genotype path or prefix."""
     if format == "pgen":
         from .pgen import _pvar_path
 
-        return path + ".pgen", _pvar_path(path), path + ".psam"
+        prefix, primary = _primary_file(path, ".pgen")
+        paths = (primary, _pvar_path(prefix), prefix + ".psam")
+        index = primary + ".pgi"
+        return (*paths, index) if Path(index).is_file() else paths
     suffixes = {"plink": (".bed", ".bim", ".fam"), "eigenstrat": (".geno", ".snp", ".ind"),
                 "tped": (".tped", ".tfam")}
     if format in suffixes:
-        return tuple(path + suffix for suffix in suffixes[format])
+        first, *companions = suffixes[format]
+        prefix, primary = _primary_file(path, first)
+        return (primary, *(prefix + suffix for suffix in companions))
     if format == "bgen" and sample_path is not None:
         return path, sample_path
     if format == "vcf" and Path(path + ".csi").is_file():  # pysam opens a BCF index if present

@@ -1,0 +1,104 @@
+{
+  "binary": {
+    "False_null_complete": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 4314,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 1.7208456881689926e-14
+    },
+    "False_null_missing": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 24026,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 3.9968028886505635e-14
+    },
+    "False_null_sparse": {
+      "tests": 2048,
+      "panels": 32,
+      "changed": 2047,
+      "calls_changed": 1,
+      "changes_at_01": 12,
+      "max_abs_delta": 0.5319513003930572
+    },
+    "False_mixed_complete": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 5448,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 1.8962609260597674e-13
+    },
+    "False_mixed_missing": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 23822,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 1.2283507544452732e-12
+    },
+    "True_null_complete": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 3313,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 8.374068105609922e-11
+    },
+    "True_null_missing": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 24113,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 8.034184428851177e-11
+    },
+    "True_null_sparse": {
+      "tests": 2048,
+      "panels": 32,
+      "changed": 1083,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 6.422606890765792e-11
+    },
+    "True_mixed_complete": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 4956,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 8.770761894538737e-15
+    },
+    "True_mixed_missing": {
+      "tests": 25600,
+      "panels": 32,
+      "changed": 23740,
+      "calls_changed": 0,
+      "changes_at_01": 0,
+      "max_abs_delta": 6.111777750561487e-13
+    }
+  },
+  "stage1": {
+    "before": {
+      "extra": 2109,
+      "thin_max": 0.9334576770824907,
+      "numeric_max": 0.5086375015560987,
+      "string_max": 0.5860700434481289,
+      "negative_control": 0,
+      "thin_flagged": 0,
+      "penalty_flagged": 0
+    },
+    "after": {
+      "extra": 0,
+      "thin_max": 0.0,
+      "numeric_max": 0.0,
+      "string_max": 0.0,
+      "negative_control": 20,
+      "thin_flagged": 0,
+      "penalty_flagged": 0
+    }
+  }
+}

@@ -109,6 +109,8 @@ for method in ["exact", "bolt-inf", "bolt", "hratt"]:
   (57-61 against 43). Read nothing into that here: neither fit converged (next
   point), and their retrospective score tests are a different statistic from
   the F test. Compare calls and calibration, not raw p-values.
+- Expect `bolt-inf` to warn first, that `calibration_cv` is above 0.05 (one
+  constant cannot calibrate every variant); adding the PCs below clears it.
 - Both `bolt` and `hratt` warned "variational fit did not converge" here
   (`result.extra["cv_converged"]` and `["loco_converged"]` are `False`), and
   `bolt` has the highest λ (1.14). The likely cause is the five populations

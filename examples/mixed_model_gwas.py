@@ -1,6 +1,6 @@
 """Mixed-model GWAS with LOCO: the headline mixmogam workflow.
 
-Usage: python mixed_model_gwas.py <plink-prefix-or-sim> [phenotype-file]
+Usage: python mixed_model_gwas.py [<plink-prefix> <phenotype-file>]
 With no arguments, runs on simulated data.
 """
 import sys
@@ -14,7 +14,9 @@ from mixmogam.simulate import simulate_genotypes, simulate_traits
 
 
 def main():
-    if len(sys.argv) > 1:
+    if len(sys.argv) not in (1, 3):
+        sys.exit("usage: python mixed_model_gwas.py [<plink-prefix> <phenotype-file>]")
+    if len(sys.argv) == 3:
         gt = Genotypes.load_plink(sys.argv[1]).filter_variants(min_mac=5, max_missing=0.1)
         pheno = read_phenotypes(sys.argv[2])
         samples, y = pheno.complete(pheno.pids()[0])

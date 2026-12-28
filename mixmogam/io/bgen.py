@@ -3,10 +3,14 @@ expected dosages for HRATT's step 2."""
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from hashlib import blake2b
 from pathlib import Path
 import os
 import struct
+from tempfile import TemporaryDirectory
+from threading import Lock
+import warnings
 import zlib
 
 import numpy as np
@@ -19,6 +23,7 @@ __all__ = ["read_bgen", "iter_bgen", "iter_bgen_dosages"]
 _READ_BYTES = 8 * 1024**2
 # Probability bytes per read of iter_bgen_dosages (three float64 per call).
 _DOSAGE_READ_BYTES = 256 * 1024**2
+_BGEN_OPEN_LOCK = Lock()
 
 
 def _header(path):
@@ -68,6 +73,12 @@ def _sample_file(path, n):
     return validate_samples(samples)
 
 
+def _warn_sample_override(samples, embedded):
+    if not np.array_equal(samples, embedded):
+        warnings.warn("Oxford sample file IDs disagree with embedded BGEN IDs; using the Oxford IDs",
+                      UserWarning, stacklevel=3)
+
+
 def _check_probabilities(probabilities, missing, ploidy):
     if probabilities.ndim != 3 or probabilities.shape[2] != 3:
         raise ValueError("BGEN requires three probabilities per diploid biallelic genotype")
@@ -102,31 +113,87 @@ def _dosages(probabilities, missing, ploidy):
     return dosage
 
 
+def _file_stamp(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _cache_directory():
+    root = os.environ.get("XDG_CACHE_HOME") or os.environ.get("LOCALAPPDATA")
+    return (Path(root) if root else Path.home() / ".cache") / "mixmogam" / "bgen"
+
+
 @contextmanager
-def _checked_reader(path, sample_path, limit, *, metadata=True):
-    """The open upstream reader with the checks every BGEN read applies:
-    yields (reader, sample IDs, n, the m variants read, their metadata)."""
-    path = Path(path)
-    n, total, embedded, *_ = _header(path)
+def _checked_reader(path, sample_path, limit, *, metadata=True, warn_sample_override=True):
+    """Open the upstream reader and check its source before returning any calls."""
     try:
         from bgen_reader import open_bgen
     except ImportError as exc:
+        _header(path)
         raise ImportError("BGEN input requires the optional package bgen-reader") from exc
-    if sample_path is None and not embedded:
-        raise ValueError("BGEN has no sample identifiers; supply sample_path explicitly")
-    samples = None if sample_path is None else _sample_file(sample_path, n)
-    # allow_complex prevents the library assuming every record has the
-    # first variant's ploidy, phase or number of alleles.
-    with open_bgen(path, allow_complex=True, verbose=False) as reader:
+    with ExitStack() as stack:
+        # Upstream changes the working directory during first-use indexing.
+        with _BGEN_OPEN_LOCK:
+            path = Path(path).absolute()
+            stamp = _file_stamp(path)
+            header = _header(path)
+            n, total, embedded, *_ = header
+            if sample_path is None and not embedded:
+                raise ValueError("BGEN has no sample identifiers; supply sample_path explicitly")
+            samples = None if sample_path is None else _sample_file(sample_path, n)
+
+            def check_source():
+                if _file_stamp(path) != stamp:
+                    raise ValueError(f"{path}: BGEN source changed during reading")
+
+            check_source()
+            cache = _cache_directory()
+            cache.mkdir(parents=True, mode=0o700, exist_ok=True)
+            key = blake2b(repr((str(path), stamp, header)).encode(), digest_size=20).hexdigest()
+            index = cache / f"{key}.metadata2.mmm"
+            options = dict(allow_complex=True, verbose=False)
+            reader = None
+            if not index.exists():
+                # The upstream writer uses a fixed .temp name derived from
+                # its target. Build in a private directory on the same volume.
+                with TemporaryDirectory(dir=cache) as tmp:
+                    staged = Path(tmp) / index.name
+                    opened = open_bgen(path, metadata_filepath=staged, **options)
+                    if staged.exists():
+                        with opened:
+                            check_source()
+                        # Preserve upstream's freshness check even for future mtime.
+                        t = max(staged.stat().st_mtime_ns, stamp[3])
+                        os.utime(staged, ns=(t, t))
+                        os.replace(staged, index)
+                    else:
+                        reader = stack.enter_context(opened)
+            if reader is None:
+                reader = stack.enter_context(open_bgen(path, metadata_filepath=index, **options))
+            check_source()
+
         if reader.nsamples != n or reader.nvariants != total:
             raise ValueError("BGEN header/reader dimension mismatch")
         if samples is None:
             samples = validate_samples(reader.samples.copy())
+        elif embedded and warn_sample_override:
+            _warn_sample_override(samples, reader.samples)
         if len(samples) != n:
             raise ValueError("BGEN sample count mismatch")
         m = total if limit is None else min(total, limit)
         meta = _metadata(reader, 0, m) if metadata else None
-        yield reader, samples, n, m, meta
+
+        def read_block(start, stop):
+            check_source()
+            block = reader.read((slice(None), slice(start, stop)), dtype=np.float64,
+                                max_combinations=3, return_missings=True, return_ploidies=True,
+                                num_threads=1)
+            check_source()
+            if block[0].shape[:2] != (n, stop - start):
+                raise ValueError("BGEN reader returned an unexpected block shape")
+            return block
+
+        yield reader, samples, n, m, meta, read_block
 
 
 def _metadata(reader, start, stop):
@@ -176,18 +243,16 @@ def iter_bgen_dosages(path, *, sample_path=None, chunk_variants=None, max_varian
         yield from _reader_dosages(path, sample_path, limit, chunk_variants, chunk_bytes)
 
 
-def _reader_dosages(path, sample_path, limit, chunk_variants, chunk_bytes, first=0):
-    with _checked_reader(path, sample_path, limit, metadata=False) as (reader, samples, n, m, _):
+def _reader_dosages(path, sample_path, limit, chunk_variants, chunk_bytes, first=0, *,
+                    warn_sample_override=True):
+    with _checked_reader(path, sample_path, limit, metadata=False,
+                         warn_sample_override=warn_sample_override) as (reader, samples, n, m, _, read_block):
         step = (block_variants(n, chunk_bytes, bytes_per_call=24) if chunk_variants is None
                 else int(chunk_variants))
         for start in range(first, m, step):
             stop = min(start + step, m)
             meta = _metadata(reader, start, stop)
-            probabilities, missing, ploidy = reader.read(
-                (slice(None), slice(start, stop)), dtype=np.float64,
-                max_combinations=3, return_missings=True, return_ploidies=True, num_threads=1)
-            if probabilities.shape[:2] != (n, stop - start):
-                raise ValueError("BGEN reader returned an unexpected block shape")
+            probabilities, missing, ploidy = read_block(start, stop)
             values = _dosages(probabilities, missing, ploidy)
             del probabilities, missing, ploidy
             yield Dosages._from_validated(values, sample_ids=samples, **meta)
@@ -286,20 +351,25 @@ def _native_dosages(path, sample_path, limit, chunk_variants, chunk_bytes):
     m = total if limit is None else min(total, limit)
     step = chunk_variants or block_variants(n, chunk_bytes, bytes_per_call=8)
     with open(path, "rb") as fh:
-        end = os.fstat(fh.fileno()).st_size
+        st0 = os.fstat(fh.fileno())
+        end = st0.st_size
         if first > end:
             raise ValueError("truncated BGEN header or sample block")
-        if sample_path is not None:
-            samples = _sample_file(sample_path, n)
-        elif embedded:
+        if embedded:
             fh.seek(header_end)
             length, count = struct.unpack("<II", _exact_read(fh, 8, first))
             sample_end = header_end + length
             if count != n or length < 8 + 2 * n or sample_end > first:
                 raise ValueError("invalid BGEN sample identifiers block")
-            samples = validate_samples([_string(fh, 2, sample_end) for _ in range(n)])
+            embedded_ids = [_string(fh, 2, sample_end) for _ in range(n)]
             if fh.tell() != sample_end:
                 raise ValueError("BGEN sample block length mismatch")
+        if sample_path is not None:
+            samples = _sample_file(sample_path, n)
+            if embedded:
+                _warn_sample_override(samples, embedded_ids)
+        elif embedded:
+            samples = validate_samples(embedded_ids)
         else:
             raise ValueError("BGEN has no sample identifiers; supply sample_path explicitly")
         fh.seek(first)
@@ -329,8 +399,12 @@ def _native_dosages(path, sample_path, limit, chunk_variants, chunk_bytes):
                         yield Dosages._from_validated(values[:, :j], sample_ids=samples,
                                       **{k: v[:j] for k, v in meta.items()})
                     del values, meta, raw
+                    st1 = os.stat(path)
+                    if (st1.st_dev, st1.st_ino, st1.st_size, st1.st_mtime_ns) != (
+                            st0.st_dev, st0.st_ino, st0.st_size, st0.st_mtime_ns):
+                        raise ValueError("BGEN file changed during iteration")
                     yield from _reader_dosages(path, sample_path, limit, chunk_variants,
-                                               chunk_bytes, first=start + j)
+                                               chunk_bytes, first=start + j, warn_sample_override=False)
                     return
                 del raw
             yield Dosages._from_validated(values, sample_ids=samples, **meta)
@@ -361,16 +435,12 @@ def iter_bgen(path, *, hard_call_threshold, packed=True, sample_path=None,
     limit = variant_limit(max_variants)
     threshold = _threshold(hard_call_threshold)
     block_variants(1, chunk_bytes)
-    with _checked_reader(path, sample_path, limit, metadata=False) as (reader, samples, n, m, _):
+    with _checked_reader(path, sample_path, limit, metadata=False) as (reader, samples, n, m, _, read_block):
         step = block_variants(n, chunk_bytes, bytes_per_call=64)
         for start in range(0, m, step):
             stop = min(start + step, m)
             meta = _metadata(reader, start, stop)
-            probabilities, missing, ploidy = reader.read(
-                (slice(None), slice(start, stop)), dtype=np.float64,
-                max_combinations=3, return_missings=True, return_ploidies=True, num_threads=1)
-            if probabilities.shape[:2] != (n, stop - start):
-                raise ValueError("BGEN reader returned an unexpected block shape")
+            probabilities, missing, ploidy = read_block(start, stop)
             calls = _hard_calls(probabilities, missing, ploidy, threshold)
             del probabilities, missing, ploidy
             if packed:
@@ -397,7 +467,7 @@ def read_bgen(path, *, hard_call_threshold, packed=False, sample_path=None, max_
 
     Embedded sample IDs are required unless ``sample_path`` supplies an
     Oxford sample file (ID_2, or ID in the v2 dialect), in BGEN row order.
-    A supplied sample file takes precedence. IDs are never invented.
+    A supplied sample file takes precedence and warns on disagreement.
     Layout 2 with zlib or Zstandard compression is required; uncompressed
     input is rejected before entering the native decoder. Phased,
     multiallelic and non-diploid records are rejected, including
@@ -405,23 +475,19 @@ def read_bgen(path, *, hard_call_threshold, packed=False, sample_path=None, max_
 
     Probability blocks target 8 MiB of working storage, with one variant
     as the minimum; no panel-sized float copy is made. The upstream reader
-    builds a memory-mapped metadata cache beside the input on first use
-    (so that directory must be writable), scanning all variants to verify
-    mixed ploidy/allele counts even when a prefix is requested.
+    builds a memory-mapped index in the user's cache directory per source
+    identity. First use scans all variants to verify mixed ploidy/allele
+    counts even when a prefix is requested.
     """
     limit = variant_limit(max_variants)
     threshold = _threshold(hard_call_threshold)
-    with _checked_reader(path, sample_path, limit) as (reader, samples, n, m, meta):
+    with _checked_reader(path, sample_path, limit) as (_, samples, n, m, meta, read_block):
         out = allocate_calls(n, m, packed)
         # Budget probabilities, library masks, reductions and packing scratch.
         step = max(1, _READ_BYTES // max(64 * n, 1))
         for start in range(0, m, step):
             stop = min(start + step, m)
-            probabilities, missing, ploidy = reader.read(
-                (slice(None), slice(start, stop)), dtype=np.float64,
-                max_combinations=3, return_missings=True, return_ploidies=True, num_threads=1)
-            if probabilities.shape[:2] != (n, stop - start):
-                raise ValueError("BGEN reader returned an unexpected block shape")
+            probabilities, missing, ploidy = read_block(start, stop)
             calls = _hard_calls(probabilities, missing, ploidy, threshold)
             store_calls(out, start, calls)
             del probabilities, missing, ploidy, calls

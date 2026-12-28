@@ -9,11 +9,7 @@ from mixmogam._loco import LocoGenotypes
 from mixmogam.genotypes import Genotypes
 
 
-def require_threads(workers):
-    numba = pytest.importorskip("numba")
-    if numba.config.NUMBA_NUM_THREADS < workers:
-        pytest.skip(f"requires NUMBA_NUM_THREADS >= {workers} before Python starts")
-    return numba
+from tests._helpers import require_numba_threads as require_threads
 
 
 def problem(order, project):
@@ -77,7 +73,8 @@ def test_parallel_preparation_matches_dense_formula(order, dtype, project):
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("order", ["F", "packed"])
 def test_parallel_preparation_is_thread_invariant_and_restores_mask(dtype, order):
-    numba = require_threads(4)
+    require_threads(4)
+    numba = pytest.importorskip("numba")
     gt, groups, Q = problem(order, True)
     previous = numba.get_num_threads()
     left = LocoGenotypes(gt, groups, Q, block=9, dtype=dtype, n_threads=2)
@@ -267,7 +264,8 @@ def test_parallel_streamed_blocks_and_requested_rows_are_exact(monkeypatch, orde
 
 
 def test_parallel_decode_failure_restores_thread_mask(monkeypatch):
-    numba = require_threads(2)
+    require_threads(2)
+    numba = pytest.importorskip("numba")
     from mixmogam import _standardize
 
     gt, groups, Q = problem("F", True)
@@ -300,7 +298,8 @@ def test_parallel_requires_numba_before_genotype_access(monkeypatch):
 
 
 def test_parallel_failure_restores_thread_mask(monkeypatch):
-    numba = require_threads(2)
+    require_threads(2)
+    numba = pytest.importorskip("numba")
     from mixmogam import _standardize
 
     def fail(*args):

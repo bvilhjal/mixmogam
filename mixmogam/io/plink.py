@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import os
 from typing import Optional
 import warnings
@@ -10,6 +11,7 @@ import numpy as np
 
 from mixmogam._packed import _map_readonly
 from mixmogam.genotypes import Genotypes, MISSING, PackedCalls
+from . import _primary_file, _staged_file
 
 __all__ = ["read_plink", "write_plink", "read_tped"]
 
@@ -28,7 +30,7 @@ def _chromosomes(labels):
 def _read_fam(path: str):
     samples = []
     phenos = []
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             parts = line.rstrip("\n").split()
             if not parts:
@@ -42,7 +44,7 @@ def _read_fam(path: str):
 
 def _read_bim(path: str):
     chrom, rs, pos, a1, a2 = [], [], [], [], []
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
             parts = line.rstrip("\n").split()
             if not parts:
@@ -71,6 +73,7 @@ def read_plink(prefix: str, max_variants: Optional[int] = None, packed: bool = F
     Individual IDs must be unique across families; duplicate IIDs are
     rejected rather than silently conflated during phenotype alignment.
     """
+    prefix, bed = _primary_file(prefix, ".bed")
     samples, _ = _read_fam(f"{prefix}.fam")
     chrom, rs, pos, a1, a2 = _read_bim(f"{prefix}.bim")
     n = samples.size
@@ -82,10 +85,10 @@ def read_plink(prefix: str, max_variants: Optional[int] = None, packed: bool = F
     meta = dict(sample_ids=samples, chromosome=chrom[:m], position=pos[:m],
                 variant_ids=rs[:m], allele1=a1[:m], allele2=a2[:m])
     nbytes_row = (n + 3) // 4
-    with open(f"{prefix}.bed", "rb") as fh:
+    with open(bed, "rb") as fh:
         magic = fh.read(3)
         if magic != _BED_MAGIC:
-            raise ValueError(f"{prefix}.bed is not a SNP-major PLINK bed file")
+            raise ValueError(f"{bed} is not a SNP-major PLINK bed file")
         stat = os.fstat(fh.fileno())
         expected = 3 + nbytes_row * rs.size  # validate all BIM rows before any prefix read
         if stat.st_size != expected:
@@ -124,27 +127,72 @@ def write_plink(gt: Genotypes, prefix: str) -> None:
     both allele arrays when exporting real association data.
     """
     n, m = gt.n_samples, gt.n_variants
-    with open(f"{prefix}.fam", "w") as fh:
-        for s in gt.sample_ids:
-            fh.write(f"0 {s} 0 0 0 -9\n")
-    with open(f"{prefix}.bim", "w") as fh:
-        a1 = np.full(m, "A") if gt.allele1 is None else gt.allele1
-        a2 = np.full(m, "G") if gt.allele2 is None else gt.allele2
-        for c, p, v, first, second in zip(gt.chromosome, gt.position, gt.variant_ids, a1, a2):
-            fh.write(f"{c} {v} 0 {p} {first} {second}\n")
+    ids = gt.sample_ids.astype(str)
+    if any(not s or any(c.isspace() for c in s) for s in ids):
+        raise ValueError("PLINK individual IDs must be non-empty and contain no whitespace")
+    paths = [f"{prefix}.{suffix}" for suffix in ("fam", "bim", "bed")]
     nbytes_row = (n + 3) // 4
-    with open(f"{prefix}.bed", "wb") as fh:
-        fh.write(_BED_MAGIC)
-        if gt.packed:  # already bed rows
-            rows = max(1, _BED_READ_BYTES // max(nbytes_row, 1))
+    rows = max(1, _BED_READ_BYTES // max(nbytes_row, 1))
+    with ExitStack() as stack:
+        fam, bim, bed = (stack.enter_context(_staged_file(path)) for path in paths)
+        with open(fam, "w", encoding="utf-8") as fh:
+            for s in ids:
+                fh.write(f"0 {s} 0 0 0 -9\n")
+        with open(bim, "w", encoding="utf-8") as fh:
+            a1 = np.full(m, "A") if gt.allele1 is None else gt.allele1
+            a2 = np.full(m, "G") if gt.allele2 is None else gt.allele2
+            for c, p, v, first, second in zip(gt.chromosome, gt.position, gt.variant_ids, a1, a2):
+                fh.write(f"{c} {v} 0 {p} {first} {second}\n")
+        with open(bed, "wb") as fh:
+            fh.write(_BED_MAGIC)
             for start in range(0, m, rows):
-                fh.write(np.asarray(gt.G.data[start : start + rows]).tobytes())
-            return
-        rows = max(1, _BED_READ_BYTES // max(nbytes_row, 1))
-        for start in range(0, m, rows):
-            stop = min(start + rows, m)
-            packed = PackedCalls.pack(gt.G[:, start:stop])
-            fh.write(packed.data.tobytes())
+                stop = min(start + rows, m)
+                data = gt.G.data[start:stop] if gt.packed else PackedCalls.pack(gt.G[:, start:stop]).data
+                fh.write(data.tobytes())
+        backups = []
+        replaced = []
+        try:
+            for path in paths:
+                if os.path.lexists(path):
+                    backup = f"{path}.bak.{os.getpid()}"
+                    i = 0
+                    while os.path.lexists(backup):
+                        i += 1
+                        backup = f"{path}.bak.{os.getpid()}.{i}"
+                    try:
+                        os.link(path, backup)
+                    except OSError:
+                        import shutil
+                        shutil.copy2(path, backup)
+                    backups.append((path, backup))
+            for staged, path in zip((fam, bim, bed), paths):
+                os.replace(staged, path)
+                replaced.append(path)
+        except BaseException:
+            backup_map = dict(backups)
+            for path in reversed(replaced):
+                if path in backup_map:
+                    try:
+                        os.replace(backup_map.pop(path), path)
+                    except OSError:
+                        pass
+                else:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+            for _, backup in backups:
+                if os.path.lexists(backup):
+                    try:
+                        os.unlink(backup)
+                    except OSError:
+                        pass
+            raise
+        for _, backup in backups:
+            try:
+                os.unlink(backup)
+            except OSError:
+                pass
 
 
 def read_tped(prefix: str) -> Genotypes:
@@ -153,11 +201,12 @@ def read_tped(prefix: str) -> Genotypes:
     The old mixmogam one-dosage-per-sample layout is also read, with a
     warning; it is not the PLINK TPED format.
     """
+    prefix, tped = _primary_file(prefix, ".tped")
     samples, _ = _read_fam(f"{prefix}.tfam")
     n = samples.size
     chrom_l, rs_l, pos_l, rows, a1, a2 = [], [], [], [], [], []
     legacy = False
-    with open(f"{prefix}.tped") as fh:
+    with open(tped, encoding="utf-8") as fh:
         for line in fh:
             parts = line.split()
             if not parts:

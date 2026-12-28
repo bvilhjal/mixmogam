@@ -14,7 +14,7 @@ from mixmogam._thin import _ld_sample_set, resolve_include, resolve_model_snps, 
 from mixmogam.association import gwas
 from mixmogam.cli import main
 from mixmogam.genotypes import Genotypes
-from tests.test_stage1_subset import _std, ld_panel
+from tests._helpers import _std, ld_panel
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "data", "hm3_fixture.tsv")
 COMP = {"A": "T", "C": "G", "G": "C", "T": "A"}

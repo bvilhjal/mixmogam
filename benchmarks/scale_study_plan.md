@@ -121,17 +121,25 @@ replicate, five methods per cell.
 | B4a confounded | structured | as B2, half the liability on an environment that differs between populations | none |
 | B4b confounded with PCs | structured | as B4a | the two leading genotype principal components |
 
-Reported per cell and method: genomic control lambda, the type-I error
-at 0.05, 0.01 and 0.001 with its binomial 95% interval over the
-variants that carry no effect, the power at 0.05/m and 5e-8 over the
-ten large-effect variants with its binomial 95% interval, and the
-attenuation of the per-variant effects, measured as the slope of the
-estimated effect on the true effect over those variants. A variant with
-no statistic (a monomorphic marker) is not a tested variant and is
-left out of the denominators. The exact LOCO EMMAX fit is the
-reference in every cell. Nothing is tuned after the results are seen,
-and a replicate that fails to converge is reported as such rather than
-replaced.
+**Analysis amendment, 28 December 2026.** This applies to future runs.
+The archived protocol and results retain their original definitions.
+
+Estimate type-I error only in B1 and B3. In B2 and B4, variants with
+no direct effect may tag causal variants. Report their rejection rate
+separately. Use thresholds 0.05, 0.01 and 0.001 in both designs. Measure
+power at 0.05/m and 5e-8 over the ten large-effect variants. Exclude
+untested markers from each denominator. Estimate the slope of fitted
+on true per-call effects using matched, testable large-effect loci with
+finite estimates. Require at least three pairs and variation in the truth.
+
+For each method and cell, average each rate, slope and genomic control
+lambda across independent panels with a defined estimate. Give panels
+equal weight. Report the panel count and MCSE, the sample standard
+deviation divided by the square root of the panel count. Leave MCSE
+undefined for fewer than two panels. Linked markers within a panel are not independent replicates.
+Record every failed or nonconverged fit separately, without replacement,
+and exclude it from the means. Comparisons conditional on convergence can
+be selective. The exact LOCO EMMAX fit remains the reference throughout.
 
 ### Arm C: scale
 

@@ -58,6 +58,8 @@ def read_phenotypes(path: str, delimiter: Optional[str] = None, *,
         if not {"value", "phenotype_id"}.issubset(lower) or not any(
                 h in lower for h in ("ecotype_id", "sample_id", "accession")):
             raise ValueError("long format requires phenotype_id, value and a sample-ID column")
+        if lower.count("value") != 1:
+            raise ValueError("long format requires exactly one value column")
         if any(len(r) != width for r in rows[1:]):
             raise ValueError("long-format phenotype rows must match the header width")
         return _parse_long(lower, rows[1:])
@@ -114,11 +116,9 @@ def _parse_long(lower, rows) -> Phenotypes:
         i for i, h in enumerate(lower) if h in ("ecotype_id", "sample_id", "accession")
     )
     i_val = lower.index("value")
-    i_rep = lower.index("replicate_id") if "replicate_id" in lower else None
 
     order: dict = {}
     pids: dict = {}
-    reps: dict = {}
     for i, row in enumerate(rows, 2):
         pid = row[i_pid].strip()
         sid = row[i_eid].strip()
@@ -132,8 +132,6 @@ def _parse_long(lower, rows) -> Phenotypes:
         if sid in pids.get(pid, {}):
             raise ValueError(f"duplicate observation for sample {sid!r}, trait {pid!r}; aggregate replicates explicitly")
         pids.setdefault(pid, {})[sid] = val
-        if i_rep is not None:
-            reps.setdefault(pid, {})[sid] = row[i_rep].strip()
 
     samples = list(order.keys())
     ph = Phenotypes(samples)

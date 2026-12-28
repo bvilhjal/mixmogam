@@ -209,7 +209,7 @@ class LocoNulls:
             eta = design @ model["gamma"]
             if model.get("slope", 1.0) != 0.0:
                 eta += self.prediction[:, g] * self.factor  # fixed coefficient of one
-        return {"mu": expit(eta), "X": design}
+        return {"mu": expit(eta), "eta": eta, "X": design}
 
     def residual(self, g):
         return self.w * (self.y - self[g]["mu"])
@@ -311,7 +311,163 @@ def _mask_blocks(lg, masked):
             yield js[rows], g, obs, calls[rows][:, obs]
 
 
-def _called_null(st, fits, g, obs, crossfit, rel, kappa_floor):
+def _gram(A, v):
+    return (A * v[:, None]).T @ A
+
+
+def _whitener(A):
+    """T with (AT)'AT = I from the small A'A, faster than an SVD or QR of a
+    tall A. None if the columns of A are too close to dependent for that."""
+    d, V = linalg.eigh(A.T @ A)
+    return V / np.sqrt(d) if d[0] > 1e-4 * d[-1] else None
+
+
+class _Refits:
+    """Refits one group's null on called samples from its full-sample fit."""
+
+    def __init__(self, st, fits, g):
+        self.y, self.w = st.y_raw, 1.0 if st.w is None else st.w
+        self.model, self.eta = fits.models[g], fits[g]["eta"]
+        self.o = fits.prediction[:, g] * fits.factor
+        self.e = self.o - st.Q_raw @ (st.Q_raw.T @ self.o)
+        D, self.fixed = st.Q_raw, 0.0
+        if self.model["augmented"]:
+            D = np.column_stack([D, self.e / np.sqrt(self.e @ self.e)])
+        elif self.model.get("slope", 1.0):
+            self.fixed = self.o
+        mu = expit(self.eta)
+        self.W = self.w * mu * (1.0 - mu)
+        T = _whitener(D * np.sqrt(self.W)[:, None])
+        self.D = None if T is None else D @ T  # D'WD = I
+
+    def fit(self, gone, one_step=False):
+        """Refit without the uncalled samples, for each row of the mask ``gone``.
+
+        Returns the probabilities, the score residuals (zero where uncalled)
+        and whether each is the fit :func:`_group_null` defines. Newton steps
+        keep one Hessian, the full-sample one less the uncalled rows; the score
+        alone decides where they end. The slope's profile log-likelihood is
+        concave, so its score tells whether [0, 1] still has its maximum at
+        the full-sample form (slope fitted, fixed or dropped). Refused: masks
+        that remove half the information on a design direction, first steps
+        above half a logit and null_logistic's limit on fitted logits."""
+        if self.D is None:
+            return None, None, np.zeros(len(gone), dtype=bool)
+        lost = np.array([_gram(self.D[m], self.W[m]) for m in gone])
+        ok = np.linalg.norm(lost, axis=(1, 2)) <= 0.5
+        lost[~ok] = 0.0
+        inverse = np.linalg.inv(np.eye(self.D.shape[1]) - lost)
+        eta = np.repeat(self.eta[None], len(gone), axis=0)
+        for k in range(1 if one_step else 50):
+            r = np.where(gone, 0.0, self.w * (self.y - expit(eta)))
+            step = ((r @ self.D)[:, None] @ inverse)[:, 0] @ self.D.T
+            eta += step
+            change = np.abs(np.where(gone, 0.0, step)).max(axis=1)
+            if k == 0:
+                ok &= change <= 0.5
+            done = one_step | (change <= 1e-12 * (1.0 + np.abs(eta).max(axis=1)))
+            if done[ok].all():
+                break
+        ok &= done & (np.abs(np.where(gone, 0.0, eta - self.fixed)).max(axis=1) <= 30.0)
+        mu = expit(eta)
+        r = np.where(gone, 0.0, self.w * (self.y - mu))
+        if self.model["augmented"]:
+            slope = eta @ self.e / (self.e @ self.e)
+            ok &= (slope > 0.0) & (slope <= 1.0)
+        elif "slope" in self.model:
+            score = r @ self.o
+            ok &= score > 0.0 if self.model["slope"] else score <= 0.0
+        return mu, r, ok
+
+
+def _central_tests(st, fits, masked, lam, rel, kappa_floor, threshold, one_step, sparse,
+                   beta_z, se_z, p, chi2):
+    """Fill in the masked rows with |z| <= ``threshold``, refitting the nulls
+    of a tile of call masks together. Returns the rows still to be tested.
+
+    Those are the tails, sparse markers with exact tests, markers uncalled
+    in over 10% of all samples, cases or controls (so both classes remain
+    below) and masks :class:`_Refits` refuses. After ``one_step`` only, all
+    sparse markers and |z| > 1.75 (or 0.25 below ``threshold``) as well."""
+    from scipy.stats import chi2 as chi2_dist
+
+    y, Q = st.y_raw, st.Q_raw
+    n, q = Q.shape
+    arms = np.column_stack([np.ones(n), y, 1.0 - y])
+    total = arms.sum(axis=0)
+    if rel is not None:
+        pairs = rel.upper.tocoo()
+        Qi, Qj = Q[pairs.row], Q[pairs.col]
+    if one_step:
+        threshold = max(0.0, min(1.75, threshold - 0.25))
+    left, last = masked.copy(), None
+    for idx, g in st.lg.slices(min(512, max(1, (4 * 1024**2) // (8 * n)))):
+        js = idx[masked[idx]]
+        if not js.size:
+            continue
+        calls = np.asarray(st.lg.gt.G[:, js]).T
+        lost = (calls < 0) @ arms
+        size = n - lost[:, 0]
+        few = _is_sparse(st.lg.mean[js], size, total[1] - lost[:, 1])
+        keep = (10 * lost <= total).all(axis=1) & ~(few & (one_step or sparse.exact))
+        if not keep.any():
+            continue
+        js, calls, size, few = js[keep], calls[keep], size[keep], few[keep]
+        if g != last:
+            refits, last = _Refits(st, fits, g), g
+        # One fit per distinct mask.
+        gone = calls < 0
+        _, first, mask = np.unique(np.packbits(gone, axis=1), axis=0, return_index=True, return_inverse=True)
+        gone, mask = gone[first], mask.reshape(-1)
+        mu, r, ok = refits.fit(gone, one_step)
+        if not ok.any():
+            continue
+        lost = np.array([Q[m].T @ Q[m] for m in gone])
+        lost[~ok] = 0.0
+        G = np.linalg.inv(np.eye(q) - lost)  # of Q'Q over the called samples
+        W = np.where(gone, 0.0, refits.w * mu * (1.0 - mu))
+        W[~ok] = refits.W
+        H = np.linalg.inv(np.array([_gram(refits.D, v) for v in W]))
+        factor = np.ones(len(gone))
+        if rel is not None:
+            for k in np.flatnonzero(ok):  # as in _called_null
+                both = 2.0 * pairs.data * ~(gone[k, pairs.row] | gone[k, pairs.col])
+                kappa = 1.0 + both @ (r[k, pairs.row] * r[k, pairs.col]) / (r[k] @ r[k])
+                df = size[first[k]] - q
+                den = df - both @ np.einsum("ij,ij->i", Qi @ G[k], Qj)
+                factor[k] = kappa * (df / den if den > 0 else 1.0)
+                ok[k] = kappa >= kappa_floor
+        gone, r, W, G, H, factor, ok = (v[mask] for v in (gone, r, W, G, H, factor, ok))
+        mean, sd = st.lg.mean[js], st.lg.sd[js]
+        z = np.where(gone, 0.0, calls - mean[:, None])
+        zz = np.einsum("ij,ij->i", z, z)
+        cu = z @ Q
+        coef = (cu[:, None] @ G)[:, 0]
+        fit2 = np.einsum("ij,ij->i", cu, coef)
+        rss = zz - fit2
+        with np.errstate(divide="ignore", invalid="ignore"):
+            # Allele frequencies as in _allele_probabilities.
+            shrink = np.where(fit2 > 0, np.clip(1.0 - (q - 1) * rss / ((size - q) * fit2), 0.0, 1.0), 0.0)
+            af = 0.5 * mean[:, None] + (0.5 * shrink[:, None] * coef) @ Q.T
+            af = np.clip(af, 0.5 / size[:, None], 1.0 - 0.5 / size[:, None])
+            pi = np.where(gone, 0.0, af * (1.0 - af))
+            V = factor * rss / (size - q) * np.einsum("ij,ij,ij->i", pi, r, r) / (pi.sum(axis=1) / size)
+            U = np.einsum("ij,ij->i", calls - 2.0 * af, r)
+            W *= z
+            info, h = np.einsum("ij,ij->i", W, z), W @ refits.D
+            J = info - np.einsum("ij,ij->i", (h[:, None] @ H)[:, 0], h)
+            stat = lam * U * U / V
+            # Small differences of large sums are left to the refit.
+            ok &= (rss > 1e-4 * zz) & (J > 1e-4 * info) & (V > 0) & (stat <= threshold * threshold)
+        js, sd, U, V, J, stat = (v[ok] for v in (js, sd, U, V, J, stat))
+        beta_z[js], se_z[js] = sd * U / J, sd * np.sqrt(V / lam) / J
+        chi2[js], p[js] = stat, chi2_dist.sf(stat, 1)
+        left[js] = False
+        sparse.n_approx += int(few[ok].sum())
+    return left
+
+
+def _called_null(st, fits, refits, g, obs, crossfit, rel, kappa_floor):
     """Fit the same LOCO predictor on the called samples. A stratum can
     disappear altogether, so restrict the design to its remaining span."""
     from mixmogam.twostep import _kappa_guard, _subset_basis
@@ -319,8 +475,13 @@ def _called_null(st, fits, g, obs, crossfit, rel, kappa_floor):
     y = st.y_raw[obs]
     if not y.size or y.min() == y.max():
         return None
-    Q = (np.full((y.size, 1), 1 / np.sqrt(y.size)) if st.Q_raw.shape[1] == 1
-         else _subset_basis(st.Q_raw[obs]))
+    if fits.strata is not None:
+        size, cases = np.bincount(fits.strata[obs]), np.bincount(fits.strata[obs], weights=y)
+        if np.any((size > 0) & ((cases == 0) | (cases == size))):
+            return None  # one class in a stratum: no finite fit
+    Q = st.Q_raw[obs]
+    T = _whitener(Q)
+    Q = _subset_basis(Q) if T is None else Q @ T
     df = y.size - Q.shape[1]
     if df <= 0:
         return None
@@ -337,17 +498,23 @@ def _called_null(st, fits, g, obs, crossfit, rel, kappa_floor):
             return None
         design = Q
     else:
-        try:
-            fit = _group_null(y, Q, offset, w, crossfit)
-        except ValueError:  # (quasi-)separation on this subset
-            return None
-        if not fit["converged"]:
-            return None
-        mu, design = fit["mu"], fit.get("X", Q)
+        mu, _, ok = refits.fit(~obs[None])
+        if ok[0]:
+            mu, design = mu[0, obs], refits.D[obs]
+        else:
+            try:
+                fit = _group_null(y, Q, offset, w, crossfit)
+            except ValueError:  # (quasi-)separation on this subset
+                return None
+            if not fit["converged"]:
+                return None
+            mu, design = fit["mu"], fit.get("X", Q)
     w = 1.0 if w is None else w
     a = w * (y - mu)
     root = np.sqrt(w * mu * (1.0 - mu))
-    weighted = linalg.qr(design * root[:, None], mode="economic")[0]
+    weighted = design * root[:, None]
+    T = _whitener(weighted)
+    weighted = linalg.qr(weighted, mode="economic")[0] if T is None else weighted @ T
     factor = 1.0
     if rel is not None:
         # Zero extension restricts Phi to called pairs in both quadratics.
@@ -360,15 +527,20 @@ def _called_null(st, fits, g, obs, crossfit, rel, kappa_floor):
 
 
 def called_tests(st, fits, masked, crossfit, lam, rel, kappa_floor, threshold, two_sided,
-                 n_threads, status, beta_z, se_z, p, chi2, sparse):
+                 n_threads, status, beta_z, se_z, p, chi2, sparse, *, screen_missing=False):
     """Replace masked rows in place. The screen, slope and tail must all
-    use the same centred score on the same samples."""
+    use the same centred score on the same samples. ``screen_missing``
+    accepts clearly central tests after one Newton step of the refit."""
     from mixmogam._spa import _binomial_spa, spa_pvalue
     from mixmogam.twostep import _allele_probabilities, _saddlepoint_tails
 
-    n_spa, failed = 0, False
-    for js, g, obs, calls in _mask_blocks(st.lg, masked):
-        null = _called_null(st, fits, g, obs, crossfit, rel, kappa_floor)
+    n_spa, failed, last = 0, False, None
+    left = _central_tests(st, fits, masked, lam, rel, kappa_floor, threshold, screen_missing, sparse,
+                          beta_z, se_z, p, chi2)
+    for js, g, obs, calls in _mask_blocks(st.lg, left):
+        if g != last:
+            refits, last = _Refits(st, fits, g), g
+        null = _called_null(st, fits, refits, g, obs, crossfit, rel, kappa_floor)
         if null is None:
             failed = True
             continue
@@ -485,13 +657,25 @@ if HAS_NUMBA:
     _conditional_logp = njit(cache=True)(_conditional_logp)
 
 
+def _is_sparse(mean, n, cases):
+    """At most 50 minor alleles, or five expected in the smaller arm."""
+    mac = np.rint(n * np.minimum(mean, 2 - mean))
+    return (mac <= 50) | (mac * np.minimum(cases, n - cases) <= 5 * n)
+
+
 class SparseTails:
     """Track exact and approximate sparse tests across groups and call masks."""
 
     def __init__(self, st, fits, lam, rel, extra, threshold, two_sided):
+        # Exact tests permute case labels. Unmodelled ancestry or relatives
+        # break that well below the "strong" flag, but show in the z-score of
+        # step 1's structure test. Without one, require no polygenic signal.
+        structure = extra.get("structure", {})
+        z = structure.get("z", np.nan)
+        exchangeable = (z <= 3 if np.isfinite(z)
+                        else extra.get("h2", 0.) <= 1e-4 and fits.offset_sd == 0)
         self.exact = (np.isfinite(threshold) and lam == 1 and rel is None and "relatedness" not in extra
-                      and not extra.get("structure", {}).get("strong") and extra.get("h2", 0.) == 0
-                      and fits.offset_sd == 0 and st.X_raw.shape[1] == 1
+                      and not structure.get("strong") and exchangeable and st.X_raw.shape[1] == 1
                       and (st.w is None or np.ptp(st.w) == 0))
         self.doubled = two_sided == "doubled"
         self.n_exact = self.n_approx = 0
@@ -499,8 +683,7 @@ class SparseTails:
     def select(self, mean, y, valid, read):
         n = y.size
         cases = int(y.sum())
-        mac = np.rint(n * np.minimum(mean, 2 - mean))
-        sparse = valid & ((mac <= 50) | (mac * min(cases, n - cases) <= 5 * n))
+        sparse = valid & _is_sparse(mean, n, cases)
         if not self.exact:
             self.n_approx += int(sparse.sum())
             return None

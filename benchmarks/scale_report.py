@@ -24,7 +24,9 @@ def load_measurements(archive):
     rows = []
     for arm in sorted(p for p in archive.iterdir() if p.is_dir() and p.name[0] in "ABCD"):
         for label in sorted(p for p in arm.iterdir() if p.is_dir()):
-            measurement = label / "measurement.json"
+            measurement = label / "worker.json"
+            if not measurement.exists():
+                measurement = label / "measurement.json"  # legacy archive
             diagnostics = label / "diagnostics.json"
             if not measurement.exists() or not diagnostics.exists():
                 continue
@@ -104,6 +106,30 @@ def resources_section(rows, arm, title):
     return lines
 
 
+def _legacy_counts(arm, row):
+    """Where available, recover fit status from the original per-panel records."""
+    ok = nonconverged = failed = 0
+    for directory in arm.glob(f"{row['cell']}__{row['method']}__rep*"):
+        measure = directory / "measurement.json"
+        if not measure.exists():
+            measure = directory / "worker.json"
+        detail = directory / "diagnostics.json"
+        if measure.exists() and json.loads(measure.read_text()).get("exit_code"):
+            failed += 1
+        elif detail.exists():
+            extra = json.loads(detail.read_text()).get("extra", {})
+            flags = [extra.get(k, True) for k in ("cv_converged", "loco_converged", "null_converged")]
+            if all(all(v) if isinstance(v, list) else v for v in flags):
+                ok += 1
+            else:
+                nonconverged += 1
+    total = ok + nonconverged + failed
+    if not total:
+        return "unknown"
+    unknown = int(row.get("replicates") or 0) - total
+    return f"{ok} / {nonconverged} / {failed}" + (f" + {unknown} unknown" if unknown > 0 else "")
+
+
 def calibration_section(archive):
     """Arm B: calibration, power and effect attenuation."""
     path = archive / "B-calibration" / "summary.csv"
@@ -112,35 +138,42 @@ def calibration_section(archive):
     with open(path, newline="") as stream:
         rows = list(csv.DictReader(stream))
 
-    def number(value):
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return None
-
+    legacy = bool(rows and "reference_set" not in rows[0])
     lines = ["## Arm B. Calibration, power and effect attenuation", "",
-             "Type-I error over the variants that carry no effect, power over the ten "
-             "large-effect variants, and the slope of the estimated effect on the true "
-             "effect (1 is unbiased). The intervals are Clopper-Pearson 95% intervals; "
-             "lambda_GC is the mean over the replicates with its standard deviation.", "",
-             "| Cell | Method | lambda_GC (sd) | FPR 0.05 [95% CI] | Power 0.05/m [95% CI] | Effect slope |",
-             "|---|---|---|---|---|---|"]
+             "Only B1 and B3 estimate type-I error. In B2 and B4, noncausal markers "
+             "can tag causal variants through LD. Power uses tested large-effect variants. "
+             "The slope compares estimated with true per-call effects. "
+             "Fit counts are successful / nonconverged / failed.", ""]
+    if legacy:
+        lines += ["Legacy pooled rates include any nonconverged fits. The original "
+                  "marker-level binomial intervals ignore LD and are omitted. "
+                  "Fit counts use surviving worker records. The archived slope "
+                  "can be misaligned if a large-effect variant was untested.", ""]
+    else:
+        lines += ["Table 1 gives equally weighted panel means (MCSE) for converged fits. "
+                  "A dash indicates no estimate or fewer than two panels for an MCSE.", ""]
+
+    def estimate(row, key, field="mean"):
+        value = row.get(f"{key}_{field}")
+        if not value:
+            return "-"
+        mean = f"{float(value):.4f}"
+        if legacy:
+            return mean
+        mcse = row.get(f"{key}_mcse")
+        return mean + (f" ({float(mcse):.4f})" if mcse else " (-)")
+
+    body = []
     for row in rows:
-        lam = number(row["lambda_gc_mean"])
-        sd = number(row["lambda_gc_sd"])
-        fpr = number(row["fpr_05_rate"])
-        fpr_low, fpr_high = number(row["fpr_05_ci_low"]), number(row["fpr_05_ci_high"])
-        power = number(row["power_05m_rate"])
-        power_low, power_high = number(row["power_05m_ci_low"]), number(row["power_05m_ci_high"])
-        slope = number(row.get("effect_slope_mean"))
-        lines.append(
-            f"| {row['cell']} | {row['method']} | "
-            f"{lam:.3f} ({sd:.3f}) | " if lam is not None else f"| {row['cell']} | {row['method']} | - | ")
-        lines[-1] += (f"{fpr:.4f} [{fpr_low:.4f}, {fpr_high:.4f}] | " if fpr is not None else "- | ")
-        lines[-1] += (f"{power:.3f} [{power_low:.3f}, {power_high:.3f}] | " if power is not None else "- | ")
-        lines[-1] += (f"{slope:.3f} |" if slope is not None else "- |")
-    lines += [""]
-    return lines
+        reference = row.get("reference_set") or ("genetic null" if row["cell"].startswith(("B1", "B3"))
+                                                 else "noncausal")
+        counts = _legacy_counts(path.parent, row) if legacy else f"{row['ok']} / {row['not_converged']} / {row['failed']}"
+        body.append([row["cell"], row["method"], reference, counts, estimate(row, "lambda_gc"),
+                     estimate(row, "fpr_05" if legacy else "rejection_05", "rate"),
+                     estimate(row, "power_05m", "rate"), estimate(row, "effect_slope")])
+    lines += table(["Cell", "Method", "Reference", "Fits", "lambda_GC", "Rejection 0.05",
+                    "Power 0.05/m", "Effect slope"], body)
+    return lines + [""]
 
 
 def ladder_section(archive):
@@ -219,7 +252,7 @@ def write(archive):
              f"{environment.get('mixmogam')} at commit `{commit}`, "
              f"Python {environment['python'].split()[0]}, NumPy {environment['numpy']}, "
              f"SciPy {environment['scipy']}, Numba {environment.get('numba')}. "
-             f"{len(rows)} measured fits.", "",
+             f"{len(rows)} fits with available timings and diagnostics.", "",
              "One measurement is one fresh process. Wall time, CPU time and peak "
              "resident set size come from the child's operating-system counters "
              "(`os.wait4`); panel construction is inside the process but outside the "
@@ -231,10 +264,8 @@ def write(archive):
     lines += calibration_section(archive)
     lines += default_install_section(archive)
     lines += ["", "## What this run cannot show", "",
-              "- One host, one simulator family and ten replicates of the calibration "
-              "arm: the intervals are wide where the design is small, and the "
-              "structured cells are noisy by construction (the per-replicate spread "
-              "of lambda_GC is in the table).",
+              "- One host and one simulator family. Few panels can leave substantial "
+              "uncertainty, particularly under population structure.",
               "- The dense exact reference exists only in arms A and B. At arm C the "
               "two-step methods are compared with each other, not with an "
               "independent implementation.",

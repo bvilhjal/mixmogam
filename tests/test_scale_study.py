@@ -112,7 +112,7 @@ def test_blocked_import_hides_the_package_and_restores_it():
 
 
 def test_compare_pvalues_separates_agreement_from_disagreement():
-    p = np.array([1e-2, 1e-4, 1e-8, 0.5])
+    p = np.array([1e-2, 1e-4, 1e-8, 0.05])
     same = harness.compare_pvalues(p, p.copy())
     assert same["identical"] and same["max_abs_log10_error"] == 0.0
     assert same["spearman_p"] == pytest.approx(1.0)

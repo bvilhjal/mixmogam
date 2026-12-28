@@ -2,7 +2,7 @@
 //! `mixmogam.io.regmap.read_regmap` for the numeric formats).
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods};
-use pyo3::exceptions::{PyOverflowError, PyValueError};
+use pyo3::exceptions::{PyOverflowError, PyUnicodeDecodeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt};
 use std::borrow::Cow;
@@ -36,8 +36,24 @@ fn read_record(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<bool
     }
 }
 
-fn text(cell: &[u8]) -> PyResult<&str> {
-    std::str::from_utf8(cell).map_err(|e| PyValueError::new_err(e.to_string()))
+fn text(bytes: &[u8]) -> PyResult<&str> {
+    std::str::from_utf8(bytes)
+        .map_err(|e| Python::attach(|py| PyUnicodeDecodeError::new_err_from_utf8(py, bytes, e)))
+}
+
+/// Cells of one line, as the Python reader splits it.
+fn width(line: &str, comma: bool) -> usize {
+    let bytes = line.as_bytes();
+    if comma {
+        return memchr::memchr_iter(b',', bytes).count() + 1;
+    }
+    if !line.is_ascii() {
+        return line.split_whitespace().count();
+    }
+    // A cell starts where a non-space follows a space.
+    let space = |b: u8| matches!(b, b' ' | b'\t'..=b'\r');
+    let first = bytes.first().is_some_and(|&b| !space(b));
+    first as usize + bytes.windows(2).filter(|w| space(w[0]) && !space(w[1])).count()
 }
 
 // Comma-delimited RegMap removes literal spaces even within a cell. The
@@ -94,7 +110,8 @@ fn numeric_call(cell: &[u8]) -> PyResult<i8> {
     Ok(v as i8)
 }
 
-/// For the usual full panel, decode cells straight into the output. An
+/// Chromosome, position and calls of a row known to hold `need` samples. For
+/// the usual full panel, decode cells straight into the output. An
 /// arbitrary selection needs random access only through its last column.
 fn parse_row<'a>(
     mut cells: impl Iterator<Item = &'a [u8]>,
@@ -102,20 +119,17 @@ fn parse_row<'a>(
     file_order: bool,
     need: usize,
     calls: &mut Vec<i8>,
-    short: impl Fn() -> PyErr,
 ) -> PyResult<(i32, i64)> {
-    let chrom = i32::try_from(integer(cells.next().ok_or_else(&short)?)?)
+    let mut next = || cells.next().expect("the row's width was checked");
+    let chrom = i32::try_from(integer(next())?)
         .map_err(|_| PyOverflowError::new_err("chromosome is outside the int32 range"))?;
-    let pos = integer(cells.next().ok_or_else(&short)?)?;
+    let pos = integer(next())?;
     if file_order {
         for _ in col_idx {
-            calls.push(call(cells.next().ok_or_else(&short)?)?);
+            calls.push(call(next())?);
         }
     } else {
         let sample_cells: Vec<_> = cells.take(need).collect();
-        if sample_cells.len() != need {
-            return Err(short());
-        }
         for &col in col_idx {
             calls.push(call(sample_cells[col])?);
         }
@@ -127,7 +141,8 @@ fn parse_row<'a>(
 /// calls (m, k)) for the sample columns `col_idx` (0-based among the
 /// sample columns). `comma`: comma-delimited with spaces removed, else
 /// whitespace-delimited. Every `stride`-th data row is kept, at most
-/// `max_rows` of them.
+/// `max_rows` of them. As in the Python reader, a kept row must have as many
+/// cells as the header, and every row read must be UTF-8.
 #[pyfunction]
 #[pyo3(signature = (path, comma, col_idx, stride = 1, max_rows = None))]
 #[allow(clippy::type_complexity)]
@@ -157,38 +172,30 @@ pub fn read_regmap_numeric<'py>(
         let mut reader = BufReader::with_capacity(1 << 22, File::open(&path)?);
         let mut line = Vec::with_capacity(1 << 16);
         read_record(&mut reader, &mut line)?; // header
+        let expected = width(text(&line)?, comma);
+        if expected < need.saturating_add(2) {
+            return Err(PyValueError::new_err("requested sample columns exceed the header's"));
+        }
         let (mut chroms, mut poss, mut calls) = (Vec::new(), Vec::new(), Vec::new());
         let mut i = 0usize;
         while max_rows != Some(chroms.len()) && read_record(&mut reader, &mut line)? {
             i += 1;
+            let row = text(&line)?;
             if (i - 1) % stride != 0 {
                 continue;
             }
-            let short = || {
-                PyValueError::new_err(format!(
-                    "{}: data row {} has too few cells for the requested columns",
+            let found = width(row, comma);
+            if found != expected {
+                return Err(PyValueError::new_err(format!(
+                    "{}: row {} has {found} cells, expected {expected}",
                     path.display(),
-                    i
-                ))
-            };
+                    i + 1
+                )));
+            }
             let (chrom, pos) = if comma {
-                parse_row(
-                    line.split(|&b| b == b','),
-                    &col_idx,
-                    file_order,
-                    need,
-                    &mut calls,
-                    short,
-                )?
+                parse_row(line.split(|&b| b == b','), &col_idx, file_order, need, &mut calls)?
             } else {
-                parse_row(
-                    text(&line)?.split_whitespace().map(str::as_bytes),
-                    &col_idx,
-                    file_order,
-                    need,
-                    &mut calls,
-                    short,
-                )?
+                parse_row(row.split_whitespace().map(str::as_bytes), &col_idx, file_order, need, &mut calls)?
             };
             chroms.push(chrom);
             poss.push(pos);

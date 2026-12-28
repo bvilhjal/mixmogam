@@ -24,7 +24,7 @@ import warnings
 import numpy as np
 
 from mixmogam._fast import HAS_NUMBA
-from mixmogam._packed import CODE_CALLS, PackedCalls
+from mixmogam._packed import PackedCalls
 
 if HAS_NUMBA:
     from numba import njit
@@ -35,24 +35,42 @@ THIN_DEFAULTS = {"min_maf": 0.01, "max_r2": 0.5, "window_bp": 100_000,
                  "ld_samples": 10_000, "ld_seed": 0, "max_snps": None, "chunk": 256}
 
 
-def _greedy(pos, ok, prev_pos, prev_r2, cur_r2, max_r2, window):
+def _linked(dot, x2, y2, max_r2, x, y):
+    if x2 == 0 or y2 == 0:
+        return False
+    # Widen before squaring the count-scaled dot products.
+    r2 = np.float64(dot) * dot / (np.float64(x2) * y2)
+    # BLAS may reduce dots and diagonals in different orders. Use the
+    # rounding bound only to trigger a float64 recheck, never as a cutoff.
+    if abs(r2 - max_r2) > 4 * x.size * np.finfo(np.float32).eps:
+        return r2 >= max_r2
+    xx = xy = yy = 0.0
+    for k in range(x.size):
+        a, b = np.float64(x[k]), np.float64(y[k])
+        xx += a * a
+        xy += a * b
+        yy += b * b
+    return xy * xy / (xx * yy) >= max_r2
+
+
+def _greedy(pos, prev_pos, cross, gram, prev_ss, prev_z, z, max_r2, window):
     """Sequential keep decisions for one chunk (positions sorted).
 
-    prev_r2 (k, p): r2 of the chunk's variants with the p variants kept
-    before the chunk (positions prev_pos); cur_r2 (k, k) within the chunk."""
+    The Gram diagonal holds squared norms. Keep them with earlier rows
+    for the cross-chunk products, since each marker has its own call rate."""
     k = pos.size
     keep = np.zeros(k, dtype=np.bool_)
     for i in range(k):
-        if not ok[i]:
-            continue
         bad = False
         for j in range(prev_pos.size):
-            if pos[i] - prev_pos[j] <= window and prev_r2[i, j] >= max_r2:
+            if (pos[i] - prev_pos[j] <= window
+                    and _linked(cross[i, j], gram[i, i], prev_ss[j], max_r2, z[i], prev_z[j])):
                 bad = True
                 break
         if not bad:
             for j in range(i):
-                if keep[j] and pos[i] - pos[j] <= window and cur_r2[i, j] >= max_r2:
+                if (keep[j] and pos[i] - pos[j] <= window
+                        and _linked(gram[i, j], gram[i, i], gram[j, j], max_r2, z[i], z[j])):
                     bad = True
                     break
         keep[i] = not bad
@@ -60,6 +78,7 @@ def _greedy(pos, ok, prev_pos, prev_r2, cur_r2, max_r2, window):
 
 
 if HAS_NUMBA:
+    _linked = njit(cache=True)(_linked)
     _greedy = njit(cache=True)(_greedy)
 
 
@@ -70,7 +89,7 @@ _CODE_COUNT = np.array([2, 0, 1, 0], dtype=np.int64)
 _CODE_CALLED = np.array([1, 0, 1, 1], dtype=np.int64)
 
 
-def _ld_standardize(codes, s, out_row):
+def _ld_standardize(codes, s, out_row, standardize):
     """Centre and scale one variant's ``s`` two-bit codes into ``out_row``
     (float32; no-calls 0): the integer call sum and count, the squared
     deviations summed in sample order, one value per code. The arithmetic
@@ -81,6 +100,20 @@ def _ld_standardize(codes, s, out_row):
         c = codes[t]
         total += _CODE_COUNT[c]
         cnt += _CODE_CALLED[c]
+    if not standardize:
+        # cnt * (call - mean) is integral. Dividing by gcd(cnt, total) keeps
+        # exact integer scaling small even at 10^6 samples so float64 dot
+        # products stay exact at threshold ties.
+        a_g, b_g = cnt, total
+        while b_g:
+            a_g, b_g = b_g, a_g % b_g
+        g = a_g if a_g > 0 else 1
+        c_s = cnt // g
+        t_s = total // g
+        for t in range(s):
+            c = codes[t]
+            out_row[t] = c_s * _CODE_COUNT[c] - t_s * _CODE_CALLED[c]
+        return
     mean = total / max(cnt, 1)
     dev = np.empty(4)
     for c in range(4):
@@ -98,7 +131,7 @@ def _ld_standardize(codes, s, out_row):
         out_row[t] = value[codes[t]]
 
 
-def _ld_rows_packed(data, idx, s, out):
+def _ld_rows_packed(data, idx, s, out, standardize):
     """Compiled two-bit route of :func:`_ld_rows`: the first ``s`` samples'
     codes of each row unpacked a byte at a time, then
     :func:`_ld_standardize`."""
@@ -114,10 +147,10 @@ def _ld_rows_packed(data, idx, s, out):
             codes[4 * b + 3] = byte >> 6
         for i in range(4 * full, s):
             codes[i] = (row[i >> 2] >> (2 * (i & 3))) & 3
-        _ld_standardize(codes, s, out[r])
+        _ld_standardize(codes, s, out[r], standardize)
 
 
-def _ld_rows_packed_at(data, idx, samples, out):
+def _ld_rows_packed_at(data, idx, samples, out, standardize):
     """:func:`_ld_rows_packed` on the samples ``samples`` (sorted)."""
     s = samples.size
     codes = np.empty(s, dtype=np.uint8)
@@ -126,7 +159,7 @@ def _ld_rows_packed_at(data, idx, samples, out):
         for t in range(s):
             i = samples[t]
             codes[t] = (row[i >> 2] >> (2 * (i & 3))) & 3
-        _ld_standardize(codes, s, out[r])
+        _ld_standardize(codes, s, out[r], standardize)
 
 
 if HAS_NUMBA:
@@ -143,45 +176,40 @@ def _ld_sample_set(n, ld_samples, ld_seed):
     return np.sort(rng.choice(n, int(ld_samples), replace=False)).astype(np.int64)
 
 
-def _ld_rows(gt, idx, ld_samples, samples=None):
-    """Standardized float32 calls (k, s) of variants ``idx`` on the first
-    ``s`` samples, or on ``samples`` (sorted indices) when given; no-calls
-    at the mean (0)."""
-    n = gt.n_samples
+def _ld_rows(gt, idx, ld_samples, samples=None, standardize=True):
+    """Centered float32 calls (k, s) on a prefix or sorted sample selection.
+    No-calls are zero. Divide by the called SD for standardized rows,
+    or multiply by the called count for pruning."""
+    s = gt.n_samples if ld_samples is None else min(int(ld_samples), gt.n_samples)
     if samples is not None:
         s = samples.size
-        if HAS_NUMBA and isinstance(gt.G, PackedCalls):
-            z = np.empty((idx.size, s), dtype=np.float32)
-            _ld_rows_packed_at(gt.G.data, np.ascontiguousarray(idx, dtype=np.int64), samples, z)
-            return z, s
-        if isinstance(gt.G, PackedCalls):
-            raw = np.asarray(gt.G.data[idx])
-            byte, shift = samples >> 2, (2 * (samples & 3)).astype(np.uint8)
-            calls = CODE_CALLS[(raw[:, byte] >> shift) & 3]
-        else:
-            calls = np.asarray(gt.G[np.ix_(samples, idx)]).T
-        return _standardize_rows(calls), s
-    s = n if ld_samples is None else min(int(ld_samples), n)
-    if HAS_NUMBA and isinstance(gt.G, PackedCalls):
+    packed = isinstance(gt.G, PackedCalls)
+    if HAS_NUMBA and packed:
         z = np.empty((idx.size, s), dtype=np.float32)
-        _ld_rows_packed(gt.G.data, np.ascontiguousarray(idx, dtype=np.int64), s, z)
+        decode = _ld_rows_packed if samples is None else _ld_rows_packed_at
+        decode(gt.G.data, np.ascontiguousarray(idx, dtype=np.int64),
+               s if samples is None else samples, z, standardize)
         return z, s
-    if isinstance(gt.G, PackedCalls):
-        nb = (s + 3) // 4
-        raw = np.asarray(gt.G.data[idx, :nb])  # only the first nb bytes of each row
-        codes = (raw[:, :, None] >> np.array([0, 2, 4, 6], dtype=np.uint8)) & 3
-        calls = CODE_CALLS[codes.reshape(idx.size, -1)[:, :s]]
-    else:
-        calls = np.asarray(gt.G[:s, idx]).T
-    return _standardize_rows(calls), s
+    rows = slice(s) if samples is None else samples
+    key = (rows, idx) if packed or samples is None else np.ix_(samples, idx)
+    calls = np.asarray(gt.G[key]).T
+    return _standardize_rows(calls, standardize), s
 
 
-def _standardize_rows(calls):
-    z = calls.astype(np.float32)
+def _standardize_rows(calls, standardize):
     called = calls >= 0
     cnt = np.maximum(called.sum(axis=1), 1)
+    if not standardize:
+        total = np.where(called, calls, 0).sum(axis=1, dtype=np.int64)
+        g = np.maximum(np.gcd(cnt.astype(np.int64), total), 1)
+        c_s = (cnt.astype(np.int64) // g)[:, None]
+        t_s = (total // g)[:, None]
+        z = np.where(called, c_s * calls.astype(np.int64) - t_s, 0).astype(np.float32)
+        return z
+    z = calls.astype(np.float32)
     z[~called] = 0.0
-    mean = z.sum(axis=1) / cnt
+    total = z.sum(axis=1)
+    mean = total / cnt
     z -= mean[:, None]
     z[~called] = 0.0
     sd = np.sqrt((z * z).sum(axis=1) / cnt)
@@ -198,7 +226,7 @@ def thin_variants(gt, maf: Optional[np.ndarray] = None, *, min_maf: float = 0.01
     ``maf`` (m,) is the minor allele frequency over all samples (computed
     when None, one pass); variants at or below ``min_maf`` are never kept.
     Within each chromosome, in position order, a variant is kept unless its
-    r2 (on ``ld_samples`` random samples, seed ``ld_seed``; the first
+    mean-imputed Pearson r2 (on ``ld_samples`` random samples, seed ``ld_seed``; the first
     ``ld_samples`` when ``ld_seed`` is None) with a kept variant at most
     ``window_bp`` before it reaches ``max_r2``: PLINK ``--indep-pairwise``
     with a base-pair window, pruning toward earlier variants. ``max_snps``
@@ -229,32 +257,28 @@ def thin_variants(gt, maf: Optional[np.ndarray] = None, *, min_maf: float = 0.01
     for c in np.unique(chrom):
         members = np.flatnonzero(chrom == c)
         members = members[np.argsort(pos[members], kind="stable")]
-        prev_idx = np.empty(0, dtype=np.int64)
+        prev_ss = np.empty(0, dtype=np.float32)
         prev_pos = np.empty(0, dtype=np.int64)
-        prev_z = None
+        prev_z = np.empty((0, 0), dtype=np.float32)
         for start in range(0, members.size, chunk):
             idx = members[start : start + chunk]
-            p = pos[idx]
-            ok = maf[idx] > min_maf
-            if not ok.any():
+            idx = idx[maf[idx] > min_maf]
+            if not idx.size:
                 continue
-            z, s = _ld_rows(gt, idx, ld_samples, samples)
+            p = pos[idx]
+            z, _ = _ld_rows(gt, idx, ld_samples, samples, standardize=False)
+            gram = z @ z.T
             # kept variants still inside the window of this chunk's first variant
             live = prev_pos >= p[0] - window_bp
-            prev_idx, prev_pos = prev_idx[live], prev_pos[live]
-            prev_z = None if prev_z is None else prev_z[live]
-            if prev_z is not None and prev_z.shape[0]:
-                prev_r2 = ((z @ prev_z.T) / s) ** 2
-            else:
-                prev_r2 = np.zeros((idx.size, 0), dtype=np.float32)
-            cur_r2 = ((z @ z.T) / s) ** 2
-            keep = _greedy(p, ok, prev_pos, np.ascontiguousarray(prev_r2),
-                           np.ascontiguousarray(cur_r2), float(max_r2), int(window_bp))
+            prev_ss, prev_pos = prev_ss[live], prev_pos[live]
+            prev_z = prev_z[live]
+            cross = z @ prev_z.T if prev_z.shape[0] else np.empty((idx.size, 0), dtype=np.float32)
+            keep = _greedy(p, prev_pos, cross, gram, prev_ss, prev_z, z, float(max_r2), int(window_bp))
             kept = idx[keep]
             kept_all.append(kept)
-            prev_idx = np.r_[prev_idx, kept]
+            prev_ss = np.r_[prev_ss, gram.diagonal()[keep]]
             prev_pos = np.r_[prev_pos, p[keep]]
-            prev_z = z[keep] if prev_z is None else np.vstack([prev_z, z[keep]])
+            prev_z = np.vstack([prev_z, z[keep]]) if prev_z.shape[0] else z[keep]
     out = np.sort(np.concatenate(kept_all)) if kept_all else np.empty(0, dtype=np.int64)
     if max_snps is not None and out.size > max_snps:
         out = out[np.unique(np.linspace(0, out.size - 1, int(max_snps)).round().astype(np.int64))]

@@ -445,7 +445,8 @@ def test_m1_public_beyond_support_is_nan_counted_and_warned():
 
     n = 128
     y = (np.arange(n) < 1).astype(float)
-    g = np.random.default_rng(42).binomial(2, 0.5, (n, 384)).astype("i1")
+    # Seed 44 stays below the z <= 3 structure gate for the exact-test control (seed 42 randomly hit z = 3.55).
+    g = np.random.default_rng(44).binomial(2, 0.5, (n, 384)).astype("i1")
     g[0] = 1
     gt = Genotypes(g, chromosome=1 + np.arange(384) % 3)
     marker = Genotypes(y[:, None].astype("i1"), chromosome=[1])

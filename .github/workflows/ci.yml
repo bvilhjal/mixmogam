@@ -14,6 +14,16 @@ env:
   OPENBLAS_NUM_THREADS: "1"
   OMP_NUM_THREADS: "1"
   MKL_NUM_THREADS: "1"
+  # Every job skips the benchmark archives (about 3.5 GB) except the four that
+  # MANIFEST.in ships and the one tests/test_report.py reads.
+  SPARSE_CHECKOUT: |
+    /*
+    !/benchmarks/results/
+    /benchmarks/results/20261006-hratt-followups/
+    /benchmarks/results/20261119-scalability/
+    /benchmarks/results/20261119-dev5-rerun/
+    /benchmarks/results/20261216-dev11-rerun/
+    /benchmarks/results/20261220-dev13-checks/
 
 jobs:
   test:
@@ -28,8 +38,12 @@ jobs:
             python-version: "3.10"
             extras: test,fast,lint
             dependencies: numpy==1.26.4 scipy==1.11.4 numba==0.59.0 threadpoolctl==3.0.0
-          - name: newest versions (3.13)
+          - name: Rust backend (3.13)
             python-version: "3.13"
+            extras: test,fast,plot,hdf5,formats,bgen,lint
+            dependencies: ""
+          - name: newest versions (3.14)
+            python-version: "3.14"
             extras: test,fast,plot,hdf5,formats,bgen,lint
             dependencies: ""
           # The NumPy fallbacks. Simulations that take minutes each in plain
@@ -41,6 +55,9 @@ jobs:
             without: numba
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ env.SPARSE_CHECKOUT }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -48,7 +65,7 @@ jobs:
       # package and its tests do not import it
       - run: python -m pip install -e ".[${{ matrix.extras }}]" ${{ matrix.dependencies }}
         env:
-          # cbgen (the bgen extra) has no Python 3.13 wheels, so it builds
+          # cbgen (the bgen extra) has no Python 3.13+ wheels, so it builds
           # from source, and its bundled zlib's minigzip.c calls fileno()
           # undeclared: an error from GCC 14 on (the ubuntu-26.04 image has
           # GCC 15, which also defaults to C23). Only source builds see this.
@@ -93,6 +110,9 @@ jobs:
     if: needs.external-gate.outputs.has_token == 'true'
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ env.SPARSE_CHECKOUT }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -126,6 +146,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ${{ env.SPARSE_CHECKOUT }}
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -138,6 +161,7 @@ jobs:
           cd /tmp/mixmogam-sdist/mixmogam-*
           python -m build --wheel
           python -m pip install ".[test]"
+          python -m pytest -q --collect-only
           python -m pytest -q tests/test_stage1_hm3.py::test_map_bundled_and_fixture
       - name: Check installed wheel
         run: |

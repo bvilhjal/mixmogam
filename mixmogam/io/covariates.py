@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import csv
 import gzip
+import os
 from collections import Counter
 from dataclasses import dataclass
 from itertools import chain
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
+
+from . import _staged_file
 
 __all__ = ["Covariates", "read_covariates", "write_covariates"]
 
@@ -50,7 +53,7 @@ def _value(field: str, *, plink=False):
 def _split_rows(path: str, delimiter: Optional[str], *, whitespace=None):
     """Read a numeric sample table, retaining PLINK headers among comments."""
     opener = gzip.open if str(path).lower().endswith(".gz") else open
-    with opener(path, "rt", newline="") as fh:
+    with opener(path, "rt", encoding="utf-8", newline="") as fh:
         def lines():
             for line in fh:
                 stripped = line.lstrip()
@@ -192,6 +195,8 @@ def read_covariates(path: str, delimiter: Optional[str] = None, *,
         raise ValueError(f"duplicate covariate names: {names}")
 
     ids = [str(r[n_id - 1]) for r in rows]
+    if not all(ids):
+        raise ValueError("covariate sample IDs must be non-empty")
     if len(set(ids)) != len(ids):
         dupes = sorted(i for i, count in Counter(ids).items() if count > 1)
         raise ValueError(f"duplicate sample IDs in covariate file: {dupes[:5]} ...")
@@ -213,8 +218,8 @@ def read_covariates(path: str, delimiter: Optional[str] = None, *,
         absent = [s for s in wanted if s not in place]
         if absent:
             raise KeyError(f"samples absent from covariate file: {absent[:5]} ...")
-        keep = np.array([place[s] for s in wanted])
-        out_ids, values = np.array(wanted), values[keep]
+        keep = np.array([place[s] for s in wanted], dtype=np.intp)
+        out_ids, values = out_ids[keep], values[keep]
     if not np.isfinite(values).all():
         bad = [str(s) for s in out_ids[~np.isfinite(values).all(axis=1)][:5]]
         raise ValueError(f"covariates contain missing or non-finite values for samples {bad} ...; "
@@ -229,6 +234,8 @@ def write_covariates(path: str, sample_ids: Sequence[str], values, names: Option
     """
     ids = np.asarray(sample_ids).astype(str)
     values = np.asarray(values, dtype=np.float64)
+    if any(not sid.strip() for sid in ids):
+        raise ValueError("covariate sample IDs must be non-empty")
     if values.ndim == 1:
         values = values[:, None]
     if values.ndim != 2 or values.shape[0] != ids.size:
@@ -242,7 +249,9 @@ def write_covariates(path: str, sample_ids: Sequence[str], values, names: Option
     if len(names) != q or len(set(names)) != q or not all(names):
         raise ValueError("names must match the columns and be unique and non-empty")
     opener = gzip.open if str(path).lower().endswith(".gz") else open
-    with opener(path, "wt") as fh:
-        fh.write("sample_id\t" + "\t".join(names) + "\n")
-        for sid, row in zip(ids, values):
-            fh.write(sid + "\t" + "\t".join(f"{v:.17g}" for v in row) + "\n")
+    with _staged_file(path) as staged:
+        with opener(staged, "wt", encoding="utf-8") as fh:
+            fh.write("sample_id\t" + "\t".join(names) + "\n")
+            for sid, row in zip(ids, values):
+                fh.write(sid + "\t" + "\t".join(f"{v:.17g}" for v in row) + "\n")
+        os.replace(staged, path)

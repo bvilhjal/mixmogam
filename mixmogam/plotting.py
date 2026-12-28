@@ -57,11 +57,9 @@ def _position_scale(pos: np.ndarray) -> tuple[float, str]:
 
 def _genomic_control(p: np.ndarray) -> float:
     """lambda_GC from p-values (same formula as GwasResult.genomic_control)."""
-    p = np.asarray(p, dtype=np.float64)
-    p = p[np.isfinite(p)]
     if p.size == 0:
         return float("nan")
-    chi2 = stats.chi2.isf(np.clip(p, 1e-300, 1.0), 1)
+    chi2 = stats.chi2.isf(np.maximum(p, _P_FLOOR), 1)
     return float(np.median(chi2) / _CHI2_1DF_MEDIAN)
 
 
@@ -74,6 +72,10 @@ def _line_label(ax: Axes, y: float, text: str) -> None:
             fontsize=7.5, color="#555555")
 
 
+def _valid_pvalues(p):
+    return np.isfinite(p) & (p >= 0) & (p <= 1)
+
+
 def qq_quantiles(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Expected vs observed -log10(p) quantiles (v1 analyze_gwas_results).
 
@@ -81,7 +83,10 @@ def qq_quantiles(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     including 0, is censored at 1e-300, the Manhattan plot's floor.
     """
     p = np.asarray(p, dtype=np.float64)
-    p = p[np.isfinite(p) & (p >= 0) & (p <= 1)]
+    return _qq_quantiles(p[_valid_pvalues(p)])
+
+
+def _qq_quantiles(p):
     p = np.sort(np.maximum(p, _P_FLOOR))
     n = p.size
     expected = -np.log10((np.arange(1, n + 1) - 0.5) / n)
@@ -108,9 +113,10 @@ def plot_qq(
     plt = _plt()
     if ax is None:
         _, ax = plt.subplots(figsize=(5, 5), layout="constrained")
-    exp, obs = qq_quantiles(p)
     pv = np.asarray(p, dtype=np.float64)
-    k = int(np.count_nonzero((pv >= 0) & (pv < _P_FLOOR)))  # censored: the first k
+    pv = pv[_valid_pvalues(pv)]
+    exp, obs = _qq_quantiles(pv)
+    k = int(np.count_nonzero(pv < _P_FLOOR))  # censored: the first k
     n = exp.size
     if band and n:
         i = np.arange(1, n + 1)
@@ -124,14 +130,14 @@ def plot_qq(
         ax.text(0.96, 0.04, f"{k:,} with p < {_P_FLOOR:g}, drawn at {_P_FLOOR:g}",
                 transform=ax.transAxes, va="bottom", ha="right", fontsize=8, color="#555555")
     top = max(float(exp.max()) if n else 0.0, float(obs.max()) if n else 0.0)
-    lim = top * 1.05
+    lim = top * 1.05 if n else 1.0
     ax.plot([0, lim], [0, lim], color=_ACCENT, lw=1.1, zorder=1)
     ax.set_xlim(0, lim)
     ax.set_ylim(0, lim)
     ax.set_xlabel(r"Expected $-\log_{10}(p)$", fontsize=11)
     ax.set_ylabel(r"Observed $-\log_{10}(p)$", fontsize=11)
     if show_lambda:
-        lam = _genomic_control(np.asarray(p, dtype=np.float64))
+        lam = _genomic_control(pv)
         ax.text(0.04, 0.96, rf"$\lambda_{{GC}}$ = {lam:.2f}", transform=ax.transAxes,
                 va="top", ha="left", fontsize=10, color="#333333")
     if title:
@@ -157,21 +163,26 @@ def plot_manhattan(
 
     Chromosomes alternate two colors on a gap-separated axis, with
     positions scaled to Mb/kb for large panels. With ``bonferroni``
-    (default) a dashed line marks ``alpha`` / n variants; ``suggestive``
+    (default) a dashed line marks ``alpha`` / n input variants; ``suggestive``
     adds a dotted line (default 1e-5, ``None`` disables). ``label_top``
     annotates the smallest-p variants (variant ID, or chr:pos) with
-    staggered leader lines; ``highlight`` indexes variants to circle.
+    staggered leader lines; ``highlight`` indexes input variants to circle.
+    Only finite p-values in [0, 1] are plotted.
     """
     if not 0 < alpha < 1:
         raise ValueError("alpha must be in (0, 1)")
     plt = _plt()
     if ax is None:
         _, ax = plt.subplots(figsize=(11, 4.5), layout="constrained")
-    chrom = np.asarray(result.chromosome)
-    pos = np.asarray(result.position, dtype=np.float64)
+    p = np.asarray(result.p, dtype=np.float64)
+    valid = _valid_pvalues(p)
+    pv = p[valid]
+    chrom = np.asarray(result.chromosome)[valid]
+    raw_pos = np.asarray(result.position)[valid]
+    pos = raw_pos.astype(np.float64)
     scale, unit = _position_scale(pos)
     pos = pos / scale
-    nlp = -np.log10(np.clip(result.p, _P_FLOOR, 1.0))
+    nlp = -np.log10(np.maximum(pv, _P_FLOOR))
 
     # Vectorized chromosome layout: group positions by chromosome, then lay
     # the groups out left to right with a 2% span gap.
@@ -179,8 +190,8 @@ def plot_manhattan(
     order = np.argsort(inv, kind="stable")
     pos_sorted = pos[order]
     counts = np.bincount(inv, minlength=chroms.size)
-    starts = np.concatenate(([0], np.cumsum(counts)[:-1]))
-    cmin = pos_sorted[starts]
+    starts = np.cumsum(counts) - counts
+    cmin = np.minimum.reduceat(pos_sorted, starts)
     cmax = np.maximum.reduceat(pos_sorted, starts)
     span = np.maximum(cmax - cmin, 1.0)
     offsets = np.concatenate(([0.0], np.cumsum(span * 1.02)))[:-1]
@@ -192,21 +203,22 @@ def plot_manhattan(
 
     ymax = float(nlp.max()) if nlp.size else 0.0
     if bonferroni and nlp.size:
-        y_b = -np.log10(alpha / nlp.size)
+        y_b = -np.log10(alpha / p.size)
         ax.axhline(y_b, color=_ACCENT, ls="--", lw=1.0, zorder=1)
         _line_label(ax, y_b, "genome-wide")
         ymax = max(ymax, y_b)
-    if suggestive is not None and suggestive > 0:
+    if nlp.size and suggestive is not None and suggestive > 0:
         y_s = -np.log10(suggestive)
         ax.axhline(y_s, color=_LINE, ls=":", lw=0.9, zorder=1)
         _line_label(ax, y_s, "suggestive")
     if highlight is not None:
-        idx = np.asarray(highlight, dtype=int)
-        ax.scatter(x[idx], nlp[idx], s=28, facecolors="none", edgecolors=_ACCENT, lw=1.2, zorder=3)
+        selected = np.zeros(p.size, dtype=bool)
+        selected[np.asarray(highlight, dtype=int)] = True
+        sel = selected[valid]
+        ax.scatter(x[sel], nlp[sel], s=28, facecolors="none", edgecolors=_ACCENT, lw=1.2, zorder=3)
     if label_top and nlp.size:
-        top = np.argsort(np.asarray(result.p, dtype=np.float64))[:label_top]
-        vids = result.variant_ids
-        raw_pos = np.asarray(result.position)
+        top = np.argsort(pv)[:label_top]
+        vids = None if result.variant_ids is None else np.asarray(result.variant_ids)[valid]
         for rank, j in enumerate(top):
             label = str(vids[j]) if vids is not None else f"chr{chrom[j]}:{int(raw_pos[j])}"
             if len(label) > 24:
@@ -215,10 +227,15 @@ def plot_manhattan(
                         textcoords="offset points", ha="center", fontsize=7, color="#222222",
                         arrowprops=dict(arrowstyle="-", color="#aaaaaa", lw=0.6), zorder=4)
 
-    pad = (x.max() - x.min()) * 0.01 if x.size else 1.0
-    ax.set_xlim(x.min() - pad, x.max() + pad)
+    if x.size:
+        xmin, xmax = x.min(), x.max()
+        pad = (xmax - xmin) * 0.01 if xmax > xmin else 1.0
+        ax.set_xlim(xmin - pad, xmax + pad)
+    else:
+        ax.set_xlim(0, 1)
+        ax.text(0.5, 0.5, "No valid p-values", transform=ax.transAxes, ha="center", va="center")
     ax.set_ylim(0, ymax * 1.15 + 0.5)
-    ax.set_xticks(offsets + (cmin + cmax) / 2)
+    ax.set_xticks(offsets + (cmax - cmin) / 2)
     ax.set_xticklabels([str(c) for c in chroms])
     ax.set_xlabel(f"Chromosome (position in {unit})" if scale != 1.0 else "Chromosome",
                   fontsize=11)

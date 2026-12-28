@@ -22,8 +22,9 @@ Wall time, CPU time and peak RSS come from ``os.wait4``, ``fit_seconds``
 isolates the analysis call, and each measurement records the load average;
 ``--max-load`` makes every measurement wait until the one-minute load
 average falls below it, so other jobs on the host do not time the fit.
-BLAS keeps its default threads (the protocol records the environment): the
-exact path's Cholesky factorizations use them.
+All five thread variables are pinned for every worker — the native
+libraries to one thread, Numba to the workload's requested threads — and
+each measurement records the environment its worker actually ran with.
 
 Example from the repository root::
 
@@ -50,7 +51,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _harness import digest, power_state, save_json  # noqa: E402
+from _harness import THREAD_VARS, digest, power_state, save_json  # noqa: E402
 from hratt_efficiency import snapshot  # noqa: E402
 
 PANELS = {
@@ -219,6 +220,15 @@ def worker(args) -> None:
     save_json(Path(args.out) / "diagnostics.json", diagnostics)
 
 
+def worker_thread_env(workload=None) -> dict:
+    """All five thread variables for one worker: native libraries at one
+    thread, Numba at the workload's requested ``n_threads`` (1 if none)."""
+    pinned = {key: "1" for key in THREAD_VARS}
+    if workload is not None:
+        pinned["NUMBA_NUM_THREADS"] = str(WORKLOADS[workload][1].get("n_threads", 1))
+    return pinned
+
+
 def wait_for_quiet(limit) -> float:
     """Seconds spent waiting for the one-minute load average to fall below limit."""
     started = time.perf_counter()
@@ -243,6 +253,8 @@ def measured(command, directory: Path, env: dict, max_load=None) -> dict:
               "peak_rss_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
               "user_seconds": usage.ru_utime, "system_seconds": usage.ru_stime,
               "load_average_before": load, "load_wait_seconds": waited, "power_state": power,
+              "thread_environment": {key: (None if env.get(key) is None else str(env.get(key)))
+                                     for key in THREAD_VARS},
               "measurement": "fresh process; wall time and os.wait4 per-child rusage"}
     save_json(directory / "measurement.json", result)
     if code:
@@ -340,11 +352,12 @@ def main() -> None:
         (args.out / helper).write_bytes((HERE / helper).read_bytes())
     sources = {label: snapshot(Path(path), args.out / "sources" / label) for label, path in pairs}
     base_env = {k: v for k, v in os.environ.items() if not k.startswith("NUMBA_CACHE")}
-    base_env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    base_env.update(worker_thread_env())
 
-    def env_for(label):
+    def env_for(label, workload=None):
         return dict(base_env, PYTHONPATH=sources[label]["snapshot"],
-                    NUMBA_CACHE_DIR=str(args.out / "jit-cache" / label))
+                    NUMBA_CACHE_DIR=str(args.out / "jit-cache" / label),
+                    **worker_thread_env(workload))
 
     capabilities = {}
     for label in labels:  # probed from a neutral directory so the snapshot is imported
@@ -377,10 +390,8 @@ def main() -> None:
     save_json(args.out / "protocol.json", {
         "argv": sys.argv, "platform": platform.platform(), "python": sys.version,
         "numpy": np.__version__, "power_state": initial_power,
-        "thread_environment": {k: base_env.get(k) for k in
-                               ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
-                                "VECLIB_MAXIMUM_THREADS", "NUMBA_NUM_THREADS")},
-        "blas_note": "Apple Accelerate keeps its default threads; OPENBLAS/OMP/MKL limits do not apply to it",
+        "thread_environment": {k: base_env.get(k) for k in THREAD_VARS},
+        "blas_note": "All five thread variables pinned (Accelerate via VECLIB_MAXIMUM_THREADS); NUMBA_NUM_THREADS follows each workload's n_threads and is recorded per worker",
         "sources": sources, "labels": labels, "reference": labels[-1], "capabilities": capabilities,
         "panels": panels, "warmup_panels": tiny,
         "workloads": {w: WORKLOADS[w] for w in args.workloads}, "skipped": skipped, "reps": args.reps,
@@ -393,7 +404,7 @@ def main() -> None:
                 directory = args.out / "warmup" / label / work
                 warmups[f"{label}/{work}"] = measured(
                     command(work, args.out / "data" / f"warmup_{WORKLOADS[work][0]}", directory),
-                    directory, env_for(label))
+                    directory, env_for(label, work))
     rows = []
     ran = {work: {label: 0 for label in labels} for work in args.workloads}
     for rep in range(args.reps):
@@ -404,7 +415,7 @@ def main() -> None:
                     continue
                 directory = args.out / "runs" / work / f"{label}-rep{rep}"
                 r = measured(command(work, args.out / "data" / WORKLOADS[work][0], directory),
-                             directory, env_for(label), args.max_load)
+                             directory, env_for(label, work), args.max_load)
                 ran[work][label] += 1
                 rows.append({"workload": work, "source": label, "rep": rep,
                              "wall_seconds": r["wall_seconds"], "fit_seconds": r["fit_seconds"],

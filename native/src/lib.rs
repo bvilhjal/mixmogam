@@ -1,14 +1,18 @@
 //! Optional native kernels for mixmogam (`--rust`, `rust=True`).
 //!
 //! - `sweep_block`: the variational block sweep of `mixmogam._vb` for both
-//!   priors, evaluating 16 model columns per SNP in AVX2 lanes (`sweep`).
+//!   priors, evaluating 16 (AVX2) or 8 (NEON) model columns per SNP in lanes
+//!   (`sweep`).
 //! - `read_regmap_numeric`: the per-cell loop of `read_regmap` (`regmap`).
 //! - `packed_forward` / `packed_backward`: experimental genotype products
 //!   from two-bit codes (`packed`); nothing in mixmogam calls them yet.
 //!
-//! The dispatcher uses baseline x86-64. SIMD kernels require AVX2 and FMA.
+//! On x86-64 the dispatcher is baseline code and the SIMD kernels require AVX2
+//! and FMA, checked at runtime. On ARM64 they use NEON, a baseline feature.
 
-#[cfg(any(target_feature = "avx", target_feature = "fma"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("mixmogam-rust supports x86-64 (AVX2 and FMA) and ARM64 (NEON)");
+#[cfg(all(target_arch = "x86_64", any(target_feature = "avx", target_feature = "fma")))]
 compile_error!("build mixmogam-rust for baseline x86-64; remove global AVX/FMA target flags");
 
 use numpy::{
@@ -23,13 +27,29 @@ mod regmap;
 mod sweep;
 mod vmath;
 use sweep::{Block, Enet, GramElem, Mixture, Out, Prior, PRIOR_ENET, PRIOR_MIXTURE};
-use vmath::{L, V, erfc, exp, ln};
+use vmath::{L, V, erfc, exp, ln, ln1p, mills};
 
 /// Bumped whenever a Python-visible signature or result changes.
-const API_VERSION: u32 = 4;
+const API_VERSION: u32 = 5;
 
 fn bad(msg: &str) -> PyErr {
     PyValueError::new_err(msg.to_string())
+}
+
+/// Data pointer and column stride, in elements, of a (nb, P) array with
+/// contiguous, disjoint columns. rust-numpy's views round byte strides down to
+/// whole elements, so these are checked before anything is addressed.
+fn columns(a: &PyReadwriteArray2<f64>) -> PyResult<(*mut f64, isize)> {
+    const ITEM: isize = size_of::<f64>() as isize;
+    let (nb, n_cols) = (a.shape()[0] as isize, a.shape()[1]);
+    let (down, across) = (a.strides()[0], a.strides()[1]);
+    if !a.is_aligned() || (nb > 1 && down != ITEM) || (n_cols > 1 && across % ITEM != 0) {
+        return Err(bad("U and D columns must be aligned and contiguous"));
+    }
+    if n_cols > 1 && across < nb * ITEM {
+        return Err(bad("U and D columns must not overlap"));
+    }
+    Ok((a.data(), across / ITEM))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -74,18 +94,9 @@ fn sweep_typed<G: GramElem + numpy::Element>(
     if !beta.is_c_contiguous() {
         return Err(bad("beta must be C-contiguous"));
     }
-    let beta_ptr = beta.as_slice_mut().map_err(|_| bad("beta must be C-contiguous"))?.as_mut_ptr();
-    let mut u_view = u.as_array_mut();
-    let mut d_view = d.as_array_mut();
-    let (u_rows, d_rows) = (u_view.strides()[0], d_view.strides()[0]);
-    let (us, ds) = (u_view.strides()[1], d_view.strides()[1]);
-    if nb > 1 && (u_rows != 1 || d_rows != 1) {
-        return Err(bad("U and D columns must be contiguous"));
-    }
-    if n_cols > 1 && (us < nb as isize || ds < nb as isize) {
-        return Err(bad("U and D columns must not overlap"));
-    }
-    let out = Out { u: u_view.as_mut_ptr(), ustride: us, d: d_view.as_mut_ptr(), dstride: ds, beta: beta_ptr };
+    let beta_ptr = beta.as_slice_mut().map_err(|_| bad("beta must be aligned"))?.as_mut_ptr();
+    let ((u_ptr, us), (d_ptr, ds)) = (columns(u)?, columns(d)?);
+    let out = Out { u: u_ptr, ustride: us, d: d_ptr, dstride: ds, beta: beta_ptr };
     let blk = Block { nb, n_cols, grams, tri, slot, skip, prior, scale, s2e };
     let threads = n_threads.max(1);
     // SAFETY: shapes and strides were validated above; numpy holds the
@@ -138,7 +149,7 @@ fn c_slice<'a, T: numpy::Element>(a: &'a PyReadonlyArray2<T>, what: &str) -> PyR
     if !a.is_c_contiguous() {
         return Err(bad(&format!("{what} must be C-contiguous")));
     }
-    a.as_slice().map_err(|_| bad(&format!("{what} must be C-contiguous")))
+    a.as_slice().map_err(|_| bad(&format!("{what} must be aligned")))
 }
 
 fn packed_inputs<'a>(
@@ -252,25 +263,24 @@ fn posterior_batch<'py>(
     Ok(PyArray1::from_vec(py, out))
 }
 
-#[target_feature(enable = "avx2,fma")]
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2,fma"))]
 unsafe fn posterior_kernel<P: Prior>(u: &[f64], gjj: &[f64], s2e: &[f64], prior: &[f64]) -> Vec<f64> {
-    let n = u.len();
-    let mut out = vec![0.0; n];
-    for start in (0..n).step_by(L) {
-        let cols = start..(start + L).min(n);
+    let mut out = vec![0.0; u.len()];
+    let elements: Vec<usize> = (0..u.len()).collect();
+    for (cols, res) in elements.chunks(L).zip(out.chunks_mut(L)) {
         let (mut uu, mut gg, mut o) = ([0.0; L], [1.0; L], [0.0; L]);
-        for (j, i) in cols.clone().enumerate() {
+        for (j, &i) in cols.iter().enumerate() {
             uu[j] = u[i];
             gg[j] = gjj[i];
         }
-        let m = P::new(prior, s2e, cols.clone()).mean(V::load(&uu), V::load(&gg), 1.0);
-        m.store(&mut o);
-        out[cols.clone()].copy_from_slice(&o[..cols.len()]);
+        P::new(prior, s2e, cols).mean(V::load(&uu), V::load(&gg), 1.0).store(&mut o);
+        res.copy_from_slice(&o[..cols.len()]);
     }
     out
 }
 
-/// Element-wise lane exp, ln or erfc; for accuracy checks.
+/// Element-wise lane exp, ln, ln1p, erfc or Mills' ratio (x >= 0); for
+/// accuracy checks.
 #[pyfunction]
 fn math_batch<'py>(py: Python<'py>, which: &str, x: PyReadonlyArray1<'py, f64>) -> PyResult<Bound<'py, PyArray1<f64>>> {
     require_cpu()?;
@@ -280,14 +290,16 @@ fn math_batch<'py>(py: Python<'py>, which: &str, x: PyReadonlyArray1<'py, f64>) 
         match which {
             "exp" => math_kernel(x, exp),
             "ln" => math_kernel(x, ln),
+            "ln1p" => math_kernel(x, ln1p),
             "erfc" => math_kernel(x, erfc),
-            _ => return Err(bad("which: exp, ln or erfc")),
+            "mills" => math_kernel(x, |y| mills(y).0),
+            _ => return Err(bad("which: exp, ln, ln1p, erfc or mills")),
         }
     };
     Ok(PyArray1::from_vec(py, out))
 }
 
-#[target_feature(enable = "avx2,fma")]
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2,fma"))]
 unsafe fn math_kernel(x: &[f64], f: impl Fn(V) -> V) -> Vec<f64> {
     let mut out = vec![0.0; x.len()];
     for start in (0..x.len()).step_by(L) {
@@ -304,14 +316,18 @@ unsafe fn math_kernel(x: &[f64], f: impl Fn(V) -> V) -> Vec<f64> {
 /// True when this CPU can run the SIMD kernels.
 #[pyfunction]
 fn cpu_supported() -> bool {
-    std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
+    #[cfg(target_arch = "x86_64")]
+    let supported = std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma");
+    #[cfg(target_arch = "aarch64")]
+    let supported = std::arch::is_aarch64_feature_detected!("neon");
+    supported
 }
 
 fn require_cpu() -> PyResult<()> {
     if cpu_supported() {
         Ok(())
     } else {
-        Err(PyImportError::new_err("the Rust backend needs an x86-64 CPU with AVX2 and FMA"))
+        Err(PyImportError::new_err("the Rust backend needs an x86-64 CPU with AVX2 and FMA, or an ARM64 one"))
     }
 }
 

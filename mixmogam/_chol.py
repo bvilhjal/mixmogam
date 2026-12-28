@@ -19,22 +19,25 @@ a peak between nodes, so a finer search can give a different optimum.
 
 from __future__ import annotations
 
+import ctypes
 import math
 from typing import Optional
 
 import numpy as np
 from scipy import linalg, optimize
-from scipy.linalg.lapack import dormqr, dpbtrf, dsytrd, dsytrd_lwork, dtbtrs
+from scipy.linalg import cython_blas
+from scipy.linalg.lapack import dgeqrf, dormqr, dpbtrf, dsytrd, dsytrd_lwork, dtbtrs
 
 from mixmogam.lmm import _design_matrix
 
-__all__ = ["CholeskyREML", "TridiagonalREML"]
+__all__ = ["BandREML", "CholeskyREML", "TridiagonalREML"]
 
 # LMM.fit's default limits of the EMMA grid over log(delta).
 LOG_DELTA_LIMITS = (-10.0, 10.0)
 COARSE_POINTS = 21
 LOCAL_STEP = 0.05
 X_TOL = 1e-5  # absolute, in log(delta)
+HALF_BANDWIDTH = 64  # of BandREML's reduced kinship
 
 
 _GOLDEN = 0.3819660112501051  # (3 - sqrt(5)) / 2
@@ -130,7 +133,6 @@ class CholeskyREML:
         self._work_at: Optional[float] = None  # log delta held in the buffer
         self.evaluations = 0
 
-    # ------------------------------------------------------------------
     def _factorize(self, log_delta: float) -> Optional[np.ndarray]:
         np.copyto(self._work, self.K)
         self._work.flat[:: self.n + 1] += math.exp(log_delta)
@@ -175,7 +177,6 @@ class CholeskyREML:
         df = self.df
         return 0.5 * (df * (math.log(df / (2 * math.pi)) - 1 - math.log(rss)) - logdet)
 
-    # ------------------------------------------------------------------
     @staticmethod
     def _refine(f, a: float, b: float, c: float, fb: float) -> tuple[float, float]:
         """Minimize f = -loglik inside a bracket a < b < c (or c < b < a).
@@ -314,6 +315,17 @@ class CholeskyREML:
         return self._work if self._work.flags.f_contiguous else self._work.T
 
 
+def _banded_whiten(ab: np.ndarray, rot: np.ndarray) -> Optional[tuple[np.ndarray, float]]:
+    """(L^-1 rot, log|L L'|) for the lower band ``ab`` (overwritten) of L L',
+    or None when it is not numerically positive definite."""
+    L, info = dpbtrf(ab, lower=1, overwrite_ab=1)
+    if info == 0:
+        W, info = dtbtrs(L, rot, uplo="L")
+        if info == 0:
+            return W, 2.0 * float(np.log(L[0]).sum())
+    return None
+
+
 class TridiagonalREML(CholeskyREML):
     """:class:`CholeskyREML` whose likelihood search uses one tridiagonal
     reduction of K.
@@ -356,9 +368,97 @@ class TridiagonalREML(CholeskyREML):
         np.add(d, math.exp(log_delta), out=ab[0])
         ab[1, :-1] = e
         ab[1, -1] = 0.0
-        L, info = dpbtrf(ab, lower=1, overwrite_ab=1)
-        if info == 0:
-            W, info = dtbtrs(L, rot, uplo="L")
-            if info == 0:
-                return W, 2.0 * float(np.log(L[0]).sum())
-        return super()._whiten(log_delta)
+        return _banded_whiten(ab, rot) or super()._whiten(log_delta)
+
+
+def _blas(name: str, *argtypes):
+    """The BLAS routine SciPy exports to Cython. Unlike the f2py wrappers it
+    takes a leading dimension, so a trailing block is updated in place."""
+    capsule = cython_blas.__pyx_capi__[name]
+    api = ctypes.pythonapi
+    get_name = ctypes.PYFUNCTYPE(ctypes.c_char_p, ctypes.py_object)(("PyCapsule_GetName", api))
+    get_pointer = ctypes.PYFUNCTYPE(ctypes.c_void_p, ctypes.py_object, ctypes.c_char_p)(
+        ("PyCapsule_GetPointer", api))
+    return ctypes.CFUNCTYPE(None, *argtypes)(get_pointer(capsule, get_name(capsule)))
+
+
+_CHR, _PTR = ctypes.c_char_p, ctypes.c_void_p
+_INT, _DBL = ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_double)
+# (side | trans, uplo, two sizes, alpha, A, lda, B, ldb, beta, C, ldc)
+_SIGNATURE = (_CHR, _CHR, _INT, _INT, _DBL, _PTR, _INT, _PTR, _INT, _DBL, _PTR, _INT)
+_dsymm, _dsyr2k = _blas("dsymm", *_SIGNATURE), _blas("dsyr2k", *_SIGNATURE)
+
+
+def _band_reduce(A: np.ndarray, rhs: np.ndarray, b: int) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """Reduce symmetric A to B = U' A U of half-bandwidth b.
+
+    ``A`` is a Fortran-order (n, n) float64 matrix; its lower triangle is
+    read and overwritten. Returns the lower band of B, (b + 1, n) as dpbtrf
+    takes it, and U' rhs, or None if LAPACK rejects a panel. Each step QR
+    factorizes the b columns below a diagonal block, I - V T V', and applies
+    it from both sides to the trailing block S as S - W V' - V W' with
+    W = S V T - V (T' V' S V T) / 2, so the O(n^3) work is dsymm and dsyr2k.
+    """
+    n = A.shape[0]
+    rot = np.array(rhs, dtype=np.float64, order="F")
+    ab = np.zeros((b + 1, n), order="F")
+    lda, one, zero, minus = (ctypes.byref(x) for x in (ctypes.c_int(A.strides[1] // 8), ctypes.c_double(1.0),
+                                                       ctypes.c_double(0.0), ctypes.c_double(-1.0)))
+    for j in range(0, n, b):
+        w = min(b, n - j)
+        for k in range(w):
+            ab[: w - k, j + k] = A[j + k:j + w, j + k]
+        lo, N = j + w, n - j - w
+        if N == 0:
+            break
+        qr, tau, _, info = dgeqrf(A[lo:, j:lo])
+        if info != 0:
+            return None
+        r = tau.size  # min(N, w) reflectors
+        for k in range(w):  # R lies below the diagonal block, inside the band
+            h = min(k + 1, r)
+            ab[w - k:w - k + h, j + k] = qr[:h, k]
+        V = np.asfortranarray(np.tril(qr[:, :r], -1))
+        V[np.arange(r), np.arange(r)] = 1.0
+        VtV = V.T @ V
+        T = np.zeros((r, r))
+        for k in range(r):
+            T[:k, k] = -tau[k] * (T[:k, :k] @ VtV[:k, k])
+            T[k, k] = tau[k]
+        VT = np.asfortranarray(V @ T)
+        W = np.empty((N, r), order="F")
+        S = A[lo:, lo:].ctypes.data
+        size, rank = ctypes.byref(ctypes.c_int(N)), ctypes.byref(ctypes.c_int(r))
+        _dsymm(b"L", b"L", size, rank, one, S, lda, VT.ctypes.data, size, zero, W.ctypes.data, size)
+        W -= V @ (0.5 * (VT.T @ W))
+        _dsyr2k(b"L", b"N", size, rank, minus, W.ctypes.data, size, V.ctypes.data, size, one, S, lda)
+        rot[lo:] -= V @ (VT.T @ rot[lo:])
+    return ab, rot
+
+
+class BandREML(CholeskyREML):
+    """:class:`CholeskyREML` whose likelihood search uses one reduction of K
+    to half-bandwidth 64.
+
+    As in :class:`TridiagonalREML`, K + delta I = U (B + delta I) U' keeps
+    the determinant and, after one rotation to U' [Q y0], the quadratic
+    forms. Stopping at a band leaves every O(n^3) step a matrix product,
+    where dsytrd does half its work in matrix-vector products. Each
+    evaluation is a banded Cholesky factorization and solve,
+    O(n b (b + q)). :meth:`factor` rebuilds the dense factor at the optimum
+    for the marker scan. A failed reduction leaves every evaluation dense; a
+    failed banded call, only that evaluation.
+    """
+
+    def __init__(self, K: np.ndarray, y, X=None, method: str = "reml"):
+        super().__init__(K, y, X, method)
+        np.copyto(self._work, self.K)
+        self._band = _band_reduce(self._fortran_work(), self._xy, min(HALF_BANDWIDTH, self.n - 1))
+
+    def _whiten(self, log_delta: float) -> Optional[tuple[np.ndarray, float]]:
+        if self._band is None:
+            return super()._whiten(log_delta)
+        ab, rot = self._band
+        ab = ab.copy(order="F")
+        ab[0] += math.exp(log_delta)
+        return _banded_whiten(ab, rot) or super()._whiten(log_delta)

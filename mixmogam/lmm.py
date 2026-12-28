@@ -324,9 +324,7 @@ class LMM:
         self._fit = None if fit is None else replace(fit, model=None)
         self._fit_options = None  # fit() records its own after assigning
 
-    # ------------------------------------------------------------------
     # Eigenspaces
-    # ------------------------------------------------------------------
 
     @property
     def resid_projector(self) -> np.ndarray:
@@ -479,12 +477,10 @@ class LMM:
             self._eig_R = (values, vectors)
         return self._eig_R
 
-    # ------------------------------------------------------------------
     # V^{-1/2} application (exact or truncated with identity tail)
-    # ------------------------------------------------------------------
 
     def _apply_inv_sqrt(
-        self, A: np.ndarray, delta: float, dtype=np.dtype, sample_space: bool = False
+        self, A: np.ndarray, delta: float, dtype=np.float64, sample_space: bool = False
     ) -> np.ndarray:
         """Whiten A by some W with W'W = (K + delta I)^{-1}.
 
@@ -526,9 +522,7 @@ class LMM:
         upd = corr[:, None] * proj if proj.ndim == 2 else corr * proj
         return A * key.type(base_scale) + U @ upd
 
-    # ------------------------------------------------------------------
     # Likelihood machinery (EMMA exact + stochastic Lanczos quadrature)
-    # ------------------------------------------------------------------
 
     def _reml_op(self):
         """matvec of S K S with S = I - Q Q', Q the covariate basis."""
@@ -543,7 +537,8 @@ class LMM:
         return mv
 
     def _exact_pack(self, method: str):
-        """Exact ll/dll/s1 evaluators from ONE eigendecomposition.
+        """Exact ll/dll/s1 evaluators from ONE eigendecomposition, each of
+        one delta or of a vector of them.
 
         REML is evaluated through the matrix determinant lemma:
         after X = Q R cancels R from the determinant correction, the GLS
@@ -574,37 +569,45 @@ class LMM:
         # can no longer destroy RSS through subtraction of large squares.
         y0 = self._residualized_y()
         w = U.T @ y0
-        df = self.n if method == "ml" else self.n - self.q
+        Ww = W * w[:, None]
+        # The evaluators must not close over self: brentq's wrapper keeps
+        # them in a reference cycle, which would strand K and its spectrum.
+        q = self.q
+        df = self.n if method == "ml" else self.n - q
+
+        def gram(D):
+            """W' diag(D) W for every row of D, one product per column of W."""
+            A = np.empty((*D.shape[:-1], q, q))
+            for j in range(q):
+                A[..., j, j:] = A[..., j:, j] = D @ (W[:, j:] * W[:, j:j + 1])
+            return A
 
         def pieces(d):
-            v = lam + d
-            D = 1.0 / v
-            A = W.T @ (D[:, None] * W)
-            chol = linalg.cho_factor(A, check_finite=False)
-            beta = linalg.cho_solve(chol, W.T @ (D * w), check_finite=False)
-            e = w - W @ beta
-            rss = float(e @ (D * e))
-            return v, D, chol, e, rss
+            D = 1.0 / (lam + np.asarray(d)[..., None])
+            A = gram(D)
+            beta = np.linalg.solve(A, (D @ Ww)[..., None])[..., 0]
+            e = w - beta @ W.T
+            return D, A, e, np.sum(D * e * e, axis=-1)
 
         def s1_at(d):
             return pieces(d)[-1]
 
         def ll_at(d):
-            v, _, chol, _, rss = pieces(d)
-            logdet = float(np.log(v).sum())
+            D, A, _, rss = pieces(d)
+            logdet = -np.log(D).sum(axis=-1)
             if method == "reml":
-                logdet += 2 * np.log(np.diag(chol[0])).sum()
-            return float(0.5 * (df * (np.log(df / (2 * np.pi)) - 1 - np.log(rss)) - logdet))
+                L = np.linalg.cholesky(A)
+                logdet += 2 * np.log(np.diagonal(L, axis1=-2, axis2=-1)).sum(axis=-1)
+            return 0.5 * (df * (np.log(df / (2 * np.pi)) - 1 - np.log(rss)) - logdet)
 
         def dll_at(d):
-            _, D, chol, e, rss = pieces(d)
-            trace = float(D.sum())
+            D, A, e, rss = pieces(d)
+            trace = D.sum(axis=-1)
             if method == "reml":
-                B = W.T @ ((D * D)[:, None] * W)
-                trace -= float(np.trace(linalg.cho_solve(chol, B, check_finite=False)))
+                trace -= np.trace(np.linalg.solve(A, gram(D * D)), axis1=-2, axis2=-1)
             # Envelope theorem: the derivative of the profiled RSS is
             # -e' V^{-2} e. No subtraction of nearly equal quadratics.
-            return float(0.5 * (df * np.sum((D * e) ** 2) / rss - trace))
+            return 0.5 * (df * np.sum((D * e) ** 2, axis=-1) / rss - trace)
 
         return ll_at, dll_at, s1_at
 
@@ -756,6 +759,16 @@ class LMM:
         def traces_r(delta):
             return _spectral_traces(theta_r, mass_r / len(tr_rules), delta, p - d, lam_d)
 
+        def evaluators(df, traces):
+            def ll_at(delta):
+                return float(0.5 * (df * (np.log(df / (2.0 * np.pi)) - 1.0 - np.log(s1_at(delta)))
+                                    - traces(delta)[0][0]))
+
+            def dll_at(delta):
+                return float(0.5 * (df * s3_at(delta) / s1_at(delta) - traces(delta)[1][0]))
+
+            return ll_at, dll_at, s1_at
+
         if method == "ml":
             lam_k = np.empty(0)
             U_k = None
@@ -785,33 +798,9 @@ class LMM:
                 return _spectral_traces(theta_k, mass_k / len(k_rules), delta,
                                          n - lam_k.size, lam_k)
 
-            def ll_at(delta):
-                return float(
-                    0.5
-                    * (
-                        n * (np.log(n / (2.0 * np.pi)) - 1.0 - np.log(s1_at(delta)))
-                        - traces_k(delta)[0][0]
-                    )
-                )
+            return evaluators(n, traces_k)
 
-            def dll_at(delta):
-                return float(0.5 * (n * s3_at(delta) / s1_at(delta) - traces_k(delta)[1][0]))
-
-        else:
-
-            def ll_at(delta):
-                return float(
-                    0.5
-                    * (
-                        p * (np.log(p / (2.0 * np.pi)) - 1.0 - np.log(s1_at(delta)))
-                        - traces_r(delta)[0][0]
-                    )
-                )
-
-            def dll_at(delta):
-                return float(0.5 * (p * s3_at(delta) / s1_at(delta) - traces_r(delta)[1][0]))
-
-        return ll_at, dll_at, s1_at
+        return evaluators(p, traces_r)
 
     def _refine_delta(self, deltas, lls, dlls, ll_at, dll_at, tol):
         """Bracketed root refinement of the log-likelihood derivative."""
@@ -840,9 +829,7 @@ class LMM:
             used_newton = False
         return float(opt_delta), float(opt_ll), used_newton
 
-    # ------------------------------------------------------------------
     # Fitting
-    # ------------------------------------------------------------------
 
     def fit(
         self,
@@ -997,14 +984,18 @@ class LMM:
         return self._optimize_variances(method, solver, deltas, tol, ll_at, dll_at, s1_at)
 
     def _optimize_variances(self, method, solver, deltas, tol, ll_at, dll_at, s1_at):
-        lls = np.array([ll_at(d) for d in deltas])
-        dlls = np.array([dll_at(d) for d in deltas])
+        if solver == "exact":  # 128 deltas at a time bound the (deltas, n) scratch
+            parts = [deltas[i:i + 128] for i in range(0, deltas.size, 128)]
+            lls, dlls = (np.concatenate([at(part) for part in parts]) for at in (ll_at, dll_at))
+        else:
+            lls = np.array([ll_at(d) for d in deltas])
+            dlls = np.array([dll_at(d) for d in deltas])
         opt_delta, opt_ll, used_newton = self._refine_delta(
             deltas, lls, dlls, ll_at, dll_at, tol
         )
 
         df = self.n if method == "ml" else self.n - self.q
-        vg = s1_at(opt_delta) / df
+        vg = float(s1_at(opt_delta)) / df
         ve = vg * opt_delta
         if not np.isfinite([opt_ll, vg, ve]).all() or vg <= 0:
             raise ValueError("variance fit failed: phenotype must have residual variation")
@@ -1043,9 +1034,7 @@ class LMM:
         WX, Wy = W[:, : self.q], W[:, self.q]
         return self._covariate_beta(linalg.solve(Q.T @ WX, Q.T @ Wy, assume_a="pos"))
 
-    # ------------------------------------------------------------------
     # Scanning
-    # ------------------------------------------------------------------
 
     def _scan_factors(self, dtype: np.dtype, sample_space: bool = False) -> dict:
         """Precomputed pieces of the batched scan for the fitted delta, in
@@ -1121,9 +1110,7 @@ class LMM:
         return _whitened_scan(lambda A: self._apply_inv_sqrt(A, fac["delta"], dtype),
                               fac, self.n, snps, block, dtype, with_betas, callback)
 
-    # ------------------------------------------------------------------
     # Prediction
-    # ------------------------------------------------------------------
 
     def _v_inv_vec(self, v: np.ndarray, delta: float) -> np.ndarray:
         """Apply (K + delta I)^-1 to a vector through the eigenbasis."""
@@ -1157,13 +1144,24 @@ class LMM:
         return self._kdot(w)
 
     def predict(self, X=None) -> np.ndarray:
-        """Predict E[y] = X beta (plus gBLUP if a kinship was fitted)."""
+        """Predict E[y] = X beta (plus gBLUP if a kinship was fitted).
+
+        ``X`` has one row per sample of the model and holds either the
+        covariates alone, as in ``LMM(y, X=X)``, for which a model with an
+        intercept adds the column of ones, or every column of the design
+        ``self.X``, which is the default.
+        """
         fit = self.fit_result if self._fit is not None else self.fit()
-        Xn = (
-            _design_matrix(X, self.n, add_intercept=False)
-            if X is not None
-            else self.X
-        )
+        Xn = self.X
+        if X is not None:
+            X = np.asarray(X, dtype=np.float64)
+            if X.ndim == 1:
+                X = X[:, None]
+            covariates_only = X.shape[1:] == (self.q - 1,) and bool(np.all(self.X[:, 0] == 1.0))
+            Xn = _design_matrix(X, self.n, add_intercept=covariates_only)
+            if Xn.shape[1] != self.q:
+                raise ValueError(f"X has {X.shape[1]} columns; the design has {self.q}, "
+                                 "including any intercept")
         pred = Xn @ fit.beta
         if self.K is not None or self._kop is not None:
             pred = pred + self.blup()

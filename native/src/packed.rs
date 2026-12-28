@@ -17,12 +17,11 @@
 //! sample i at bits 2 (i % 4) of byte i / 4; codes 0 = call 2, 1 = no-call,
 //! 2 = call 1, 3 = call 0; unused bits zero.
 
-use crate::sweep::pool;
-use rayon::prelude::*;
+use crate::sweep::for_chunks;
 
 pub const TS: usize = 512; // samples per tile: 128 bytes, 16 words
 const VB: usize = 6; // variants per dense register block
-const CC: usize = 16; // columns per register chunk (2 AVX2 f32 vectors)
+const CC: usize = 16; // columns per register chunk (2 AVX2 or 4 NEON f32 vectors)
 const FLUSH: usize = 252; // variants per float32 partial sum (a multiple of VB)
 const LO: u64 = 0x5555_5555_5555_5555;
 
@@ -127,47 +126,45 @@ fn decode_tile(g: &Packed, j: usize, t0: usize, z: &mut [f32; TS]) {
 /// serves all of the task's variant blocks.
 ///
 /// # Safety
-/// The CPU must support AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
+/// The CPU must support the SIMD kernels.
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2,fma"))]
 pub unsafe fn forward_dense(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let tiles = g.n.div_ceil(TS);
     let mut t = vec![0.0f64; m * c];
-    pool(threads).install(|| {
-        t.par_chunks_mut(FLUSH * c).enumerate().for_each(|(task, tout)| {
-            let j_task = task * FLUSH;
-            let nt = tout.len() / c;
-            let mut z = [[0.0f32; TS]; VB];
-            for tile in 0..tiles {
-                let t0 = tile * TS;
-                for b0 in (0..nt).step_by(VB) {
-                    let nv = (nt - b0).min(VB);
-                    for v in 0..nv {
-                        decode_tile(g, j_task + b0 + v, t0, &mut z[v]);
-                    }
-                    for v in nv..VB {
-                        z[v] = [0.0; TS];
-                    }
-                    for cc in (0..cp).step_by(CC) {
-                        let mut acc = [[0.0f32; CC]; VB];
-                        for i in 0..TS {
-                            let prow: &[f32; CC] = pp[(t0 + i) * cp + cc..(t0 + i) * cp + cc + CC].try_into().unwrap();
-                            for v in 0..VB {
-                                let zv = z[v][i];
-                                for l in 0..CC {
-                                    acc[v][l] = zv.mul_add(prow[l], acc[v][l]);
-                                }
+    for_chunks(&mut t, FLUSH * c, threads, |task, tout| {
+        let j_task = task * FLUSH;
+        let nt = tout.len() / c;
+        let mut z = [[0.0f32; TS]; VB];
+        for tile in 0..tiles {
+            let t0 = tile * TS;
+            for b0 in (0..nt).step_by(VB) {
+                let nv = (nt - b0).min(VB);
+                for v in 0..nv {
+                    decode_tile(g, j_task + b0 + v, t0, &mut z[v]);
+                }
+                for v in nv..VB {
+                    z[v] = [0.0; TS];
+                }
+                for cc in (0..cp).step_by(CC) {
+                    let mut acc = [[0.0f32; CC]; VB];
+                    for i in 0..TS {
+                        let prow: &[f32; CC] = pp[(t0 + i) * cp + cc..(t0 + i) * cp + cc + CC].try_into().unwrap();
+                        for v in 0..VB {
+                            let zv = z[v][i];
+                            for l in 0..CC {
+                                acc[v][l] = zv.mul_add(prow[l], acc[v][l]);
                             }
                         }
-                        for v in 0..nv {
-                            for l in 0..CC.min(c.saturating_sub(cc)) {
-                                tout[(b0 + v) * c + cc + l] += acc[v][l] as f64;
-                            }
+                    }
+                    for v in 0..nv {
+                        for l in 0..CC.min(c.saturating_sub(cc)) {
+                            tout[(b0 + v) * c + cc + l] += acc[v][l] as f64;
                         }
                     }
                 }
             }
-        });
+        }
     });
     t
 }
@@ -175,8 +172,8 @@ pub unsafe fn forward_dense(g: &Packed, pp: &[f32], cp: usize, c: usize, threads
 /// out (n, c) f64 = z' T with T (m, c) float32, dense fused kernel.
 ///
 /// # Safety
-/// The CPU must support AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
+/// The CPU must support the SIMD kernels.
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2,fma"))]
 pub unsafe fn backward_dense(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let cp = c.div_ceil(CC).max(1) * CC;
@@ -186,47 +183,45 @@ pub unsafe fn backward_dense(g: &Packed, tt: &[f32], c: usize, threads: usize) -
         tp[j * cp..j * cp + c].copy_from_slice(&tt[j * c..(j + 1) * c]);
     }
     let mut out = vec![0.0f64; g.n * c];
-    pool(threads).install(|| {
-        out.par_chunks_mut(TS * c).enumerate().for_each(|(tile, otile)| {
-            let t0 = tile * TS;
-            let rows = otile.len() / c;
-            let mut acc32 = vec![0.0f32; TS * cp];
-            let mut z = [[0.0f32; TS]; VB];
-            let mut since = 0;
-            for j0 in (0..m).step_by(VB) {
-                let nv = (m - j0).min(VB);
-                for v in 0..nv {
-                    decode_tile(g, j0 + v, t0, &mut z[v]);
-                }
-                for v in nv..VB {
-                    z[v] = [0.0; TS];
-                }
-                for cc in (0..cp).step_by(CC) {
-                    let tv: [[f32; CC]; VB] = std::array::from_fn(|v| {
-                        tp[(j0 + v) * cp + cc..(j0 + v) * cp + cc + CC].try_into().unwrap()
-                    });
-                    for i in 0..TS {
-                        let a: &mut [f32; CC] = (&mut acc32[i * cp + cc..i * cp + cc + CC]).try_into().unwrap();
-                        for v in 0..VB {
-                            let zv = z[v][i];
-                            for l in 0..CC {
-                                a[l] = zv.mul_add(tv[v][l], a[l]);
-                            }
+    for_chunks(&mut out, TS * c, threads, |tile, otile| {
+        let t0 = tile * TS;
+        let rows = otile.len() / c;
+        let mut acc32 = vec![0.0f32; TS * cp];
+        let mut z = [[0.0f32; TS]; VB];
+        let mut since = 0;
+        for j0 in (0..m).step_by(VB) {
+            let nv = (m - j0).min(VB);
+            for v in 0..nv {
+                decode_tile(g, j0 + v, t0, &mut z[v]);
+            }
+            for v in nv..VB {
+                z[v] = [0.0; TS];
+            }
+            for cc in (0..cp).step_by(CC) {
+                let tv: [[f32; CC]; VB] = std::array::from_fn(|v| {
+                    tp[(j0 + v) * cp + cc..(j0 + v) * cp + cc + CC].try_into().unwrap()
+                });
+                for i in 0..TS {
+                    let a: &mut [f32; CC] = (&mut acc32[i * cp + cc..i * cp + cc + CC]).try_into().unwrap();
+                    for v in 0..VB {
+                        let zv = z[v][i];
+                        for l in 0..CC {
+                            a[l] = zv.mul_add(tv[v][l], a[l]);
                         }
                     }
-                }
-                since += VB;
-                if since >= FLUSH || j0 + VB >= m {
-                    for i in 0..rows {
-                        for l in 0..c {
-                            otile[i * c + l] += acc32[i * cp + l] as f64;
-                        }
-                    }
-                    acc32.iter_mut().for_each(|x| *x = 0.0);
-                    since = 0;
                 }
             }
-        });
+            since += VB;
+            if since >= FLUSH || j0 + VB >= m {
+                for i in 0..rows {
+                    for l in 0..c {
+                        otile[i * c + l] += acc32[i * cp + l] as f64;
+                    }
+                }
+                acc32.iter_mut().for_each(|x| *x = 0.0);
+                since = 0;
+            }
+        }
     });
     out
 }
@@ -236,8 +231,8 @@ pub unsafe fn backward_dense(g: &Packed, tt: &[f32], c: usize, threads: usize) -
 /// bit scan per word adds whole P rows into per-code float32 sums.
 ///
 /// # Safety
-/// The CPU must support AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
+/// The CPU must support the SIMD kernels.
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2,fma"))]
 pub unsafe fn forward_class(g: &Packed, pp: &[f32], cp: usize, c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let tiles = g.n.div_ceil(TS);
@@ -250,55 +245,53 @@ pub unsafe fn forward_class(g: &Packed, pp: &[f32], cp: usize, c: usize, threads
         }
     }
     let mut t = vec![0.0f64; m * c];
-    pool(threads).install(|| {
-        t.par_chunks_mut(FLUSH * c).enumerate().for_each(|(task, tout)| {
-            let j_task = task * FLUSH;
-            let nt = tout.len() / c;
-            let bases: Vec<usize> = (0..nt).map(|v| g.base_code(j_task + v) as usize).collect();
-            let mut tot = vec![0.0f64; nt * cp];
-            let mut acc = vec![0.0f32; 4 * cp];
-            for tile in 0..tiles {
-                let w0 = tile * TS / 32;
-                let words = (g.n - tile * TS).min(TS).div_ceil(32);
-                for v in 0..nt {
-                    let j = j_task + v;
-                    let row = &g.data[j * g.nb..(j + 1) * g.nb];
-                    let b = bases[v];
-                    let base_pat = LO * b as u64;
-                    acc.iter_mut().for_each(|x| *x = 0.0);
-                    for w in w0..w0 + words {
-                        let (word, valid) = row_word(row, g.n, w);
-                        let x = word ^ base_pat;
-                        let mut nz = (x | (x >> 1)) & LO & valid;
-                        while nz != 0 {
-                            let bit = nz.trailing_zeros() as usize;
-                            let code = ((word >> bit) & 3) as usize;
-                            let i = 32 * w + bit / 2;
-                            let prow = &pp[i * cp..(i + 1) * cp];
-                            let a = &mut acc[code * cp..(code + 1) * cp];
-                            for (al, pl) in a.iter_mut().zip(prow) {
-                                *al += *pl;
-                            }
-                            nz &= nz - 1;
+    for_chunks(&mut t, FLUSH * c, threads, |task, tout| {
+        let j_task = task * FLUSH;
+        let nt = tout.len() / c;
+        let bases: Vec<usize> = (0..nt).map(|v| g.base_code(j_task + v) as usize).collect();
+        let mut tot = vec![0.0f64; nt * cp];
+        let mut acc = vec![0.0f32; 4 * cp];
+        for tile in 0..tiles {
+            let w0 = tile * TS / 32;
+            let words = (g.n - tile * TS).min(TS).div_ceil(32);
+            for v in 0..nt {
+                let j = j_task + v;
+                let row = &g.data[j * g.nb..(j + 1) * g.nb];
+                let b = bases[v];
+                let base_pat = LO * b as u64;
+                acc.iter_mut().for_each(|x| *x = 0.0);
+                for w in w0..w0 + words {
+                    let (word, valid) = row_word(row, g.n, w);
+                    let x = word ^ base_pat;
+                    let mut nz = (x | (x >> 1)) & LO & valid;
+                    while nz != 0 {
+                        let bit = nz.trailing_zeros() as usize;
+                        let code = ((word >> bit) & 3) as usize;
+                        let i = 32 * w + bit / 2;
+                        let prow = &pp[i * cp..(i + 1) * cp];
+                        let a = &mut acc[code * cp..(code + 1) * cp];
+                        for (al, pl) in a.iter_mut().zip(prow) {
+                            *al += *pl;
                         }
-                    }
-                    let vals = g.code_values(j);
-                    let tv = &mut tot[v * cp..(v + 1) * cp];
-                    for l in 0..cp {
-                        let mut sum = vals[b] as f64 * colsum[tile * cp + l];
-                        for code in 0..4 {
-                            if code != b {
-                                sum += (vals[code] - vals[b]) as f64 * acc[code * cp + l] as f64;
-                            }
-                        }
-                        tv[l] += sum;
+                        nz &= nz - 1;
                     }
                 }
+                let vals = g.code_values(j);
+                let tv = &mut tot[v * cp..(v + 1) * cp];
+                for l in 0..cp {
+                    let mut sum = vals[b] as f64 * colsum[tile * cp + l];
+                    for code in 0..4 {
+                        if code != b {
+                            sum += (vals[code] - vals[b]) as f64 * acc[code * cp + l] as f64;
+                        }
+                    }
+                    tv[l] += sum;
+                }
             }
-            for v in 0..nt {
-                tout[v * c..(v + 1) * c].copy_from_slice(&tot[v * cp..v * cp + c]);
-            }
-        });
+        }
+        for v in 0..nt {
+            tout[v * c..(v + 1) * c].copy_from_slice(&tot[v * cp..v * cp + c]);
+        }
     });
     t
 }
@@ -306,13 +299,18 @@ pub unsafe fn forward_class(g: &Packed, pp: &[f32], cp: usize, c: usize, threads
 /// out (n, c) f64 = z' T with T (m, c) float32, class-sum kernel.
 ///
 /// # Safety
-/// The CPU must support AVX2 and FMA.
-#[target_feature(enable = "avx2,fma")]
+/// The CPU must support the SIMD kernels.
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2,fma"))]
 pub unsafe fn backward_class(g: &Packed, tt: &[f32], c: usize, threads: usize) -> Vec<f64> {
     let m = g.m();
     let cp = c.div_ceil(CC).max(1) * CC;
     // per variant: base code and (v_code - v_base) T_j for the other codes
-    let bases: Vec<u8> = pool(threads).install(|| (0..m).into_par_iter().map(|j| g.base_code(j)).collect());
+    let mut bases = vec![0u8; m];
+    for_chunks(&mut bases, FLUSH, threads, |task, codes| {
+        for (v, code) in codes.iter_mut().enumerate() {
+            *code = g.base_code(task * FLUSH + v);
+        }
+    });
     let mut delta = vec![0.0f32; m * 4 * cp];
     let mut base_row = vec![0.0f64; c];
     for j in 0..m {
@@ -330,46 +328,44 @@ pub unsafe fn backward_class(g: &Packed, tt: &[f32], c: usize, threads: usize) -
         }
     }
     let mut out = vec![0.0f64; g.n * c];
-    pool(threads).install(|| {
-        out.par_chunks_mut(TS * c).enumerate().for_each(|(tile, otile)| {
-            let t0 = tile * TS;
-            let rows = otile.len() / c;
-            let mut acc32 = vec![0.0f32; TS * cp];
-            let words = rows.div_ceil(32);
-            for j in 0..m {
-                let base_pat = LO * bases[j] as u64;
-                let row = &g.data[j * g.nb..(j + 1) * g.nb];
-                for w in 0..words {
-                    let (word, valid) = row_word(row, g.n, t0 / 32 + w);
-                    let x = word ^ base_pat;
-                    let mut nz = (x | (x >> 1)) & LO & valid;
-                    while nz != 0 {
-                        let bit = nz.trailing_zeros() as usize;
-                        let code = ((word >> bit) & 3) as usize;
-                        let i = 32 * w + bit / 2;
-                        let d = &delta[(j * 4 + code) * cp..(j * 4 + code + 1) * cp];
-                        let a = &mut acc32[i * cp..(i + 1) * cp];
-                        for (al, dl) in a.iter_mut().zip(d) {
-                            *al += *dl;
-                        }
-                        nz &= nz - 1;
+    for_chunks(&mut out, TS * c, threads, |tile, otile| {
+        let t0 = tile * TS;
+        let rows = otile.len() / c;
+        let mut acc32 = vec![0.0f32; TS * cp];
+        let words = rows.div_ceil(32);
+        for j in 0..m {
+            let base_pat = LO * bases[j] as u64;
+            let row = &g.data[j * g.nb..(j + 1) * g.nb];
+            for w in 0..words {
+                let (word, valid) = row_word(row, g.n, t0 / 32 + w);
+                let x = word ^ base_pat;
+                let mut nz = (x | (x >> 1)) & LO & valid;
+                while nz != 0 {
+                    let bit = nz.trailing_zeros() as usize;
+                    let code = ((word >> bit) & 3) as usize;
+                    let i = 32 * w + bit / 2;
+                    let d = &delta[(j * 4 + code) * cp..(j * 4 + code + 1) * cp];
+                    let a = &mut acc32[i * cp..(i + 1) * cp];
+                    for (al, dl) in a.iter_mut().zip(d) {
+                        *al += *dl;
                     }
-                }
-                if (j + 1) % FLUSH == 0 || j + 1 == m {
-                    for i in 0..rows {
-                        for l in 0..c {
-                            otile[i * c + l] += acc32[i * cp + l] as f64;
-                        }
-                    }
-                    acc32.iter_mut().for_each(|x| *x = 0.0);
+                    nz &= nz - 1;
                 }
             }
-            for i in 0..rows {
-                for l in 0..c {
-                    otile[i * c + l] += base_row[l];
+            if (j + 1) % FLUSH == 0 || j + 1 == m {
+                for i in 0..rows {
+                    for l in 0..c {
+                        otile[i * c + l] += acc32[i * cp + l] as f64;
+                    }
                 }
+                acc32.iter_mut().for_each(|x| *x = 0.0);
             }
-        });
+        }
+        for i in 0..rows {
+            for l in 0..c {
+                otile[i * c + l] += base_row[l];
+            }
+        }
     });
     out
 }

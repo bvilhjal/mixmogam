@@ -11,7 +11,6 @@ requested. Variational fitting has its own optional kernels in
 from __future__ import annotations
 
 import math
-from contextlib import nullcontext
 
 import numpy as np
 
@@ -105,12 +104,10 @@ def standardize_block(g_int8: np.ndarray, dtype=np.float32, n_threads: int = 1) 
     out = np.empty(g_int8.shape, dtype=dtype, order="F")
     if n_threads > 1:
         from mixmogam._vb import _numba_thread_limit
-        limit = _numba_thread_limit(min(n_threads, max(g_int8.shape[1], 1)))
-        kernel = _standardize_parallel
+        with _numba_thread_limit(min(n_threads, max(g_int8.shape[1], 1))):
+            _standardize_parallel(g_int8, out)
     else:
-        limit, kernel = nullcontext(), _standardize_serial
-    with limit:
-        kernel(g_int8, out)
+        _standardize_serial(g_int8, out)
     return out
 
 

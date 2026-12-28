@@ -1,7 +1,7 @@
 import os, sys, tempfile
 from pathlib import Path
 import numpy as np
-ROOT = Path(r"C:\Users\bjarn\Documents\REPOS\mixmogam")
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import atwell_controls as ac
 from mixmogam import Genotypes

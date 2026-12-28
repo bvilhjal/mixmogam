@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev14] - 2026-12-28
+
+### Benchmarks
+
+- [Paired calibration, power and cost checks](benchmarks/results/20261228-working-tree/README.md)
+  now distinguish fit warnings from failures and report uncertainty across panels.
+  Both LDAK steps can run from archived inputs.
+
 ### Documentation
 
 - Version 2.3.0.dev13 adds paired simulations of LOCO calibration and
@@ -26,9 +34,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Experimental `denominator="retrospective"` for quantitative `bolt-inf`
+  recalibrates tests and standard errors while preserving effects and LOCO
+  solves. Supply known relatives in Python or by KING or GCTA file. See the
+  [paired validation](benchmarks/results/20261228-retrospective/README.md).
+
+- `gwas(method="exact", variance_solver="band")` uses banded Cholesky
+  for the REML search. In [paired runs](benchmarks/results/20261228-working-tree/README.md#time-and-peak-memory)
+  it was slower at 384 people and faster at 768 and 1,536. Dense Cholesky
+  remains the default.
+- The optional Rust backend 0.2.0 (API version 5) now supports ARM64
+  NEON alongside x86-64 AVX2/FMA, tests skip flags before evaluating vector
+  posteriors, bounds its cached Rayon pools, validates byte strides and
+  alignment before constructing ndarray views, and checks RegMap row widths.
+  Rebuild older installations with `python -m pip install ./native`.
 - `bolt-inf` and `bolt` report the omitted marker fraction by LOCO group
   and how the calibration constant would change if the omitted variance
-  were independent noise. This diagnostic leaves the fitted test unchanged.
+  were independent noise, alongside `expected_null_scale` (`1/c`). This
+  diagnostic leaves the fitted test unchanged.
 
 - `gwas(method="exact", variance_solver="tridiagonal")` (opt-in) reduces
   each LOCO kinship to tridiagonal form once and runs the REML search on
@@ -42,6 +65,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source of its beta and se (`bolt-inf` under a mixture test).
 
 ### Fixed
+
+- GCTA sparse relationship input now rejects duplicate sample IDs and
+  fractional, negative or out-of-range indices before aligning pairs.
+
+- Automatic LD thinning uses centered genotype norms for missing calls
+  and filters markers by allele frequency before decoding.
+- LDpred3-lassosum2 now keeps `penalty_factors` aligned to the model
+  variants through reordering and LOCO refits. Cross-fitting scores only
+  held-out samples.
+- BGEN readers check file identity before reusing metadata. Replacing a
+  file while preserving its timestamp no longer reuses stale labels.
+- Readers preserve filename case, check RegMap row widths and respect
+  custom HapMap3 build and rsID mappings. Manhattan plots handle NaNs.
+- Binary HRATT starts each called-sample null refit from the full fit.
+  Eligible sparse tests now use exact enumeration with default REML fits.
+- Packed scans decode directly. Variational fits reuse posterior means
+  from a lookup table with a log-domain fallback. Genotypic scans handle
+  perfect fits without dividing by zero.
+- `predict` accepts covariates alone or the complete design. `ld_scores`
+  now uses 128 target variants per block by default, down from 512.
+- Step 2 validates batch IDs and source metadata and reads format-1
+  archives. Saving a compact fit replaces its destination atomically.
+- Concurrent Numba workqueue launches are serialized. Packed calls avoid
+  unsigned overflow and sparse relationships accept pairs in either triangle.
+- The source distribution includes the benchmark drivers its tests import.
 
 - HRATT step 1 owns the fitted phenotype. Reusing an input array no longer
   changes an earlier fit. Step 2 checks chromosome labels in bounded slices

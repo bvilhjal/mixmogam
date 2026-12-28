@@ -53,6 +53,35 @@ LDP_METHODS = ("ldpred3-f32", "ldpred3-d8-proj", "ldpred3-d8-hardcall-rankq")
 ALL_METHODS = ("enet",) + LDP_METHODS
 LD_OF = {"ldpred3-f32": "f32", "ldpred3-d8-proj": "d8-proj",
          "ldpred3-d8-hardcall-rankq": "d8-hardcall"}
+THREAD_VARS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
+               "VECLIB_MAXIMUM_THREADS", "NUMBA_NUM_THREADS")
+
+
+def _thread_env(threads, base=None):
+    """An environment with all five thread variables pinned to ``threads``."""
+    env = dict(os.environ if base is None else base)
+    env.update({key: str(threads) for key in THREAD_VARS})
+    return env
+
+
+def _peak_rss_mb(ru_maxrss=None):
+    """This process's peak RSS in MiB.
+
+    ``ru_maxrss`` is in bytes on Darwin and in KiB on Linux, so it is
+    converted to bytes first; dividing by 1024 unconditionally would
+    report KiB as MB on macOS (1,024x too large).
+    """
+    if ru_maxrss is None:
+        ru_maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return ru_maxrss * (1 if sys.platform == "darwin" else 1024) / 2**20
+
+
+def _write_json_atomic(path, value, **kwargs):
+    """Write JSON via a sibling temp file so readers never see a torn file."""
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as fh:
+        json.dump(value, fh, **kwargs)
+    os.replace(tmp, path)
 
 
 # ----------------------------------------------------------------------------- gen
@@ -272,7 +301,8 @@ def run(a):
     from mixmogam import twostep, _ld8
     from mixmogam.io.plink import read_plink
 
-    os.environ.setdefault("OPENBLAS_NUM_THREADS", str(a.threads))
+    for key in THREAD_VARS:
+        os.environ.setdefault(key, str(a.threads))
     gt = read_plink(a.prefix, mmap=True)
     d = np.load(a.prefix + ".npz")
     X = d["X"] if a.covariates else None
@@ -364,12 +394,11 @@ def run(a):
            "ld_split": a.ld_split,
            "ld_psd": a.ld_psd,
            "n": n, "m": m, "threads": a.threads, "traits": traits,
-           "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
+           "peak_rss_mb": _peak_rss_mb(),
            "ld_cache_disk_bytes": disk}
     tag = _tag(method, out["model"], a.ld_split, a.ld_psd)
     np.savez(os.path.join(a.workdir, f"chi2-{tag}.npz"), **chi2_out)
-    with open(os.path.join(a.workdir, f"run-{tag}.json"), "w") as fh:
-        json.dump(out, fh, indent=1, default=float)
+    _write_json_atomic(os.path.join(a.workdir, f"run-{tag}.json"), out, indent=1, default=float)
     print(json.dumps({"done": tag, "peak_rss_mb": out["peak_rss_mb"]}))
 
 
@@ -506,8 +535,7 @@ def spectrum(a):
                    "max_abs_entry": float(np.max(np.abs(E)))}
             out.append(rec)
             print(json.dumps(rec), flush=True)
-    with open(a.out, "w") as fh:
-        json.dump(out, fh, indent=1)
+    _write_json_atomic(a.out, out, indent=1)
 
 
 def run_all(a):
@@ -549,15 +577,14 @@ def run_all(a):
             cmd += ["--ld-tile", str(a.ld_tile)]
         if not a.covariates:
             cmd.append("--no-covariates")
-        env = dict(os.environ, OPENBLAS_NUM_THREADS=str(a.threads), OMP_NUM_THREADS=str(a.threads),
-                   MKL_NUM_THREADS=str(a.threads))
+        env = _thread_env(a.threads)
         t0 = time.perf_counter()
         print(f"# run {meth} {mod} {split} {psd}", flush=True)
         subprocess.run(cmd, check=True, env=env)
         print(f"#   {time.perf_counter() - t0:.1f}s", flush=True)
     rows = summarize(work, a.n_traits)
-    with open(os.path.join(a.out, "summary.json"), "w") as fh:
-        json.dump({"args": vars(a), "rows": rows}, fh, indent=1, default=float)
+    _write_json_atomic(os.path.join(a.out, "summary.json"), {"args": vars(a), "rows": rows},
+                       indent=1, default=float)
     md = markdown(rows)
     with open(os.path.join(a.out, "summary.md"), "w") as fh:
         fh.write(md + "\n")

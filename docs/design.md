@@ -953,6 +953,41 @@ applying the alternative scale reduced detection from 29.88% to 20.31%.
 The first experiment varies the omitted fraction. The second shows why
 that fraction alone cannot determine a correction.
 
+### Retrospective calibration for bolt-inf
+
+Instead of assigning the held-out chromosome a share of the phenotypic
+variance, ask how much the score would vary if we drew a new null marker
+while holding the LOCO residual fixed. Let $Q$ be an orthonormal basis for
+the design including the intercept and $P=I-QQ^\top$. Let $z_j$ and $w_g$
+be the projected genotype and LOCO residual, respectively. If the null
+genotype has projected mean zero and covariance $\sigma_j^2 PRP$, its
+expected squared length is $\sigma_j^2\operatorname{tr}(PR)$. The score
+variance is $\sigma_j^2 w_g^\top Rw_g$. Substituting the observed length gives
+
+$$
+T_j=\frac{(z_j^\top w_g)^2\,[n-\operatorname{tr}(Q^\top RQ)]}
+              {(z_j^\top z_j)(w_g^\top Rw_g)}. \tag{6}
+$$
+
+With unrelated people $R=I$ and the raw retrospective statistic already
+in memory gives Equation (6). With external pairs $R$ has a unit diagonal
+and off-diagonal entries twice the kinship coefficient. The existing sparse
+HRATT calculation supplies the group multiplier $s_g$ on the raw variance,
+the product of $w_g^\top Rw_g/\lVert w_g\rVert^2$ and
+$(n-\mathrm{rank}(Q))/\operatorname{tr}(PR)$. The constant fit still
+supplies the effect estimates. Multiplying its standard errors by
+$\sqrt{s_g/c}$ makes their squared Wald statistics agree with Equation (6).
+This needs no further genotype pass or linear solve. Estimating pairs is
+outside this operation.
+
+This experimental option uses a retrospective argument related to
+[MASTOR](https://pmc.ncbi.nlm.nih.gov/articles/PMC3644644/). The chi-square
+reference is approximate. The full-panel variance fit can depend on the
+marker. Residual ancestry, omitted pairs, LD with causal markers and
+misspecified genotype covariance can violate the assumptions. Even well
+calibrated null p-values do not establish unbiased effects. See the
+[validation](../benchmarks/results/20261228-retrospective/README.md).
+
 ## Other analyses
 
 - **GxE**: the 1-df interaction test is conditional on the SNP main effect,

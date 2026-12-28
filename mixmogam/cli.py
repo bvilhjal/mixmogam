@@ -16,9 +16,11 @@ byte-identical to the one the same call in Python writes.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import warnings
 from typing import Optional, Sequence
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -48,14 +50,29 @@ def _read_genotypes(args):
     outputs = [getattr(args, key, None) for key in ("out", "save_step1")]
     if any(outputs):
         inputs = list(_genotype_files(prefix, fmt, args.sample))
-        inputs.extend(getattr(args, key) for key in ("pheno", "covar", "weights") if getattr(args, key, None))
+        for key in ("pheno", "covar", "weights", "model_snps_include", "kinship_variants"):
+            if getattr(args, key, None):
+                inputs.append(getattr(args, key))
+        model = getattr(args, "model_snps", None)
+        if model not in (None, "auto", "hm3"):
+            inputs.append(model)
+        if model == "hm3" or getattr(args, "hm3_command", None) == "match":
+            from mixmogam._hm3 import resolve_hm3_map
+            inputs.append(resolve_hm3_map(args.hm3_map if model == "hm3" else args.map))
+        rel = getattr(args, "relatedness", None)
+        if rel not in (None, "auto"):
+            if rel.endswith(".grm.sp") or os.path.exists(rel + ".grm.sp"):
+                base = rel.removesuffix(".grm.sp")
+                inputs.extend([base + ".grm.sp", base + ".grm.id"])
+            else:
+                inputs.append(rel)
         _check_destinations([dest for dest in outputs if dest], inputs=inputs)
     return _read(prefix, fmt, args.packed, args.mmap, args.hard_call_threshold, args.sample)
 
 
 def _parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="mixmogam", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="mixmogam",
+                                 description="Run mixed-model association scans and work with saved HRATT fits.")
     ap.add_argument("--version", action="version", version=f"mixmogam {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
@@ -82,10 +99,14 @@ def _parser() -> argparse.ArgumentParser:
                       help="auto: exact up to 5000 samples, bolt-inf above (hratt when "
                            "--trait, --weights, --stage1, --model-snps, --save-step1 or "
                            "--relatedness is given); default auto")
+    gwas.add_argument("--denominator", choices=("retrospective",),
+                      help="experimental LOCO calibration for quantitative traits with explicit "
+                           "--method bolt-inf. Include ancestry covariates and supply "
+                           "--relatedness FILE for close relatives")
     gwas.add_argument("--trait", choices=("quantitative", "binary"),
-                      help="binary needs --method hratt and 0/1 outcomes")
-    gwas.add_argument("--binary-coding", choices=("0/1", "1/2"), default="0/1",
-                      help="binary outcome coding; 1/2 means PLINK control/case, with 0/-9 missing")
+                      help="trait type for hratt only")
+    gwas.add_argument("--binary-coding", choices=("0/1", "1/2"),
+                      help="binary outcome coding (default 0/1). PLINK uses 1/2 for control/case and 0/-9 for missing")
     gwas.add_argument("--stage1", default=None,
                       choices=("enet", "ldpred3-inf", "ldpred3-lassosum2", "auto"),
                       help="hratt stage-1 whole-genome predictor (default enet); "
@@ -132,9 +153,9 @@ def _parser() -> argparse.ArgumentParser:
                       help="--model-snps-stream auto: stream when the subset needs more than GB "
                            "gigabytes (n k / 4 bytes; default 8 GiB)")
     gwas.add_argument("--relatedness", metavar="FILE|auto",
-                      help="hratt: close relatives for the kappa_g correction: a KING / PLINK 2 .kin0 "
-                           "table, a GCTA sparse GRM prefix (.grm.sp + .grm.id), or 'auto' (KING-robust "
-                           "on common non-model variants, n <= 50,000)")
+                      help="supply a KING / PLINK 2 .kin0 table or GCTA sparse GRM prefix "
+                           "(.grm.sp + .grm.id) for hratt or bolt-inf --denominator retrospective. "
+                           "Only hratt accepts 'auto' (KING-robust on common non-model variants, n <= 50,000)")
     gwas.add_argument("--relatedness-threshold", type=float, metavar="PHI",
                       help="--relatedness: keep pairs with KING kinship > PHI (default 0.025; 'auto' "
                            "raises it to 4 x the KING noise SD)")
@@ -142,9 +163,8 @@ def _parser() -> argparse.ArgumentParser:
                       help="hratt: kappa (default with --relatedness), lambda (default without), none, "
                            "or gls (sparse family covariance, opt-in, unweighted quantitative)")
     gwas.add_argument("--kinship-variants", metavar="FILE",
-                      help="--relatedness FILE: IDs of the variants the kinship was estimated on "
-                           "(one per line, e.g. PLINK .prune.in); warns when more than 10%% are "
-                           "stage-1 model SNPs")
+                      help="variant IDs used for hratt --relatedness FILE (one per line, e.g. PLINK "
+                           ".prune.in). Warns when more than 10%% are stage-1 model SNPs")
     gwas.add_argument("--thin-min-maf", type=float, help="--model-snps auto: MAF threshold (default 0.01)")
     gwas.add_argument("--thin-max-r2", type=float, help="--model-snps auto: r2 threshold (default 0.5)")
     gwas.add_argument("--thin-window-kb", type=float, help="--model-snps auto: window in kb (default 100)")
@@ -164,7 +184,8 @@ def _parser() -> argparse.ArgumentParser:
                            "Rust backend (build it with 'python -m pip install ./native'; needs an "
                            "x86-64 CPU with AVX2 and FMA). Results agree with the default sweeps "
                            "to rounding. HRATT can use --n-threads for Rust sweeps without Numba")
-    gwas.add_argument("--max-loco-groups", type=int, default=25)
+    gwas.add_argument("--max-loco-groups", type=int, default=25,
+                      help="merge consecutive chromosomes above this many LOCO groups (default 25)")
     gwas.add_argument("--out", "-o", help="summary-statistic .csv or .tsv (optional .gz); "
                                            "required unless --save-step1 is given")
     gwas.add_argument("--chunk-mb", type=float,
@@ -238,7 +259,8 @@ def _parser() -> argparse.ArgumentParser:
     _genotype_args(h_match)
     h_match.add_argument("--map", help="hm3-ldpred3 (default), hm3-ldpred2, or a map written by "
                                        "'mixmogam hm3 build'")
-    h_match.add_argument("--build", default="auto", choices=("auto", "GRCh37", "GRCh38", "rsid"))
+    h_match.add_argument("--build", default="auto", choices=("auto", "GRCh37", "GRCh38", "rsid"),
+                         help="coordinate build for matching (default auto), or rsid for IDs only")
     h_match.add_argument("--min-maf", type=float, default=0.01,
                          help="drop matches at or below this sample MAF (default 0.01; 0 keeps all)")
     h_match.add_argument("--out", "-o", help="write the matched variant IDs, one per line")
@@ -295,6 +317,19 @@ def _cmd_gwas(args) -> int:
     from mixmogam.io.phenofile import read_phenotypes
     from mixmogam.pca import principal_components
 
+    if args.method == "bolt-inf" and args.relatedness is not None and args.denominator is None:
+        raise ValueError("--method bolt-inf accepts --relatedness only with --denominator retrospective")
+    if args.denominator is not None:
+        if args.method != "bolt-inf":
+            raise ValueError("--denominator retrospective requires explicit --method bolt-inf")
+        if args.relatedness == "auto":
+            raise ValueError("--relatedness auto requires hratt. Supply an external .kin0 or .grm.sp file")
+        if args.relatedness_threshold is not None and args.relatedness is None:
+            raise ValueError("--relatedness-threshold needs --relatedness FILE")
+        for key in ("trait", "binary_coding", "weights", "stage1", "model_snps", "model_snps_stream",
+                    "relatedness_correction", "kinship_variants"):
+            if getattr(args, key) is not None:
+                raise ValueError(f"--{key.replace('_', '-')} requires --method hratt")
     if args.chunk_mb is not None:
         if args.save_step1 is None or args.out is None:
             raise ValueError("--chunk-mb on gwas applies to --save-step1 with --out")
@@ -365,8 +400,8 @@ def _cmd_gwas(args) -> int:
 
     method = args.method
     if method == "auto":
-        # --trait, --weights, --stage1, --model-snps and --relatedness
-        # are HRATT-only options, so they move auto to hratt (the
+        # Without an explicit method, --trait, --weights, --stage1,
+        # --model-snps and --relatedness move auto to hratt (the
         # Python API raises TypeError for them with method="auto"
         # instead). --relatedness-threshold, --relatedness-correction
         # and --kinship-variants are used only with a relatedness
@@ -379,6 +414,8 @@ def _cmd_gwas(args) -> int:
         else:
             method = "exact" if y.size <= EXACT_N_AUTO else "bolt-inf"
     kwargs = {}
+    if args.denominator is not None:
+        kwargs["denominator"] = args.denominator
     if method in ("exact", "hratt"):
         kwargs["n_threads"] = args.n_threads
     elif args.n_threads != 1:
@@ -405,6 +442,8 @@ def _cmd_gwas(args) -> int:
         kwargs["stage1"] = args.stage1
     if w is not None:
         kwargs["sample_weights"] = w
+    if args.thin_window_kb is not None and not np.isfinite(args.thin_window_kb * 1000):
+        raise ValueError("--thin-window-kb must be finite in base pairs")
     thin = {"min_maf": args.thin_min_maf, "max_r2": args.thin_max_r2,
             "window_bp": None if args.thin_window_kb is None else int(round(args.thin_window_kb * 1000)),
             "ld_samples": args.thin_ld_samples, "ld_seed": args.thin_ld_seed,
@@ -527,11 +566,17 @@ def _cmd_gwas(args) -> int:
     if args.save_step1 is None:
         result.write_csv(args.out)
         count, n = len(result), result.n
-        backend = " (Rust sweeps)" if result.extra.get("sweep_backend") == "rust" else ""
+        detail = " (Rust sweeps)" if result.extra.get("sweep_backend") == "rust" else ""
+        if args.denominator is not None:
+            # CSV stores the test results but omits scalar fit diagnostics.
+            rel = result.extra.get("relatedness")
+            pairs = ("assuming unrelated samples" if rel is None else
+                     f"retained pairs={rel['n_pairs']:,}, excluded during ID alignment={rel['dropped_pairs']:,}")
+            detail = f" (experimental bolt-inf {args.denominator} denominator, {pairs})"
     else:
         count, n = summary["variants"], step1.n
-        backend = ""
-    print(f"wrote {count} variants for {n} samples to {args.out}{backend}")
+        detail = ""
+    print(f"wrote {count} variants for {n} samples to {args.out}{detail}")
     return 0
 
 
@@ -563,7 +608,7 @@ def _cmd_step2(args) -> int:
                 yield from iter_bgen_dosages(path, sample_path=args.sample,
                                             chunk_bytes=args.chunk_mb * 1024**2)
             elif fmt == "pgen":
-                yield prefix + ".pgen"
+                yield _genotype_files(prefix, fmt)[0]
             else:
                 yield from iter_genotypes(path, format=fmt, packed=args.packed,
                                           mmap=args.mmap, chunk_bytes=args.chunk_mb * 1024**2,
@@ -595,9 +640,13 @@ def _cmd_hm3(args) -> int:
             print(f"{k}: {v}")
         return 0
     if args.hm3_command == "build":
-        out = _hm3.build_hm3_map(args.input, args.out, name=args.name, source=args.source,
+        from mixmogam.steps import _check_destinations
+
+        dest = args.out if args.out.endswith(".npz") else args.out + ".npz"
+        _check_destinations([dest], inputs=[args.input])
+        out = _hm3.build_hm3_map(args.input, dest, name=args.name, source=args.source,
                                  licence=args.licence, require_rsid=args.require_rsid)
-        print(f"wrote {out['n']:,} variants to {args.out} ({out['skipped']:,} rows skipped, "
+        print(f"wrote {out['n']:,} variants to {dest} ({out['skipped']:,} rows skipped, "
               f"{out['no_grch38']:,} without a GRCh38 position, {out['no_rsid']:,} without an "
               f"rsID, {out['duplicated_rsids']:,} duplicated rsIDs)")
         return 0
@@ -615,10 +664,12 @@ def _cmd_hm3(args) -> int:
 def _cmd_plot(args) -> int:
     from mixmogam.plotting import plot_manhattan, plot_qq
     from mixmogam.results import GwasResult
+    from mixmogam.steps import _check_destinations
 
-    result = GwasResult.read_csv(args.infile)
     manhattan = f"{args.out_prefix}_manhattan.png"
     qq = f"{args.out_prefix}_qq.png"
+    _check_destinations([manhattan, qq], inputs=[args.infile])
+    result = GwasResult.read_csv(args.infile)
     plot_manhattan(result, bonferroni=not args.no_threshold, alpha=args.alpha,
                    suggestive=args.suggestive if args.suggestive > 0 else None,
                    label_top=args.label_top, title=args.title, savepath=manhattan)
@@ -643,7 +694,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.command == "step2":
             return _cmd_step2(args)
         return _cmd_gwas(args)
-    except (ValueError, KeyError, OSError, TypeError, ImportError, ConvergenceError) as exc:
+    except (ValueError, KeyError, OSError, TypeError, ImportError, BadZipFile, OverflowError,
+            ConvergenceError) as exc:
         print(f"mixmogam: error: {exc}", file=sys.stderr)
         return 2
 

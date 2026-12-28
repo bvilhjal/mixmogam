@@ -9,11 +9,7 @@ from mixmogam._loco import LocoGenotypes
 from mixmogam.genotypes import Genotypes
 
 
-def _require_threads(n_threads):
-    numba = pytest.importorskip("numba")
-    if numba.config.NUMBA_NUM_THREADS < n_threads:
-        pytest.skip(f"requires NUMBA_NUM_THREADS >= {n_threads} before Python starts")
-    return numba
+from tests._helpers import require_numba_threads as _require_threads
 
 
 @pytest.mark.parametrize("n_threads", [1, 2, 4])
@@ -114,7 +110,8 @@ def _assert_fit_equal(actual, expected):
 @pytest.mark.parametrize("prior_type", [_vb.PRIOR_MIXTURE, _vb.PRIOR_ENET])
 @pytest.mark.parametrize("cache_bytes", [0, 10**8])
 def test_parallel_fits_match_serial_folds_loco_and_cached_reuse(phensim_problem, dtype, prior_type, cache_bytes):
-    numba = _require_threads(4)
+    _require_threads(4)
+    numba = pytest.importorskip("numba")
     gt, groups, Q, folds, Y = phensim_problem
     lg = LocoGenotypes(gt, groups, Q, block=173, dtype=dtype)
     serial = _vb.VBEngine(lg, folds=folds, gram_cache_bytes=cache_bytes)
@@ -162,7 +159,8 @@ def test_parallel_zero_genetic_scale_is_point_mass(phensim_problem, prior_type):
 
 
 def test_parallel_failure_restores_callers_thread_mask(phensim_problem, monkeypatch):
-    numba = _require_threads(4)
+    _require_threads(4)
+    numba = pytest.importorskip("numba")
     gt, groups, Q, _, Y = phensim_problem
     engine = _vb.VBEngine(LocoGenotypes(gt, groups, Q, block=173), n_threads=4)
 
@@ -259,7 +257,8 @@ def _record_blocktime(monkeypatch, get):
 
 @pytest.mark.parametrize("previous", [0, 5])
 def test_parallel_fits_spin_openmp_workers_with_identical_results(phensim_problem, monkeypatch, previous):
-    numba = _require_threads(2)
+    _require_threads(2)
+    numba = pytest.importorskip("numba")
     get, put = _real_blocktime(numba, monkeypatch)
     gt, groups, Q, folds, Y = phensim_problem
     lg = LocoGenotypes(gt, groups, Q, block=173)
@@ -290,7 +289,8 @@ def test_parallel_fits_spin_openmp_workers_with_identical_results(phensim_proble
 
 def test_spinning_is_scoped_to_the_fitting_thread_and_restored_on_failure(phensim_problem, monkeypatch):
     import threading
-    numba = _require_threads(2)
+    _require_threads(2)
+    numba = pytest.importorskip("numba")
     get, put = _real_blocktime(numba, monkeypatch)
     gt, groups, Q, _, Y = phensim_problem
     lg = LocoGenotypes(gt, groups, Q, block=173)
@@ -329,7 +329,8 @@ def test_spinning_is_scoped_to_the_fitting_thread_and_restored_on_failure(phensi
 
 
 def test_single_column_retains_serial_kernels(phensim_problem, monkeypatch):
-    numba = _require_threads(2)
+    _require_threads(2)
+    numba = pytest.importorskip("numba")
     gt, groups, Q, _, Y = phensim_problem
     lg = LocoGenotypes(gt, groups, Q, block=173)
 
@@ -353,7 +354,8 @@ def test_invalid_threads_fail_before_genotype_access(n_threads):
 
 
 def test_numba_thread_limit_is_validated_before_genotype_access():
-    numba = _require_threads(1)
+    _require_threads(1)
+    numba = pytest.importorskip("numba")
     requested = numba.config.NUMBA_NUM_THREADS + 1
     with pytest.raises(ValueError, match="Numba thread limit"):
         _vb.VBEngine(object(), n_threads=requested)
@@ -484,7 +486,8 @@ def test_large_gemm_dispatch_preserves_fit_and_reuses_one_pool(phensim_problem, 
 
 def test_large_gemm_failure_joins_workers_and_restores_thread_controls(phensim_problem, monkeypatch):
     import threading
-    numba = _require_threads(4)
+    _require_threads(4)
+    numba = pytest.importorskip("numba")
     control = pytest.importorskip("threadpoolctl")
     gt, groups, Q, _, Y = phensim_problem
     engine = _vb.VBEngine(LocoGenotypes(gt, groups, Q, block=173), n_threads=4)

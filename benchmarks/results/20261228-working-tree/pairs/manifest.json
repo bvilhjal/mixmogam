@@ -1,0 +1,212 @@
+{
+  "python": "3.14.6 | packaged by conda-forge | (main, Jul 24 2026, 16:05:26) [Clang 20.1.8 ]",
+  "python_executable": "$HOME/anaconda3/envs/ldpred3-accelerate/bin/python",
+  "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "numpy": "2.4.6",
+  "scipy": "1.18.0",
+  "threads": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1",
+    "NUMBA_NUM_THREADS": "1"
+  },
+  "load_average": [
+    2.50390625,
+    3.22802734375,
+    2.705078125
+  ],
+  "numba": "0.66.0",
+  "numba_threads": 1,
+  "mixmogam": "2.3.0.dev13",
+  "mixmogam_path": "$HOME/REPOS/mixmogam/mixmogam/__init__.py",
+  "phensim": "1.2.0",
+  "phensim_path": "$HOME/REPOS/phensim/phensim/__init__.py",
+  "phensim_git": null,
+  "command": [
+    "benchmarks/revision_pairs.py",
+    "--before",
+    "/Volumes/LDBENCH/mixmogam-20261228/before",
+    "--after",
+    "/Volumes/LDBENCH/mixmogam-20261228/after",
+    "--out",
+    "/Volumes/LDBENCH/mixmogam-20261228/revision-pairs",
+    "--max-load",
+    "5"
+  ],
+  "sources": {
+    "before": {
+      "original_root": "/Volumes/LDBENCH/mixmogam-20261228/before",
+      "snapshot": "/Volumes/LDBENCH/mixmogam-20261228/revision-pairs/before",
+      "snapshot_dir": "/Volumes/LDBENCH/mixmogam-20261228/revision-pairs/before",
+      "mode": "copy",
+      "commit": null,
+      "git": null,
+      "sha256": {
+        "mixmogam/__init__.py": "f1a37929cacf585a8cb836467cae113fae88fbd6f5445bfaa7242b5a2f0cb0d1",
+        "mixmogam/__main__.py": "d0984dc3646da29d1c706ba1c849c9deacc2a3ea27e65bfc2d8d7e62a932f450",
+        "mixmogam/_binary.py": "6458fbb2cee98cdb713d314acf3aae80a0de79ea4dff2d56a1d22e8351ea2824",
+        "mixmogam/_cg.py": "49c3b88c09aad54bcb99b06dd0ec4f174b856e9b54ee0ef59dae9d07316f6dbc",
+        "mixmogam/_chol.py": "8a03785f663a45fbb0def940ac2e4f757ce1814531bf6e5b50a178367843d624",
+        "mixmogam/_fast.py": "7e327104770b562536d1bbd98609c1ff3dbd3e9f6c0e6beaf02a07dad6f6f737",
+        "mixmogam/_he.py": "857c7bff681cd2ec0ff618bf06451b5c6b3b6b5d1283551f2c2bd78802e4bbe7",
+        "mixmogam/_hm3.py": "77071936b8f27e0687df043dd8cd90c43ccd0b87cd98a20d6d6d333d771332e1",
+        "mixmogam/_ld8.py": "e35986a57267d16d7f90e4bbaf33692229450f4af50fdabe359ea6204823e79e",
+        "mixmogam/_loco.py": "5f38aff83d5662e69f799820d204f22436785beebbd51fbf3bacfb9f37cb09c4",
+        "mixmogam/_packed.py": "964df88bcf9d47ba93e04c3b671c91dfb41cd07442f0796bdc9b57cc8e5a5208",
+        "mixmogam/_pgen_score.py": "aa97eff073f8813e28c30130a7f9d085f8792c01a8b91dff5cda48e1ee7cbcd8",
+        "mixmogam/_relatedness.py": "d00754a76ab16c7a6fc66efc68d532c366610620f1579aa049ea61ba816b70fc",
+        "mixmogam/_rust.py": "9d2e6ed1a3e737087a34c871287309236414cb03504cf86a85a8dab0d2f13721",
+        "mixmogam/_slq.py": "9d480404484eab7ffa4c3bfa1aceb5fd4b5f95a4eeb799a9398637d5de2989e2",
+        "mixmogam/_spa.py": "ba5a0acb01c2940e8733ae546b0921baa58467c35e7b7443f5edf01f66e9f489",
+        "mixmogam/_standardize.py": "7c5c066338e0cecdd7e1d0c80c6bd5307c74c623fd1eb6d17ea08e46c0622309",
+        "mixmogam/_stream.py": "1ff5d09a11554c15a630e5a08da4dbe1d40a66403e469910d10ac1478c212891",
+        "mixmogam/_thin.py": "e8136db3affa117191e138dcec390b81a277909c4e02956f84247d91ba7eed7e",
+        "mixmogam/_vb.py": "13efb2053f564a88c0ae968ad7dcd7cc557807f31d13094fdbbaf487a658651c",
+        "mixmogam/association.py": "d6e3efff6b12f4ccd73252e93a051b5ad6bfb38ec61d9010f0d21644a27c2ada",
+        "mixmogam/cli.py": "e5dbc003058cd525bdc2aebe821f80e8545d5c215af633f4d81373433218a705",
+        "mixmogam/genotypes.py": "006aba64bb0edae29f1121d5f19e5fec073ed748854791730a42524909879b1b",
+        "mixmogam/io/__init__.py": "d44ec0c50436cde4b94eefb6663cbb2032b3114bb1b99637f2de702c0156c8a3",
+        "mixmogam/io/_hardcalls.py": "ea47483c65fe3221dd7621f69c96bc07fd614e6a789c616847a84da7783ad81f",
+        "mixmogam/io/bgen.py": "223463eb6188cf63d321fc65135886ff38e786fb9bfb17eb2a9a92fa1bbd6fa7",
+        "mixmogam/io/covariates.py": "3470064bb72fee6e9ea8e3e21c67432bc05afe9bf4e8c9334a09207e27ab2792",
+        "mixmogam/io/eigenstrat.py": "aa6ab66145d4d34c09a8b80d1b0889f27925908a6c9c10b0d4d6bdb7f1568d2b",
+        "mixmogam/io/hdf5.py": "1b632d8bf51dcd758bd2e7e625c3b98b7d4ce9bcf65fc44fb36d1b3da110eccd",
+        "mixmogam/io/pgen.py": "6f4a7da9515838ba21d072adbf13da8ecaa0580b76412aae8782b5e5f9937267",
+        "mixmogam/io/phenofile.py": "2eccc0c1ed602de117bd36383360ef3ed79471a1bb346ffc542ce4eb6e9a834f",
+        "mixmogam/io/plink.py": "99d9131aa0f5d3563d61b641568a91e7375181d74a882b5528025795336d85e6",
+        "mixmogam/io/regmap.py": "06b11378ae821710c3ab765f46870f031266082449f493ceb5fef3e76b21efaa",
+        "mixmogam/io/vcf.py": "53c7e2ed36ac18a96081a7d06043fc8f435c1f076894dd93be91c5e8f14085c1",
+        "mixmogam/kinship.py": "980db8ebda5e0ff63a601f48e3d88919eade73b870680c53f039affca490fcf7",
+        "mixmogam/ldscore.py": "eed83d7de9a75365f0c025a098f851f532cd47027346cbd09cc27d99b3d9aad1",
+        "mixmogam/lmm.py": "cd13f0657f09269369f59e79863af76f79b0ce0b88f59215b110831b39632fb1",
+        "mixmogam/pca.py": "603456ea22a8f562ed0738a3fd5d92dccc5db679490595cecddf15ed79792b75",
+        "mixmogam/phenotypes.py": "316f7fcbed889560b5357e441c57f87824c6e2a2fde6aeb30cccf5696c8fce63",
+        "mixmogam/plotting.py": "ed7312f2c6a9277e69c6df522f32b97dedb7a2d6d335c0b7e70a2c40d427adda",
+        "mixmogam/results.py": "b31e29eaa2df116612373de334e1640bab655d3334dd050493e1c36ab94c326c",
+        "mixmogam/scan.py": "6f22eabc93743c85dbc0a3df949f36dbbbadf5d55d1b86a08631e6cabe633e11",
+        "mixmogam/simulate.py": "2198016a75ea4c2c3e28818ac60c38a15c3b7118e920886ea641d673a2b2df68",
+        "mixmogam/stage1.py": "e41b975e6b742f6046583ba72013c9166a826a89de8b7f6a264428d80fce2e12",
+        "mixmogam/steps.py": "0e77b591666c525ad824c40d5511ebf322dd0b10feb626ecc598749480b17080",
+        "mixmogam/stepwise.py": "947b943fc3a68e95f0b4b66d2140db9f4ffa387bc6ddd1dc511d903939fb8fc7",
+        "mixmogam/twostep.py": "c86c5e5544318b63096599464c53849aaa0dd16bf20f9131fe4b39f2c83a1c2c"
+      }
+    },
+    "after": {
+      "original_root": "/Volumes/LDBENCH/mixmogam-20261228/after",
+      "snapshot": "/Volumes/LDBENCH/mixmogam-20261228/revision-pairs/after",
+      "snapshot_dir": "/Volumes/LDBENCH/mixmogam-20261228/revision-pairs/after",
+      "mode": "copy",
+      "commit": null,
+      "git": null,
+      "sha256": {
+        "mixmogam/__init__.py": "f1a37929cacf585a8cb836467cae113fae88fbd6f5445bfaa7242b5a2f0cb0d1",
+        "mixmogam/__main__.py": "d0984dc3646da29d1c706ba1c849c9deacc2a3ea27e65bfc2d8d7e62a932f450",
+        "mixmogam/_binary.py": "a12386e5befb57c5574c95a2c30ca1e058c73eefcad897be7500c55eb34926bf",
+        "mixmogam/_cg.py": "d6f0324592ac7cd80d661470f8423408301a083bf3d2d03f52f44d6830a19888",
+        "mixmogam/_chol.py": "95ea32f70bbc3c5d0e62776aa64e8582f246f81d7a38fe2eece9c0d7e36c946c",
+        "mixmogam/_fast.py": "d4fc8722dcbd085bba6c7c036ef0c4e101f915d2b0b1a3bc8850b44c86849f31",
+        "mixmogam/_he.py": "857c7bff681cd2ec0ff618bf06451b5c6b3b6b5d1283551f2c2bd78802e4bbe7",
+        "mixmogam/_hm3.py": "bbf75881fe8833925b70f1502ca2d696f802830877696b5c653885cf5f918ae0",
+        "mixmogam/_ld8.py": "94c5dd56be0515d9939325dc31de2e3bdd7518f372b7c27d84ddef4859bb8fe2",
+        "mixmogam/_loco.py": "5f38aff83d5662e69f799820d204f22436785beebbd51fbf3bacfb9f37cb09c4",
+        "mixmogam/_packed.py": "d4b090b9ea92443fa672576698fb4d25db45ab2424b8649ee0e5e4642c1c5335",
+        "mixmogam/_pgen_score.py": "aa97eff073f8813e28c30130a7f9d085f8792c01a8b91dff5cda48e1ee7cbcd8",
+        "mixmogam/_relatedness.py": "948660b965320405dd560a4d91f952ee2e67f84b704c73c37ae5c885fb8e1b7f",
+        "mixmogam/_rust.py": "bd090c11d2aeda8be10294dafe41dd0f947772b3ab8bc78bf40d000b533ccf07",
+        "mixmogam/_slq.py": "9d480404484eab7ffa4c3bfa1aceb5fd4b5f95a4eeb799a9398637d5de2989e2",
+        "mixmogam/_spa.py": "ba5a0acb01c2940e8733ae546b0921baa58467c35e7b7443f5edf01f66e9f489",
+        "mixmogam/_standardize.py": "570690afb49bba28cc61c4f0b82001469ba6e2e51f99ddbcdb9ab758e7e414a4",
+        "mixmogam/_stream.py": "ca487b0a16db329324ceb7a216c40cf191251569fe228c9f9c6753c6a7dfd0ae",
+        "mixmogam/_thin.py": "0aeeaf7ef03ed070c742976b39b552d8a59436369a0b6fafce6083126576f90b",
+        "mixmogam/_vb.py": "e4d147369b651098e9f3cf5df2635c09e45c9fd6517ea6a91ed350c3206a4672",
+        "mixmogam/association.py": "6519691533a3c331eaac8c32dea5c8afa1da60bf0207d199e31b6e34d34c341b",
+        "mixmogam/cli.py": "1e47ccb2a6ca97482f5916270e811600a2f51138b9d93df2c4c5708bad682b72",
+        "mixmogam/genotypes.py": "98ee3cacb5a814fb06d3e53e0373e977343832fbd051b8e114b1084f9ff2db6f",
+        "mixmogam/io/__init__.py": "bc3841b91058c58d773be83f068a9a04a1063aa29c6f5a8929462066b1e084c8",
+        "mixmogam/io/_hardcalls.py": "ea47483c65fe3221dd7621f69c96bc07fd614e6a789c616847a84da7783ad81f",
+        "mixmogam/io/bgen.py": "bd7b31861416db06b1c27b35c1b47f91bd8d79156bdf3e87d02a0680ec6e3aab",
+        "mixmogam/io/covariates.py": "b4a9424261cda1914039e77881297a6f9f120ace8f793025839e959724919ad3",
+        "mixmogam/io/eigenstrat.py": "2edbf19cda8bfe3cd618822dc66d6cca3de20e9f5dbccc38a1d7aada686d0083",
+        "mixmogam/io/hdf5.py": "28db12127a1954c00be36c6af42595e315d0b939fc0f719f78ef04cc18b96038",
+        "mixmogam/io/pgen.py": "fab44691da621458aabc3a2882c10c9e12308c87111fcdddf10fe1ee8fce88dc",
+        "mixmogam/io/phenofile.py": "7bcbce22509a295437ce8fe1124d8eaa084609ee980c6ef048af860b3b71af19",
+        "mixmogam/io/plink.py": "effb2e47ff28d8bad205dd6277e00e41eae91d0aab02b3799067f0f68a6b9b62",
+        "mixmogam/io/regmap.py": "420f9bee23c761bf8c44d53f792324a382542129c9b3945ce75d8dcf5850b16e",
+        "mixmogam/io/vcf.py": "53c7e2ed36ac18a96081a7d06043fc8f435c1f076894dd93be91c5e8f14085c1",
+        "mixmogam/kinship.py": "5d0965ca8b3739726c89db74ffef1f365335e81a00cda3f67455b1c1f49f2c4e",
+        "mixmogam/ldscore.py": "102cf99b1062e752b8a6715da5c9b2546ed1f59874a7ee738feea1855a088f9e",
+        "mixmogam/lmm.py": "42537610f432442e6ec69af4343984bbd07b3c51af644fb5cfca78a9cc4c0bc8",
+        "mixmogam/pca.py": "69ef442faaec251574ae9855f29c2598a17e9a657969c1fb3e46aef2630f5d8d",
+        "mixmogam/phenotypes.py": "bc7a85cd073553cf4c51d5821cfbc69e49a084a25ed064a1c3401dd3566c8e84",
+        "mixmogam/plotting.py": "23230a8b5cc5d38db365219d64caf793cb7761370085fd71d64350b8e56a04cc",
+        "mixmogam/results.py": "a986a9596cb2e2f357f6bd75d589afdbe5c15b68dbaae5c5cebc7b60b7be6c03",
+        "mixmogam/scan.py": "a61f1acda6a09c6b8e005bc9508938c6d430228c626314c422bfa8fa780e7a51",
+        "mixmogam/simulate.py": "2198016a75ea4c2c3e28818ac60c38a15c3b7118e920886ea641d673a2b2df68",
+        "mixmogam/stage1.py": "232d0b28d457ebc623d6abaacad9866da759b4318e872f7f367cc3bc367d75e4",
+        "mixmogam/steps.py": "3a71ab8d9e79c258a15422bc2de88e39e07c93f7ee987bfddef7bf171137f3b7",
+        "mixmogam/stepwise.py": "947b943fc3a68e95f0b4b66d2140db9f4ffa387bc6ddd1dc511d903939fb8fc7",
+        "mixmogam/twostep.py": "f07509c0a40ff2b3ae6c29a61720625891a87d15dd8135563ff9eac384ea4b23"
+      }
+    }
+  },
+  "cells": {
+    "binary": [
+      512,
+      4096,
+      8
+    ],
+    "complete": [
+      512,
+      4096,
+      8
+    ],
+    "hratt-he": [
+      1024,
+      4096,
+      8
+    ],
+    "packed": [
+      2048,
+      8192,
+      8
+    ],
+    "spectral": [
+      512,
+      4096,
+      8
+    ],
+    "exact-384": [
+      384,
+      2048,
+      4
+    ],
+    "exact-768": [
+      768,
+      2048,
+      4
+    ],
+    "exact-1536": [
+      1536,
+      2048,
+      4
+    ]
+  },
+  "inputs": {
+    "panel-512-4096-8.npz": "e51665ca82418dafde1262193fe16bbf33de4f2ff8665a4d3460a6b979d56a6f",
+    "panel-1024-4096-8.npz": "0310bb19070217f3498be6b36c8a08134566f9efb7d55c6b8c7f1b3cf2b89f86",
+    "panel-2048-8192-8.npz": "1d32ac2fc228264eb15309ee79de1b695cb673a6e97bb1d90b768a57837dacd4",
+    "panel-384-2048-4.npz": "d6d8a0c69b46b9049ed83d9f74bf057adfd5e16f8edf0ae8d8a54119ea96e0a5",
+    "panel-768-2048-4.npz": "ed6a3bf04b61f0741a2c47fec053445de08234731b9387280ae9c9e907cd9f40",
+    "panel-1536-2048-4.npz": "37af30c9f66a31cecd0d36f51d289483ed443c499058433e61063bbe040c48c4"
+  },
+  "host": "benchmark-host",
+  "cores": 10,
+  "power": {
+    "battery": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=39977059)\t100%; charged; 0:00 remaining present: true\n",
+    "settings": "Battery Power:\n Sleep On Power Button 1\n lowpowermode         0\n standby              1\n ttyskeepawake        1\n hibernatemode        3\n powernap             1\n hibernatefile        /var/vm/sleepimage\n displaysleep         10\n womp                 0\n networkoversleep     0\n sleep                1\n lessbright           1\n tcpkeepalive         1\n disksleep            10\nAC Power:\n Sleep On Power Button 1\n lowpowermode         0\n standby              1\n ttyskeepawake        1\n hibernatemode        3\n powernap             1\n hibernatefile        /var/vm/sleepimage\n displaysleep         60\n womp                 1\n networkoversleep     0\n sleep                0\n tcpkeepalive         1\n disksleep            10\n"
+  },
+  "repeats": 5,
+  "plan_sha256": "5d1eb9507da48fb4d54e5d104e6d0b7e348a77aec979674ecdc825d8253032cc"
+}

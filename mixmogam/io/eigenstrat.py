@@ -6,6 +6,7 @@ import numpy as np
 
 from mixmogam.genotypes import Genotypes, MISSING
 from mixmogam.io.plink import _chromosomes
+from . import _primary_file
 
 __all__ = ["read_eigenstrat"]
 
@@ -16,11 +17,12 @@ def read_eigenstrat(prefix: str) -> Genotypes:
     Returns sample-major genotypes counting the reference allele (column
     five of .snp). Optional allele columns and chromosome labels are kept.
     """
-    with open(f"{prefix}.ind") as fh:
+    prefix, geno = _primary_file(prefix, ".geno")
+    with open(f"{prefix}.ind", encoding="utf-8") as fh:
         samples = [line.split()[0] for line in fh if line.strip()]
     chrom_l, rs_l, pos_l = [], [], []
     a1, a2 = [], []
-    with open(f"{prefix}.snp") as fh:
+    with open(f"{prefix}.snp", encoding="utf-8") as fh:
         for line in fh:
             parts = line.split()
             if not parts:
@@ -41,7 +43,7 @@ def read_eigenstrat(prefix: str) -> Genotypes:
     # SNP metadata already gives the allocation size. Holding every text
     # row as well would double the panel's resident memory while loading.
     count = 0
-    with open(f"{prefix}.geno") as fh:
+    with open(geno, encoding="utf-8") as fh:
         for j, line in enumerate(fh):
             if j >= m:
                 raise ValueError("geno has more variants than snp")

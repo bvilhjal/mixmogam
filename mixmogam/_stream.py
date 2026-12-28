@@ -69,6 +69,14 @@ class _PrefetchState:
 
 
 def _prefetch_loop(st: _PrefetchState) -> None:
+    try:
+        if callable(getattr(os, "preadv", None)):
+            _prefetch_reads(st)
+    finally:
+        os.close(st.fd)
+
+
+def _prefetch_reads(st: _PrefetchState) -> None:
     buf = memoryview(bytearray(st.chunk))
     while True:
         with st.cv:
@@ -93,15 +101,10 @@ def _prefetch_loop(st: _PrefetchState) -> None:
                     st.target = st.pos
 
 
-def _prefetch_stop(st: _PrefetchState, close_fd: bool) -> None:
+def _prefetch_stop(st: _PrefetchState) -> None:
     with st.cv:
         st.stop = True
         st.cv.notify_all()
-    if close_fd:
-        try:
-            os.close(st.fd)
-        except OSError:
-            pass
 
 
 class Prefetcher:
@@ -114,15 +117,22 @@ class Prefetcher:
     hits instead of synchronous disk reads. It never touches the consumer's
     data, so values are unchanged by construction. A consumer that jumps
     back (a new pass) or overtakes the thread restarts it at the consumer's
-    position. The thread stops when the object is collected.
+    position. The worker owns a duplicate of ``fd`` unless ``close=True``
+    transfers ownership. Only it can close the descriptor after a read.
     """
 
     def __init__(self, fd: int, chunk: int = 4 * 1024**2, close: bool = False):
-        self._st = _PrefetchState(fd, max(int(chunk), _PAGE))
-        self._thread = threading.Thread(target=_prefetch_loop, args=(self._st,),
-                                        name="mixmogam-prefetch", daemon=True)
-        self._thread.start()
-        self._finalizer = weakref.finalize(self, _prefetch_stop, self._st, close)
+        chunk = max(int(chunk), _PAGE)
+        worker_fd = fd if close else os.dup(fd)
+        try:
+            self._st = _PrefetchState(worker_fd, chunk)
+            self._thread = threading.Thread(target=_prefetch_loop, args=(self._st,),
+                                            name="mixmogam-prefetch", daemon=True)
+            self._thread.start()
+        except BaseException:
+            os.close(worker_fd)
+            raise
+        self._finalizer = weakref.finalize(self, _prefetch_stop, self._st)
 
     @property
     def stats(self) -> dict:
@@ -181,18 +191,17 @@ class Readahead:
         start = np.frombuffer(mm, dtype=np.uint8).ctypes.data
         base = data.ctypes.data - start
         pre, file_offset = None, 0
-        if prefetch == "thread":
+        if prefetch == "thread" and callable(getattr(os, "preadv", None)):
             offset = int(getattr(owner, "offset", 0) or 0)
             file_offset = offset - offset % mmap.ALLOCATIONGRANULARITY
             fd = getattr(owner, "_mixmogam_fd", None)
-            close = False
-            if fd is None and getattr(owner, "filename", None):
-                try:
-                    fd, close = os.open(owner.filename, os.O_RDONLY), True
-                except OSError:
-                    fd = None
-            if fd is not None:
-                pre = Prefetcher(fd, close=close)
+            try:
+                if fd is not None:
+                    pre = Prefetcher(fd)
+                elif getattr(owner, "filename", None):
+                    pre = Prefetcher(os.open(owner.filename, os.O_RDONLY), close=True)
+            except OSError:  # no descriptor available: use kernel advice
+                pass
         return cls(mm, base, int(data.strides[0]), int(data.shape[0]), window,
                    prefetcher=pre, file_offset=file_offset)
 
@@ -401,6 +410,8 @@ def _cached(path: str, meta: dict, size: int, verify) -> tuple:
     try:
         with open(path + ".json") as fh:
             old = json.load(fh)
+        if not isinstance(old, dict):
+            return False, "unreadable"
         hit = all(old.get(f) == meta[f] for f in meta) and os.path.getsize(path) == size
         if hit and verify:
             hit = _file_sha(path) == old.get("data_sha256")

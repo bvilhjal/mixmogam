@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from mixmogam import _fast
+from tests._helpers import require_numba_threads as require_numba_threads
 
 # Some layouts round alike to the bit on Accelerate only. NumPy's macOS wheels
 # link it from 2.0; the earlier ones, and other platforms, use OpenBLAS.
@@ -27,11 +28,3 @@ def numpy_fallback(monkeypatch):
             spec.loader.exec_module(copy)
         return copy
     return load
-
-
-def require_numba_threads(n=2):
-    """Skip when the process was started with fewer than ``n`` Numba threads."""
-    numba = pytest.importorskip("numba")
-    if numba.config.NUMBA_NUM_THREADS < n:
-        pytest.skip(f"requires NUMBA_NUM_THREADS >= {n} before Python starts")
-    return n

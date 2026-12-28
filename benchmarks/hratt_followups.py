@@ -20,9 +20,6 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import platform
-import shutil
-import subprocess
 import sys
 import time
 
@@ -31,8 +28,7 @@ from scipy import stats
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hratt_weights_binary as hb  # noqa: E402
-from _harness import digest, power_state  # noqa: E402
-from ldak_kvik_comparison import ROOT, clean_json, save_json, write_csv  # noqa: E402
+from ldak_kvik_comparison import clean_json, save_json  # noqa: E402
 
 ALPHAS = hb.ALPHAS
 # (Fst, architecture, trait, prevalence, scenario, covariates)
@@ -66,12 +62,6 @@ def methods_for(fst, arch, trait, scenario):
     methods = ["hratt-bin", *(["hratt-bin-insample"] if insample else []), "hratt-bin-w",
                "logistic" if scenario == "S0" else "logistic-w"]
     return methods + (["hratt-bin-w-pooled"] if scenario == "S4" else [])
-
-
-def case_name(cell):
-    _, arch, trait, prev, scenario, covariates = cell
-    return (f"{arch}_{trait}{'' if prev is None else f'{prev:g}'}_{scenario.replace(':', 'to')}"
-            + ("_pcs" if covariates == "c+PCs" else ""))
 
 
 def population_log_or(pop, tr, prev):
@@ -124,7 +114,7 @@ def write_case(case, pop, tr, cell, rep, index, weights, args, log_or=None, with
             truth["within_slopes"] = within
         np.savez_compressed(case / "truth.npz", **truth)
     config["covariates"] = covariates
-    save_json(case / "case.json", config)
+    hb.save_config(case, config)
     return config
 
 
@@ -148,12 +138,17 @@ def worker(case, methods):
     seed = config["method_seed"]
     clock = {"spa": 0.0, "ablation": 0.0, "paused": False}
     kept = {}
-    spa, tails, probabilities = twostep._genotype_spa, twostep._genotype_tails, twostep._allele_probabilities
+    spa, tails = twostep._genotype_spa, twostep._genotype_tails
+    probabilities, ratio = twostep._allele_probabilities, twostep._ancestry_ratio
 
     def pooled(cu, zz, Q, mean, sd):
         # Every sample at the pooled allele frequency: rho_j = 1 and pooled
         # (Hardy-Weinberg) saddlepoint tails, the 5 October model.
         return np.repeat((0.5 * mean)[:, None], Q.shape[0], axis=1)
+
+    def pooled_ratio(cu, *args, **kwargs):
+        # The closed form in _ancestry_ratio bypasses _allele_probabilities.
+        return np.ones(cu.shape[0])
 
     def timed_spa(*a, **k):
         t = time.perf_counter()
@@ -182,6 +177,7 @@ def worker(case, methods):
         clock.update(spa=0.0, ablation=0.0)
         kept.clear()
         twostep._allele_probabilities = pooled if method.endswith("-pooled") else probabilities
+        twostep._ancestry_ratio = pooled_ratio if method.endswith("-pooled") else ratio
         t = time.perf_counter()
         try:
             if method in ("logistic", "logistic-w"):
@@ -214,7 +210,8 @@ def worker(case, methods):
                           "extra": {k: v for k, v in res.extra.items()
                                     if k not in ("alpha_scores", "cv_grid", "cv_mse",
                                                  "calibration_ratios", "loco_groups")}}
-    twostep._allele_probabilities = probabilities
+    twostep._allele_probabilities, twostep._ancestry_ratio = probabilities, ratio
+    twostep._genotype_spa, twostep._genotype_tails = spa, tails
     save_json(case / "local.diagnostics.json", record)
 
 
@@ -236,7 +233,7 @@ def run_case(case, cell, args):
         save_json(case / "status.json", status)
     for path in case.glob("geno.*"):
         path.unlink()
-    for path in case.glob("*.npz"):
+    for path in case.glob("[!._]*.npz"):
         if path.name == "truth.npz":
             continue
         if rep > args.keep_vectors:
@@ -288,49 +285,12 @@ def summarize_case(case):
     return summary
 
 
-def cell_key(config):
-    return (config["fst"], config["architecture"], config["trait"], config["prevalence"],
-            config["scenario"], config["covariates"])
-
-
 def summarize(out):
-    """Pooled rates per cell, method, ablation and MAF stratum, and the
-    pre-registered criteria."""
-    cells, failed_methods, failures = {}, {}, []
-    for path in sorted(out.glob("fst*_rep*/*/summary.json")):
-        s = json.loads(path.read_text())
-        key = cell_key(s["config"])
-        for method, entry in s["methods"].items():
-            cells.setdefault(key, {}).setdefault(method, []).append(entry)
-        for method, error in s["failed_methods"].items():
-            failed_methods.setdefault(str(key), {}).setdefault(method, []).append(
-                [str(path.parent.relative_to(out)), error])
-    for path in sorted(out.glob("fst*_rep*/*/status.json")):
-        if not json.loads(path.read_text()).get("ok"):
-            failures.append(str(path.parent))
-    rows = []
-    for key, methods in sorted(cells.items(), key=lambda kv: str(kv[0])):
-        for method, entries in sorted(methods.items()):
-            for variant in entries[0]["variants"]:
-                for stratum in entries[0]["variants"][variant]:
-                    tot = hb.pooled(entries, method, stratum, variant)
-                    lam, lam_se = hb.lam_stats(entries, stratum, variant)
-                    row = dict(zip(("fst", "architecture", "trait", "prevalence", "scenario", "covariates"), key),
-                               method=method, variant=variant, stratum=stratum, replicates=len(entries),
-                               n_null=tot["n"], lambda_gc=lam, lambda_mcse=lam_se)
-                    for a in ALPHAS:
-                        row[f"rate_{a:g}"] = tot[f"two_{a:g}"] / tot["n"]
-                        row[f"up_ratio_{a:g}"] = tot[f"up_{a:g}"] / (tot["n"] * a / 2)
-                        row[f"down_ratio_{a:g}"] = tot[f"down_{a:g}"] / (tot["n"] * a / 2)
-                    row["seconds_median"] = float(np.median([e["seconds"] for e in entries]))
-                    rows.append(row)
-    write_csv(out / "aggregate.csv", rows)
-    criteria = evaluate(cells, rows)
-    criteria["failed_methods"] = failed_methods
-    save_json(out / "criteria.json", criteria)
-    save_json(out / "completion.json", {"summarized_cases": len(list(out.glob("fst*_rep*/*/summary.json"))),
-                                        "failed_cases": failures})
-    return criteria
+    def methods(key):
+        fst, arch, trait, _, scenario, _ = key
+        return methods_for(fst, arch, trait, scenario)
+
+    return hb.summarize_grid(out, CELLS, methods, evaluate, followups=True)
 
 
 def _row(rows, key, method, variant="p", stratum="maf>=0.01"):
@@ -348,12 +308,6 @@ def _bias(entries, estimand="population_slopes"):
         rel.append(float(b @ truth / (truth @ truth)) - 1.0)
     return {"relative_bias": float(np.mean(rel)), "replicates": len(rel),
             "mcse": float(np.std(rel, ddof=1) / np.sqrt(len(rel))) if len(rel) > 1 else None}
-
-
-def paired(cell, num, den):
-    """Entries of two methods on the same replicates."""
-    other = {e["rep"]: e for e in cell[den]}
-    return [(e, other[e["rep"]]) for e in cell[num] if e["rep"] in other]
 
 
 def _rates(row, bands):
@@ -392,7 +346,7 @@ def evaluate(cells, rows):
     f2 = []
 
     def chi2_ratio(cell, num, den):
-        ratios = [np.mean(x["qtl"]["chi2"]) / np.mean(y["qtl"]["chi2"]) for x, y in paired(cell, num, den)]
+        ratios = [np.mean(x["qtl"]["chi2"]) / np.mean(y["qtl"]["chi2"]) for x, y in hb.paired(cell, num, den)]
         return float(np.mean(ratios)), (float(np.std(ratios, ddof=1) / np.sqrt(len(ratios)))
                                         if len(ratios) > 1 else None)
 
@@ -401,7 +355,7 @@ def evaluate(cells, rows):
             continue
         for num, den, floor in (("hratt", "hratt-insample", 0.95), ("hratt-w", "wls-w", 1.0),
                                 ("hratt-bin", "logistic", 1.0), ("hratt-bin", "hratt-bin-insample", None)):
-            if num in cell and den in cell and paired(cell, num, den):
+            if num in cell and den in cell and hb.paired(cell, num, den):
                 judged = {"hratt": True, "hratt-w": key[0] == 0.0 and key[4] in ("S1", "S2", "S3"),
                           "hratt-bin": den == "logistic" and key[4] == "S0"}[num]
                 floor = floor if judged else None  # judged only where pre-registered
@@ -438,7 +392,7 @@ def evaluate(cells, rows):
                      for a in (1e-3, 1e-4) for side in ("up", "down")} if d else {}
             f4.append({"cell": key, "method": method, "lambda": common["lambda_gc"], "lambda_pass": lam_ok,
                        "rates": checks, "doubled_tails": tails,
-                       "pass": lam_ok and all(c["pass"] for c in [*checks.values(), *tails.values()])})
+                       "pass": lam_ok and bool(tails) and all(c["pass"] for c in [*checks.values(), *tails.values()])})
     out["F4"] = {"cells": f4, "pass": bool(f4) and all(c["pass"] for c in f4)}
     # F5: ancestry, Fst 0.05 with principal components.
     f5 = []
@@ -461,9 +415,9 @@ def evaluate(cells, rows):
             if num in cell and den in cell:
                 if name == "hratt-w/hratt-he":
                     pairs[name] += [(x["seconds"] - x["spa_seconds"]) / y["seconds"]
-                                    for x, y in paired(cell, num, den)]
+                                    for x, y in hb.paired(cell, num, den)]
                 else:
-                    pairs[name] += [x["seconds"] / y["seconds"] for x, y in paired(cell, num, den)]
+                    pairs[name] += [x["seconds"] / y["seconds"] for x, y in hb.paired(cell, num, den)]
     medians = {k: (float(np.median(v)) if v else None) for k, v in pairs.items()}
     limits = {"hratt/hratt-insample": 1.25, "hratt-bin/hratt-bin-insample": 1.25, "hratt-w/hratt-he": 1.3}
     out["F6"] = {"median_ratios": medians, "limits": limits,
@@ -487,33 +441,6 @@ def evaluate(cells, rows):
 # ----------------------------------------------------------------------
 # Driver
 # ----------------------------------------------------------------------
-
-
-def archive_sources(out, args):
-    import mixmogam
-    import phensim
-    import scipy
-    from threadpoolctl import threadpool_info
-    src = out / "source"
-    src.mkdir()
-    origins = {}
-    for package, directory in (("mixmogam", ROOT), ("phensim", Path(phensim.__file__).resolve().parents[1])):
-        shutil.copytree(directory / package, src / package,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
-        origins[package] = {"head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip(),
-                            "status": subprocess.check_output(["git", "status", "--porcelain"], cwd=directory, text=True)}
-        (src / f"{package}.diff").write_bytes(subprocess.check_output(["git", "diff", "HEAD"], cwd=directory))
-    for driver in (Path(__file__), Path(__file__).with_name("hratt_weights_binary.py"),
-                   Path(__file__).with_name("ldak_kvik_comparison.py")):
-        shutil.copy(driver, src / driver.name)
-    shutil.copy(args.plan, out / "plan.md")
-    save_json(out / "environment.json", {
-        "args": vars(args), "python": sys.version, "platform": platform.platform(),
-        "numpy": np.__version__, "scipy": scipy.__version__, "mixmogam": mixmogam.__version__,
-        "phensim": phensim.__version__, "sources": origins,
-        "source_sha256": {str(p.relative_to(src)): digest(p) for p in src.rglob("*") if p.is_file()},
-        "threadpools": threadpool_info(), "power_state": power_state(),
-        "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 
 
 def run_panel(rep, fst, args):
@@ -546,7 +473,7 @@ def run_panel(rep, fst, args):
     cases = []
     for cell in cells:
         index, weights = samples[cell[:5]]
-        case = panel / case_name(cell)
+        case = panel / hb.case_name(cell)
         write_case(case, pop, tr, cell, rep, index, weights, args,
                    log_or=log_or if cell[1:3] == ("mixed", "binary") else None,
                    within=within if cell[1:3] == ("mixed", "quantitative") else None)
@@ -597,14 +524,14 @@ def main():
     if args.summarize:
         print(json.dumps(clean_json(summarize(args.summarize.resolve())), indent=1))
         return 0
-    if args.out is None or args.m % hb.N_CHROM:
-        ap.error("supply a new --out and m divisible by 10")
+    if args.out is None or args.m % hb.N_CHROM or not 0 <= args.mixed_reps <= args.null_reps or args.null_reps < 1:
+        ap.error("supply a new --out, m divisible by 10 and 0 <= mixed reps <= positive null reps")
     if args.pilot:
         args.null_reps = args.mixed_reps = 1
     out = args.out.resolve()
     args.out = str(out)
     out.mkdir(parents=True, exist_ok=False)
-    archive_sources(out, args)
+    hb.archive_sources(out, args, followups=True)
     panels = [(rep, fst) for rep in range(1, args.null_reps + 1)
               for fst in sorted({c[0] for c in CELLS if not args.scenarios or c[4] in args.scenarios})]
     if args.jobs > 1:
@@ -617,8 +544,9 @@ def main():
     criteria = summarize(out)
     print(json.dumps(clean_json({k: v.get("pass") for k, v in criteria.items() if isinstance(v, dict) and "pass" in v})),
           flush=True)
-    print(f"Complete: {out}; failed cases={failures}", flush=True)
-    return int(failures > 0)
+    complete = json.loads((out / "completion.json").read_text())["complete"]
+    print(f"{out}: complete={complete}, failed cases={failures}", flush=True)
+    return int(not complete)
 
 
 if __name__ == "__main__":

@@ -1,96 +1,152 @@
-//! Multi-register f64 lanes on AVX2 + FMA, with exp, ln and erfc.
+//! Multi-register f64 lanes on AVX2 + FMA (x86-64) or NEON (ARM64), with
+//! exp, ln and erfc.
 //!
-//! The dispatcher checks AVX2 and FMA before entering the SIMD kernels,
+//! The dispatcher checks the CPU's features before entering the SIMD kernels,
 //! where these operations inline. Every function is
 //! branch-free over lanes. No f64 <-> i64 conversions are used (AVX2 has
 //! none): exponents move through the bits of 2^52 + j.
 
-use std::arch::x86_64::*;
+use reg::{F, B, W};
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-/// AVX2 registers per value: independent FMA chains in flight, which hide
+macro_rules! ops {
+    ($($name:ident($($arg:ident: $t:ty),*) -> $r:ty = $e:expr;)*) => {
+        $(#[inline(always)]
+        #[allow(unused_unsafe)] // NEON is a baseline feature: its intrinsics are safe
+        pub unsafe fn $name($($arg: $t),*) -> $r { unsafe { $e } })*
+    };
+}
+
+/// One AVX2 register, F of f64 lanes or B of lane masks.
+#[cfg(target_arch = "x86_64")]
+mod reg {
+    use std::arch::x86_64::*;
+    pub use std::arch::x86_64::{
+        __m256d as F, __m256d as B, _mm256_add_pd as add, _mm256_and_pd as both, _mm256_div_pd as div,
+        _mm256_fmadd_pd as fma, _mm256_loadu_pd as load, _mm256_max_pd as max, _mm256_mul_pd as mul,
+        _mm256_set1_pd as splat, _mm256_sqrt_pd as sqrt, _mm256_storeu_pd as store, _mm256_sub_pd as sub,
+    };
+    /// Lanes per register.
+    pub const W: usize = 4;
+    ops! {
+        abs(a: F) -> F = _mm256_andnot_pd(_mm256_set1_pd(-0.0), a);
+        neg(a: F) -> F = _mm256_xor_pd(a, _mm256_set1_pd(-0.0));
+        lt(a: F, b: F) -> B = _mm256_cmp_pd::<_CMP_LT_OQ>(a, b);
+        gt(a: F, b: F) -> B = _mm256_cmp_pd::<_CMP_GT_OQ>(a, b);
+        ge(a: F, b: F) -> B = _mm256_cmp_pd::<_CMP_GE_OQ>(a, b);
+        eq(a: F, b: F) -> B = _mm256_cmp_pd::<_CMP_EQ_OQ>(a, b);
+        shl52(a: F) -> F = _mm256_castsi256_pd(_mm256_slli_epi64::<52>(_mm256_castpd_si256(a)));
+        shr52(a: F) -> F = _mm256_castsi256_pd(_mm256_srli_epi64::<52>(_mm256_castpd_si256(a)));
+        and_bits(a: F, bits: u64) -> F = _mm256_and_pd(a, _mm256_castsi256_pd(_mm256_set1_epi64x(bits as i64)));
+        or_bits(a: F, bits: u64) -> F = _mm256_or_pd(a, _mm256_castsi256_pd(_mm256_set1_epi64x(bits as i64)));
+        select(m: B, a: F, b: F) -> F = _mm256_blendv_pd(b, a, m);
+        any(m: B) -> bool = _mm256_movemask_pd(m) != 0;
+    }
+}
+
+/// One NEON register, F of f64 lanes or B of lane masks.
+#[cfg(target_arch = "aarch64")]
+mod reg {
+    use std::arch::aarch64::*;
+    pub use std::arch::aarch64::{
+        float64x2_t as F, uint64x2_t as B, vabsq_f64 as abs, vaddq_f64 as add, vandq_u64 as both,
+        vbslq_f64 as select, vceqq_f64 as eq, vcgeq_f64 as ge, vcgtq_f64 as gt, vcltq_f64 as lt,
+        vdivq_f64 as div, vdupq_n_f64 as splat, vld1q_f64 as load, vmulq_f64 as mul, vnegq_f64 as neg,
+        vsqrtq_f64 as sqrt, vst1q_f64 as store, vsubq_f64 as sub,
+    };
+    /// Lanes per register.
+    pub const W: usize = 2;
+    ops! {
+        fma(a: F, b: F, c: F) -> F = vfmaq_f64(c, a, b);
+        max(a: F, b: F) -> F = vbslq_f64(vcgtq_f64(a, b), a, b); // as _mm256_max_pd: a NaN yields b
+        shl52(a: F) -> F = vreinterpretq_f64_u64(vshlq_n_u64::<52>(vreinterpretq_u64_f64(a)));
+        shr52(a: F) -> F = vreinterpretq_f64_u64(vshrq_n_u64::<52>(vreinterpretq_u64_f64(a)));
+        and_bits(a: F, bits: u64) -> F = vreinterpretq_f64_u64(vandq_u64(vreinterpretq_u64_f64(a), vdupq_n_u64(bits)));
+        or_bits(a: F, bits: u64) -> F = vreinterpretq_f64_u64(vorrq_u64(vreinterpretq_u64_f64(a), vdupq_n_u64(bits)));
+        any(m: B) -> bool = vmaxvq_u32(vreinterpretq_u32_u64(m)) != 0;
+    }
+}
+
+/// Registers per value: independent FMA chains in flight, which hide
 /// FMA latency in the long polynomial and Clenshaw recurrences.
 pub const NV: usize = 4;
-/// Lanes per value.
-pub const L: usize = 4 * NV;
+/// Lanes per value: 16 with AVX2, 8 with NEON.
+pub const L: usize = W * NV;
 
 #[derive(Clone, Copy)]
-pub struct V(pub [__m256d; NV]);
+pub struct V(pub [F; NV]);
 
 #[derive(Clone, Copy)]
-pub struct M(pub [__m256d; NV]);
+pub struct M(pub [B; NV]);
 
 macro_rules! each {
-    ($k:ident => $($e:tt)*) => { std::array::from_fn(|$k| unsafe { $($e)* }) };
+    ($k:ident => $($e:tt)*) => { std::array::from_fn(|$k| { #[allow(unused_unsafe)] unsafe { $($e)* } }) };
 }
 
 impl V {
     #[inline(always)]
     pub fn splat(x: f64) -> V {
-        let r = unsafe { _mm256_set1_pd(x) };
-        V([r; NV])
+        V(each!(_k => reg::splat(x)))
     }
     #[inline(always)]
     pub fn load(a: &[f64; L]) -> V {
-        V(each!(k => _mm256_loadu_pd(a.as_ptr().add(4 * k))))
+        V(each!(k => reg::load(a.as_ptr().add(W * k))))
     }
     #[inline(always)]
     pub fn store(self, a: &mut [f64; L]) {
         for k in 0..NV {
-            unsafe { _mm256_storeu_pd(a.as_mut_ptr().add(4 * k), self.0[k]) }
+            unsafe { reg::store(a.as_mut_ptr().add(W * k), self.0[k]) }
         }
     }
     /// self * b + c, fused
     #[inline(always)]
     pub fn fma(self, b: V, c: V) -> V {
-        V(each!(k => _mm256_fmadd_pd(self.0[k], b.0[k], c.0[k])))
+        V(each!(k => reg::fma(self.0[k], b.0[k], c.0[k])))
     }
     #[inline(always)]
     pub fn sqrt(self) -> V {
-        V(each!(k => _mm256_sqrt_pd(self.0[k])))
+        V(each!(k => reg::sqrt(self.0[k])))
     }
     #[inline(always)]
     pub fn abs(self) -> V {
-        V(each!(k => _mm256_andnot_pd(_mm256_set1_pd(-0.0), self.0[k])))
+        V(each!(k => reg::abs(self.0[k])))
     }
     /// lane-wise max; a NaN in `self` yields `b`
     #[inline(always)]
     pub fn max(self, b: V) -> V {
-        V(each!(k => _mm256_max_pd(self.0[k], b.0[k])))
+        V(each!(k => reg::max(self.0[k], b.0[k])))
     }
     #[inline(always)]
     pub fn lt(self, b: V) -> M {
-        M(each!(k => _mm256_cmp_pd::<_CMP_LT_OQ>(self.0[k], b.0[k])))
+        M(each!(k => reg::lt(self.0[k], b.0[k])))
     }
     #[inline(always)]
     pub fn gt(self, b: V) -> M {
-        M(each!(k => _mm256_cmp_pd::<_CMP_GT_OQ>(self.0[k], b.0[k])))
+        M(each!(k => reg::gt(self.0[k], b.0[k])))
     }
     #[inline(always)]
     pub fn ge(self, b: V) -> M {
-        M(each!(k => _mm256_cmp_pd::<_CMP_GE_OQ>(self.0[k], b.0[k])))
+        M(each!(k => reg::ge(self.0[k], b.0[k])))
     }
     #[inline(always)]
     pub fn eq(self, b: V) -> M {
-        M(each!(k => _mm256_cmp_pd::<_CMP_EQ_OQ>(self.0[k], b.0[k])))
+        M(each!(k => reg::eq(self.0[k], b.0[k])))
     }
     #[inline(always)]
     fn bits_shl52(self) -> V {
-        V(each!(k => _mm256_castsi256_pd(_mm256_slli_epi64::<52>(_mm256_castpd_si256(self.0[k])))))
+        V(each!(k => reg::shl52(self.0[k])))
     }
     #[inline(always)]
     fn bits_shr52(self) -> V {
-        V(each!(k => _mm256_castsi256_pd(_mm256_srli_epi64::<52>(_mm256_castpd_si256(self.0[k])))))
+        V(each!(k => reg::shr52(self.0[k])))
     }
     #[inline(always)]
     fn bits_and(self, mask: u64) -> V {
-        V(
-            each!(k => _mm256_and_pd(self.0[k], _mm256_castsi256_pd(_mm256_set1_epi64x(mask as i64)))),
-        )
+        V(each!(k => reg::and_bits(self.0[k], mask)))
     }
     #[inline(always)]
     fn bits_or(self, bits: u64) -> V {
-        V(each!(k => _mm256_or_pd(self.0[k], _mm256_castsi256_pd(_mm256_set1_epi64x(bits as i64)))))
+        V(each!(k => reg::or_bits(self.0[k], bits)))
     }
 }
 
@@ -98,38 +154,39 @@ impl M {
     /// lanes of `a` where set, else `b`
     #[inline(always)]
     pub fn select(self, a: V, b: V) -> V {
-        V(each!(k => _mm256_blendv_pd(b.0[k], a.0[k], self.0[k])))
+        V(each!(k => reg::select(self.0[k], a.0[k], b.0[k])))
     }
     #[inline(always)]
     pub fn and(self, o: M) -> M {
-        M(each!(k => _mm256_and_pd(self.0[k], o.0[k])))
+        M(each!(k => reg::both(self.0[k], o.0[k])))
     }
     #[inline(always)]
     pub fn any(self) -> bool {
-        (0..NV).any(|k| unsafe { _mm256_movemask_pd(self.0[k]) != 0 })
+        #[allow(unused_unsafe)]
+        (0..NV).any(|k| unsafe { reg::any(self.0[k]) })
     }
 }
 
 macro_rules! binop {
-    ($tr:ident, $f:ident, $intr:ident) => {
+    ($tr:ident, $f:ident) => {
         impl $tr for V {
             type Output = V;
             #[inline(always)]
             fn $f(self, b: V) -> V {
-                V(each!(k => $intr(self.0[k], b.0[k])))
+                V(each!(k => reg::$f(self.0[k], b.0[k])))
             }
         }
     };
 }
-binop!(Add, add, _mm256_add_pd);
-binop!(Sub, sub, _mm256_sub_pd);
-binop!(Mul, mul, _mm256_mul_pd);
-binop!(Div, div, _mm256_div_pd);
+binop!(Add, add);
+binop!(Sub, sub);
+binop!(Mul, mul);
+binop!(Div, div);
 impl Neg for V {
     type Output = V;
     #[inline(always)]
     fn neg(self) -> V {
-        V(each!(k => _mm256_xor_pd(self.0[k], _mm256_set1_pd(-0.0))))
+        V(each!(k => reg::neg(self.0[k])))
     }
 }
 
@@ -225,16 +282,14 @@ pub fn ln(x: V) -> V {
 }
 
 /// log(1 + x) for x > -1: x ln(u) / (u - 1) with u = 1 + x (Goldberg's
-/// correction of the rounding of u), x itself where u rounds to 1, +inf for
-/// +inf.
+/// correction of the rounding of u), x itself where u rounds to 1, ln(x)
+/// where u rounds to x (x ln(u) could overflow), +inf included.
 #[inline(always)]
 pub fn ln1p(x: V) -> V {
     let one = V::splat(1.0);
     let u = one + x;
-    let r = x * ln(u) / (u - one);
-    let tiny = u.eq(one);
-    let inf = V::splat(f64::INFINITY);
-    x.eq(inf).select(inf, tiny.select(x, r))
+    let l = ln(u);
+    u.eq(x).select(l, u.eq(one).select(x, x * l / (u - one)))
 }
 
 /// Chebyshev coefficients of log(erfc(z) / t) in ty = 4t - 2, t = 2/(2+z)
@@ -287,4 +342,63 @@ pub fn erfc(x: V) -> V {
     let arg = (-z).fma(z, V::splat(0.5) * ty.fma(d, V::splat(ERFC_COF[0])) - dd);
     let v = t * exp(arg);
     x.ge(V::splat(0.0)).select(v, V::splat(2.0) - v)
+}
+
+/// Mills' ratio R(y) = (1 - Phi(y)) / phi(y) over t = 4.5 / (4.5 + y), as a
+/// polynomial in x = 2 t - 1 on [-1, 1]: the Chebyshev expansion of R / t
+/// computed with 50 digits and cut after degree 22, where its terms fall
+/// below 3e-17 of the first. Even and odd powers of x, highest first.
+const MILLS_EVEN: [f64; 12] = [
+    5.81551798883709e-10,
+    -6.267290771089585e-09,
+    3.932739820640289e-08,
+    -2.1125903202117207e-07,
+    1.1935315991366684e-06,
+    -7.929697583798929e-06,
+    6.24109260336004e-05,
+    -0.000511210948675888,
+    0.0023526730469767393,
+    0.06204328130339185,
+    0.2486867783404288,
+    0.4251411608840636,
+];
+const MILLS_ODD: [f64; 11] = [
+    -1.4829662761555927e-10,
+    3.4373506716660007e-09,
+    -3.67928903917109e-08,
+    2.8060029889055295e-07,
+    -1.7780702499988923e-06,
+    8.875541482743376e-06,
+    -3.554563581811512e-06,
+    -0.0009741484664454069,
+    0.018867294198004668,
+    0.14100719849960522,
+    0.3566418233113611,
+];
+
+/// The polynomial with coefficients `c`, highest first.
+#[inline(always)]
+fn horner(x: V, c: &[f64]) -> V {
+    c[1..].iter().fold(V::splat(c[0]), |p, &c| p.fma(x, V::splat(c)))
+}
+
+/// Mills' ratio R(y) and 1 - y R(y) for y >= 0. From y = 20 the second comes
+/// from his expansion: the difference would cancel.
+#[inline(always)]
+pub fn mills(y: V) -> (V, V) {
+    let one = V::splat(1.0);
+    let t = V::splat(4.5) / (V::splat(4.5) + y);
+    let x = t + t - one;
+    let x2 = x * x;
+    let r = t * horner(x2, &MILLS_ODD).fma(x, horner(x2, &MILLS_EVEN));
+    let g = (-y).fma(r, one);
+    let tail = y.ge(V::splat(20.0));
+    (r, if tail.any() { tail.select(mills_tail(y * y), g) } else { g })
+}
+
+/// 1 - y R(y) at y2 = y^2 >= 400: nine terms, as `_vb._mills_tail`.
+#[inline(always)]
+pub fn mills_tail(y2: V) -> V {
+    let inv = V::splat(1.0) / y2;
+    inv * horner(inv, &[-2027025.0, 135135.0, -10395.0, 945.0, -105.0, 15.0, -3.0, 1.0])
 }

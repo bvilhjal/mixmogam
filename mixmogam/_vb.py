@@ -23,7 +23,7 @@ Priors (per column, scaled per SNP by ``snp_scale``):
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, nullcontext
 from itertools import islice
 import math
 import os
@@ -42,6 +42,7 @@ PRIOR_MIXTURE = 0
 PRIOR_ENET = 1
 _LOG_2PI = math.log(2.0 * math.pi)
 _SQRT2 = math.sqrt(2.0)
+_SQRT_2PI = math.sqrt(2.0 * math.pi)
 # Threaded genotype products speed up sweeps from 50,000 samples, by the same
 # factor for 2 to 8 model columns (benchmarks/results/20261007-kvik-20k-crossfit-gemm).
 _GEMM_MIN_SAMPLES = 50_000
@@ -151,34 +152,76 @@ def _column_products(work, rows, k, flat):
     return out[:, :k].T
 
 
-def _mills_series(x2):
-    # Mills' expansion. At |x| >= 20 the first omitted term is at most
-    # 17!! / 20**18 < 1.4e-16. A jump here can reverse a weak Laplace update.
-    inv = 1.0 / x2
-    series = 2027025.0
-    for coefficient in (-135135.0, 10395.0, -945.0, 105.0, -15.0, 3.0, -1.0, 1.0):
+def _mills_tail(y2):
+    # 1 - y R(y) at y2 = y**2 >= 400, R Mills' ratio, by his expansion. The
+    # first omitted term is at most 17!! / 20**18 < 1.4e-16. A jump here can
+    # reverse a weak Laplace update.
+    inv = 1.0 / y2
+    series = -2027025.0
+    for coefficient in (135135.0, -10395.0, 945.0, -105.0, 15.0, -3.0, 1.0):
         series = coefficient + inv * series
-    return series
+    return inv * series
 
 
-def _log_ndtr(x):
-    """log Phi(x), stable in the lower tail."""
-    if x > -20.0:
-        return math.log(0.5 * math.erfc(-x / _SQRT2))
+def _mills_table():
+    """Degree-7 polynomials through R(y) = (1 - Phi(y)) / phi(y) in t = 4 / (4 + y),
+    one row of coefficients per 1/128 of t.
+
+    They interpolate at Chebyshev nodes, where R(y) = int_0^inf exp(-y s - s^2 / 2) ds
+    comes from the trapezoid rule in v, s = exp(v - exp(-v)) (relative error 1e-15)."""
+    x = np.cos(np.pi * (np.arange(8) + 0.5) / 8)
+    t = (np.arange(128)[:, None] + 0.5 * (1.0 + x)) / 128
+    v = np.arange(-128, 97) / 32
+    s = np.exp(v - np.exp(-v))
+    w = s * (1.0 + np.exp(-v)) * np.exp(-0.5 * s * s) / 32
+    R = (np.exp((4.0 - 4.0 / t)[:, :, None] * s) * w).sum(axis=-1)
+    return np.linalg.solve(np.vander(x, increasing=True), R.T).T
+
+
+_MILLS_TABLE = _mills_table()
+
+
+def _mills_ratio(y):
+    """R(y) = (1 - Phi(y)) / phi(y) and 1 - y R(y) for y >= 0. In the tail the
+    second is not a difference: a marker with next to no variance (a Gram
+    diagonal of rounding noise) would get a noise effect from it."""
+    if not y < 20.0:  # NaN too: it must not index the table
+        g = _mills_tail(y * y)
+        return (1.0 - g) / y, g
+    s = 512.0 / (4.0 + y)
+    k = min(int(s), 127)
+    x = 2.0 * (s - k) - 1.0
     x2 = x * x
-    return -0.5 * x2 - math.log(-x) - 0.5 * _LOG_2PI + math.log(_mills_series(x2))
-
-
-def _mills(x):
-    """phi(x) / Phi(x) (inverse Mills ratio), stable in the lower tail."""
-    if x > -20.0:
-        return math.exp(-0.5 * x * x - 0.5 * _LOG_2PI) / (0.5 * math.erfc(-x / _SQRT2))
-    x2 = x * x
-    return -x / _mills_series(x2)
+    T = _MILLS_TABLE
+    r = ((T[k, 0] + T[k, 1] * x) + x2 * (T[k, 2] + T[k, 3] * x)
+         + (x2 * x2) * ((T[k, 4] + T[k, 5] * x) + x2 * (T[k, 6] + T[k, 7] * x)))
+    return r, 1.0 - y * r
 
 
 def _pm_mixture(u, gjj, s2e, pi1, v1, v2):
     """Posterior mean of beta given x'r_{-j} = u, x'x = gjj, two-Gaussian prior."""
+    a = gjj / s2e
+    b = u / s2e
+    q1 = 1.0 + a * v1
+    q2 = 1.0 + a * v2
+    if not (0.0 < pi1 < 1.0 and v1 >= 0.0 and v2 >= 0.0 and q1 * q2 < 1e300):
+        return _pm_mixture_log(u, gjj, s2e, pi1, v1, v2)
+    iq = 1.0 / (q1 * q2)
+    m1 = b * (v1 * (q2 * iq))
+    m2 = b * (v2 * (q1 * iq))
+    # The components' weights are pi1 and w2 exp(h); divide by the larger exponential.
+    h = 0.5 * b * (m2 - m1)
+    w2 = (1.0 - pi1) * (q1 * math.sqrt(iq))
+    if h <= 0.0:
+        w1 = pi1
+        w2 *= math.exp(h)
+    else:
+        w1 = pi1 * math.exp(-h)
+    return (w1 * m1 + w2 * m2) / (w1 + w2)
+
+
+def _pm_mixture_log(u, gjj, s2e, pi1, v1, v2):
+    """:func:`_pm_mixture` from log weights: any prior, 4x slower."""
     a = gjj / s2e
     b = u / s2e
     lw1 = -math.inf
@@ -206,12 +249,53 @@ def _ndtr_parts(x):
         return (math.log(half_erfc),
                 math.exp(-0.5 * x * x - 0.5 * _LOG_2PI) / half_erfc)
     x2 = x * x
-    series = _mills_series(x2)
+    series = 1.0 - _mills_tail(x2)
     return (-0.5 * x2 - math.log(-x) - 0.5 * _LOG_2PI + math.log(series), -x / series)
 
 
 def _pm_enet(u, gjj, s2e, p, lam, v):
-    """Posterior mean under p Laplace(rate lam) + (1 - p) N(0, v)."""
+    """Posterior mean under p Laplace(rate lam) + (1 - p) N(0, v).
+
+    With T = Phi / phi, each side of the Laplace weighs c T(x) and has the first
+    moment c / sqrt(a) (1 + x T(x)), where x = (+-b - lam) / sqrt(a) and
+    c = p lam / (2 sqrt(a)). The normal weighs (1 - p) sqrt(d) exp(b m / 2),
+    d = 1 / (1 + a v), around its mean m = b v d."""
+    if not ((0.0 < p < 1.0 or p == 1.0 and v == 0.0) and 0.0 < lam < math.inf and v >= 0.0):
+        if p == 0.0 and v >= 0.0:  # ridge
+            return u / s2e * (v / (1.0 + gjj / s2e * v))
+        return _pm_enet_log(u, gjj, s2e, p, lam, v)
+    a = gjj / s2e
+    b = u / s2e
+    isa = 1.0 / math.sqrt(a)
+    d = 1.0 / (1.0 + a * v)
+    m = b * (v * d)
+    h = 0.5 * b * m
+    top = (abs(b) - lam) * isa  # x on b's side; -low on the other
+    low = (abs(b) + lam) * isa
+    near, g_near = _mills_ratio(abs(top))
+    far, g_far = _mills_ratio(low)
+    if top <= 0.0:
+        moment = g_near - g_far
+    else:  # T(top) can overflow: divide every weight by exp(top^2 / 2)
+        half = 0.5 * top * top
+        e = math.exp(-half)
+        h -= half
+        near = _SQRT_2PI - e * near
+        far *= e
+        moment = top * near + low * far
+    if b < 0.0:
+        moment = -moment
+    c = 0.5 * p * lam * isa
+    wn = (1.0 - p) * math.sqrt(d)
+    if h > 0.0:  # divide by the larger exponential
+        c *= math.exp(-h)
+    else:
+        wn *= math.exp(h)
+    return (c * (isa * moment) + wn * m) / (c * (near + far) + wn)
+
+
+def _pm_enet_log(u, gjj, s2e, p, lam, v):
+    """:func:`_pm_enet` from log weights: any prior, 4x slower."""
     a = gjj / s2e
     b = u / s2e
     sa = math.sqrt(a)
@@ -316,32 +400,38 @@ def _gather(Z, cols, out):
 
 def _pack_upper(A, out):
     """The upper triangle of A, row by row (row a holds columns a..k-1),
-    into ``out``, rounded to its precision."""
+    into ``out``, rounded to its precision. Loops from 0 over slices
+    vectorize; Numba's negative-index checks prevent it for ``A[a, c]``."""
+    k = A.shape[0]
     o = 0
-    for a in range(A.shape[0]):
-        for c in range(a, A.shape[0]):
-            out[o] = A[a, c]
-            o += 1
+    for a in range(k):
+        row, dst = A[a, a:], out[o:o + k - a]
+        for c in range(k - a):
+            dst[c] = row[c]
+        o += k - a
 
 
 def _pack_difference(A, B, out):
     """:func:`_pack_upper` of A - B, each difference taken in A's precision
     before rounding, as an array assignment of A - B would."""
+    k = A.shape[0]
     o = 0
-    for a in range(A.shape[0]):
-        for c in range(a, A.shape[0]):
-            out[o] = A[a, c] - B[a, c]
-            o += 1
+    for a in range(k):
+        left, right, dst = A[a, a:], B[a, a:], out[o:o + k - a]
+        for c in range(k - a):
+            dst[c] = left[c] - right[c]
+        o += k - a
 
 
 if HAS_NUMBA:
     from numba import config, get_num_threads, njit, prange, set_num_threads, threading_layer, uint64 as _unsigned
 
-    _mills_series = njit(inline="always", cache=True)(_mills_series)
-    _log_ndtr = njit(cache=True)(_log_ndtr)
-    _mills = njit(cache=True)(_mills)
+    _mills_tail = njit(inline="always", cache=True)(_mills_tail)
+    _mills_ratio = njit(inline="always", cache=True)(_mills_ratio)
     _ndtr_parts = njit(cache=True)(_ndtr_parts)
+    _pm_mixture_log = njit(cache=True)(_pm_mixture_log)
     _pm_mixture = njit(cache=True)(_pm_mixture)
+    _pm_enet_log = njit(cache=True)(_pm_enet_log)
     _pm_enet = njit(cache=True)(_pm_enet)
     _sweep_column = njit(inline="always", cache=True)(_sweep_column)
     _sweep_block = njit(cache=True)(_sweep_block)
@@ -554,15 +644,28 @@ def _numba_workers(n_threads):
     return min(n_threads, config.NUMBA_NUM_THREADS) if HAS_NUMBA else 1
 
 
+# Numba's workqueue layer aborts the process when two Python threads run
+# parallel regions at once. Re-entrant: a fit decodes inside its own limit.
+_launch_lock = threading.RLock()
+
+
 @contextmanager
 def _numba_thread_limit(n_threads):
-    """Temporarily mask this caller's Numba workers, including on failure."""
+    """Temporarily mask this caller's Numba workers, including on failure.
+
+    Callers in different Python threads take turns, unless the threading
+    layer is known to accept concurrent launches (OpenMP, TBB)."""
     previous = get_num_threads()
-    set_num_threads(n_threads)
     try:
-        yield
-    finally:
-        set_num_threads(previous)
+        concurrent = threading_layer() in ("omp", "tbb")
+    except ValueError:  # not started yet
+        concurrent = False
+    with nullcontext() if concurrent else _launch_lock:
+        set_num_threads(n_threads)
+        try:
+            yield
+        finally:
+            set_num_threads(previous)
 
 
 # Numba's OpenMP workers (LLVM libomp: blocktime 0 by default on hybrid CPUs
@@ -573,6 +676,7 @@ def _numba_thread_limit(n_threads):
 # lets them spin 1 ms between launches: its sweeps run 1.3x faster at four
 # threads, whole HRATT fits 1.1-1.25x on a wide panel (1.5x on a small one,
 # 1.01-1.03x on a tall one; 1.06x at two threads), for 1.5-2x the CPU time.
+# A Rust fit launches only the decodes: 1.2-1.6x faster at four threads.
 # (get, set) once found, False if unavailable (another layer or runtime),
 # None until known.
 _blocktime = None
@@ -702,8 +806,8 @@ class VBEngine:
         OMP_WAIT_POLICY is set. Thread controls are restored after each fit.
     rust : bool, default False
         Run the SNP coordinate sweeps in the optional Rust backend
-        (:mod:`mixmogam._rust`): 16 model columns per SNP in AVX2 lanes, on
-        up to ``n_threads`` workers over groups of 16 columns. Each column keeps
+        (:mod:`mixmogam._rust`): groups of 16 (AVX2) or 8 (NEON) model
+        columns per SNP, on up to ``n_threads`` workers. Each column keeps
         its SNP order. A sweep on identical inputs is bitwise identical
         across thread counts. The matrix products surrounding it can round
         differently in a threaded fit.
@@ -1110,6 +1214,7 @@ class VBEngine:
             stack.callback(self._scratch.clear)  # rebuild buffers end with the fit
             if parallel and self._native is None:
                 stack.enter_context(_numba_thread_limit(min(self.n_threads, P)))
+            if parallel and HAS_NUMBA:
                 stack.enter_context(_spinning_workers())
             gemm = None
             if (parallel and n >= _GEMM_MIN_SAMPLES

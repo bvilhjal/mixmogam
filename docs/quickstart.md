@@ -6,9 +6,22 @@ Use Python 3.10 or later in the 2.3 development checkout. The commands
 below include HRATT and `step2`, which are absent from version 2.0.1.
 
 ```sh
-python -m pip install -e ".[fast,formats,bgen,plot,hdf5,dataframe,test,lint]"
+git clone https://github.com/bvilhjal/mixmogam.git
+cd mixmogam
+python -m pip install -e ".[fast,plot]"
 python -m mixmogam --version
 python -m mixmogam step2 --help
+```
+
+Other extras (`formats`, `bgen`, `hdf5`, `dataframe`) go in the same brackets.
+The `bgen` extra pulls in `cbgen`, which has no wheels for Python 3.13 or later
+and compiles from source there: it needs a C compiler, CMake and network access,
+and with GCC 14 or later also
+`CFLAGS="-std=gnu17 -Wno-error=implicit-function-declaration"`.
+Developers also need:
+
+```sh
+python -m pip install -e ".[test,lint]"
 ```
 
 Replace the example paths with your files. For an analysis that generates
@@ -230,6 +243,41 @@ when it is feasible (see the [design notes](design.md)). For `method="bolt"`,
 effects and standard errors come from `bolt-inf` even when the mixture
 supplies the p-values, as `extra["effect_method"]` records.
 
+### Experimental retrospective calibration
+
+For a quantitative trait, keep the same fitted effects and recalibrate
+their standard errors and p-values. With unrelated samples, omit
+`relatedness`. With relatives, supply external pairs in the analysis sample
+order. For example, if samples 0 and 1 are full siblings, use
+
+```python
+fit = gwas(y, gt, X=X, method="bolt-inf", denominator="retrospective",
+           relatedness=([0], [1], [0.5]))
+print(fit.extra["loco_groups"], fit.extra["calibration_by_group"])
+```
+
+The third array holds twice kinship. Python also accepts a sparse
+relationship matrix or a [converted pedigree](#relatives). File inputs
+use sample IDs. For example, on the command line use
+
+```sh
+mixmogam gwas --geno cohort --pheno traits.txt --method bolt-inf \
+  --denominator retrospective --relatedness pairs.kin0 --out scan.csv
+```
+
+A KING table or GCTA sparse GRM retains pairs above kinship 0.025 by
+default. Set `--relatedness-threshold` to change this file filter. Supply
+`--method bolt-inf` explicitly. Automatic pair detection belongs to HRATT.
+
+Include covariates for ancestry. The calculation assumes that the supplied
+pairs account for remaining correlations among samples at null markers.
+Missing pairs or residual population structure can distort p-values.
+The constant and its spread describe the reference fit. The active factors
+are in `calibration_by_group`. The two constant-based warnings and
+`expected_null_scale` apply to the reference calculation only. See the
+[derivation](design.md#retrospective-calibration-for-bolt-inf) and
+[larger-panel validation](../benchmarks/results/20261228-retrospective/README.md).
+
 ## Case-control outcomes and sampling weights
 
 HRATT analyses 0/1 outcomes and sampling-weighted samples, alone or together:
@@ -294,12 +342,14 @@ allele frequency and assumes conditional Hardy-Weinberg equilibrium; an
 intercept-only design uses empirical genotype frequencies. HRATT warns when
 strong structure remains after the covariates. Close relatives also make the
 structure test strong, and PCs do not correct them, so the warning also says
-to pass `relatedness=` (`--relatedness`) when the samples include relatives. `gwas` raises TypeError for `trait`,
-`sample_weights`, `spa_threshold`, `spa_two_sided`, `loco_folds`, `stage1` and
-`stage1_kwargs` with any other method, `auto` included (pass `method="hratt"`;
-only the command line moves `auto` to HRATT when `--trait`, `--weights`, `--stage1`,
-`--model-snps`, `--relatedness` or `--save-step1` is given). This includes
-an explicit `--stage1 enet`. The same restriction applies to these options.
+to pass `relatedness=` (`--relatedness`) when the samples include relatives.
+
+`trait`, `sample_weights`, `spa_threshold`, `spa_two_sided`, `loco_folds`,
+`stage1`, `stage1_kwargs` and the `model_snps*` and `relatedness*` options belong
+to HRATT. `gwas` raises TypeError if one is passed with another method, `auto`
+included, so pass `method="hratt"`. The command line instead moves `auto` to
+HRATT when `--trait`, `--weights`, `--stage1` (including `--stage1 enet`),
+`--model-snps`, `--relatedness` or `--save-step1` is given.
 
 | Keyword | Accepted by |
 |---|---|
@@ -782,7 +832,7 @@ select the HRATT weighted/binary path. `--weights FILE` is a sample ID (or
 FID IID) followed by one weight column, read like a covariate file;
 `--relatedness FILE|auto` (with `--relatedness-threshold`,
 `--relatedness-correction` and `--kinship-variants`) turns on the kappa_g
-correction for close relatives, and `--n-threads` applies to `exact` and
+correction for close relatives in HRATT, and `--n-threads` applies to `exact` and
 `hratt` only.
 
 The same commands accept PGEN and VCF/BCF through `--geno`; `--packed`

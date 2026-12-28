@@ -77,7 +77,8 @@ class Relatedness:
     """Off-diagonal relatedness r_ij = 2 phi_ij of related sample pairs.
 
     ``i``, ``j``: sample indices (0-based, gt's sample order), ``r``: values.
-    Pairs may be given once in either order; duplicates are summed."""
+    Pairs may be in either order. One listed more than once keeps its
+    largest value."""
 
     def __init__(self, n: int, i, j, r, *, source: str = ""):
         i = np.asarray(i, dtype=np.int64).ravel()
@@ -91,9 +92,9 @@ class Relatedness:
             raise ValueError("relatedness values must be finite")
         keep = (i != j) & (r != 0)
         a, b, v = np.minimum(i, j)[keep], np.maximum(i, j)[keep], r[keep]
-        up = sparse.coo_matrix((v, (a, b)), shape=(n, n)).tocsr()
-        up.sum_duplicates()
-        up.eliminate_zeros()
+        order = np.argsort(-v, kind="stable")
+        pick = order[np.unique(a[order] * n + b[order], return_index=True)[1]]
+        up = sparse.coo_matrix((v[pick], (a[pick], b[pick])), shape=(n, n)).tocsr()
         self.n = int(n)
         self.upper = up
         self.Koff = (up + up.T).tocsr()
@@ -152,12 +153,36 @@ class Relatedness:
         sf = np.clip(sf, -0.5 * tot, 0.95 * tot)
         return sf, tot - sf
 
-    def vinv(self, sf: float, se: float, max_cluster: int = 5000) -> sparse.csr_matrix:
-        """Block-diagonal (s_e I + s_f R)^-1, sharing identical pair blocks."""
+    def _check_clusters(self, max_cluster: int) -> None:
         if self.cluster_sizes.max(initial=1) > max_cluster:
             raise ValueError(f"a related cluster has {int(self.cluster_sizes.max()):,} samples "
                              f"(> {max_cluster:,}); both GLS denominators invert it: raise "
                              "relatedness_options['max_cluster'] or use a stricter threshold")
+
+    def cluster_eigh(self, max_cluster: int = 5000) -> list:
+        """Eigendecompositions of offdiag(r) in the clusters of three or more
+        samples: (members, values, vectors), stacked, per cluster size."""
+        self._check_clusters(max_cluster)
+        size = self.cluster_sizes
+        start = np.cumsum(size) - size
+        order = np.argsort(self.labels, kind="stable")
+        place = np.empty(self.n, dtype=np.int64)  # of each sample in its cluster
+        place[order] = np.arange(self.n) - start[self.labels[order]]
+        pairs = self.Koff.tocoo()
+        home = self.labels[pairs.row]
+        out = []
+        for m in np.unique(size[size > 2]):
+            which, mine = np.flatnonzero(size == m), size[home] == m
+            K = np.zeros((which.size, m, m))
+            K[np.searchsorted(which, home[mine]), place[pairs.row[mine]],
+              place[pairs.col[mine]]] = pairs.data[mine]
+            out.append((order[start[which][:, None] + np.arange(m)], *np.linalg.eigh(K)))
+        return out
+
+    def vinv(self, sf: float, se: float, max_cluster: int = 5000, eig=None) -> sparse.csr_matrix:
+        """Block-diagonal (s_e I + s_f R)^-1, sharing identical pair blocks.
+        ``eig``: :meth:`cluster_eigh`, to invert for several (s_f, s_e)."""
+        self._check_clusters(max_cluster)
         total = se + sf
         floor = 1e-3 * (total if total > 0 else 1.0)
         size = self.cluster_sizes[self.labels]
@@ -179,8 +204,15 @@ class Relatedness:
             cols.extend((i, j, i, j))
             vals.extend(inverses[which, a, b] for a, b in ((0, 0), (0, 1), (1, 0), (1, 1)))
 
+        for mem, d, U in eig or ():
+            lam = total + sf * d
+            lam += np.maximum(floor - lam.min(axis=1, keepdims=True), 0.0)
+            Vi = (U / lam[:, None]) @ U.transpose(0, 2, 1)
+            rows.append(np.broadcast_to(mem[:, :, None], Vi.shape).ravel())
+            cols.append(np.broadcast_to(mem[:, None], Vi.shape).ravel())
+            vals.append(Vi.ravel())
         large = np.flatnonzero(size > 2)
-        if large.size:
+        if large.size and eig is None:
             order = large[np.argsort(self.labels[large], kind="stable")]
             bounds = np.flatnonzero(np.diff(self.labels[order])) + 1
             for mem in np.split(order, bounds):
@@ -196,7 +228,8 @@ class Relatedness:
 
 def as_relatedness(obj, n: int) -> Relatedness:
     """A :class:`Relatedness` from one, from (i, j, r) arrays, or from a
-    scipy sparse (n, n) matrix of relatedness (its diagonal is ignored)."""
+    scipy sparse (n, n) matrix of relatedness (its diagonal is ignored).
+    A pair may be in either triangle or both: the larger entry counts."""
     if isinstance(obj, Relatedness):
         if obj.n != n:
             raise ValueError(f"relatedness is for {obj.n} samples, the panel has {n}")
@@ -204,10 +237,9 @@ def as_relatedness(obj, n: int) -> Relatedness:
     if sparse.issparse(obj):
         if obj.shape != (n, n):
             raise ValueError(f"relatedness matrix shape {obj.shape} != ({n}, {n})")
-        u = sparse.triu(obj, k=1).tocoo()
-        lo = sparse.tril(obj, k=-1).tocoo()
-        if lo.nnz and not u.nnz:
-            u = lo
+        u = sparse.csr_matrix(obj, copy=True)
+        u.sum_duplicates()  # scipy's meaning of repeated entries of one cell
+        u = u.tocoo()
         return Relatedness(n, u.row, u.col, u.data, source="matrix")
     if isinstance(obj, (tuple, list)) and len(obj) == 3:
         return Relatedness(n, *obj, source="pairs")
@@ -359,7 +391,7 @@ def _king_phi_inplace(hh, opp, het_i, het_j):
     return hh
 
 
-def _king_variants(gt, mean, exclude, min_maf: float, cap: int) -> np.ndarray:
+def _king_variants(mean, exclude, min_maf: float, cap: int) -> np.ndarray:
     """Common variants (MAF >= min_maf from the prepared means) not in
     ``exclude``, at most ``cap`` evenly spread."""
     half = np.asarray(mean, dtype=np.float64) / 2.0
@@ -809,11 +841,18 @@ def read_grm_sparse(prefix: str, sample_ids) -> tuple:
     Returns (Relatedness, n_dropped)."""
     if prefix.endswith(".grm.sp"):
         prefix = prefix[:-len(".grm.sp")]
-    ids = np.array([ln.split()[1] for ln in open(prefix + ".grm.id") if ln.strip()])
+    with open(prefix + ".grm.id") as fh:
+        ids = np.array([ln.split()[1] for ln in fh if ln.strip()])
+    if len(set(ids)) != len(ids):
+        raise ValueError("duplicate sample IDs in .grm.id")
     sp = np.loadtxt(prefix + ".grm.sp", ndmin=2)
     if sp.size == 0:
         return Relatedness(len(sample_ids), [], [], [], source=os.path.basename(prefix)), 0
-    a, b = sp[:, 0].astype(np.int64), sp[:, 1].astype(np.int64)
+    index = sp[:, :2]
+    if (sp.shape[1] != 3 or not np.all((index >= 0) & (index < len(ids))
+                                       & (index == np.floor(index)))):
+        raise ValueError(".grm.sp needs two valid zero-based integer indices and one relatedness")
+    a, b = index.astype(np.int64).T
     off = a != b
     return align_pairs(ids[a[off]], ids[b[off]], sp[off, 2], sample_ids,
                        source=os.path.basename(prefix) + ".grm.sp")
@@ -860,10 +899,21 @@ def gls_prepare(Q, Wp, rel: Relatedness, sf, se, max_cluster: int = 5000,
                 keep: bool = True) -> tuple:
     """Per-group (V^-1, V^-1 Q, (Q'V^-1 Q)^-1) and P w of :func:`gls_stats`.
     ``keep=False`` (gamma fixed: only P w is used later) frees each group's
-    inverse once its P w is formed and returns None in place of the list."""
+    inverse once its P w is formed and returns None in place of the list.
+    Warns about clusters whose R is singular or indefinite."""
+    from mixmogam._spa import _caller_level
+
     vinv, b = [], np.empty_like(Wp)
+    eig = rel.cluster_eigh(max_cluster)
+    bad = sum(int(np.sum(1.0 + d[:, 0] < 1e-8)) for _, d, _ in eig)
+    if bad:
+        warnings.warn(f"relatedness: the matrix R of {bad} cluster(s) of relatives is singular or "
+                      "indefinite, as when related pairs are missing from the list (e.g. only "
+                      "first-degree pairs). GLS tests can then be miscalibrated: list every related "
+                      "pair within a family. Identical twins and duplicates (r = 1) or inbreeding "
+                      "(r > 1) also cause this", RuntimeWarning, stacklevel=_caller_level())
     for g in range(Wp.shape[1]):
-        Vi = rel.vinv(float(sf[g]), float(se[g]), max_cluster=max_cluster)
+        Vi = rel.vinv(float(sf[g]), float(se[g]), max_cluster=max_cluster, eig=eig)
         ViQ = Vi @ Q
         M = linalg.inv(Q.T @ ViQ)
         Viw = Vi @ Wp[:, g]
@@ -994,7 +1044,7 @@ def resolve_relatedness(spec, gt, *, mean, model_idx, threshold: float, options:
                 f"above {options['king_max_n']:,} samples pass external pairs instead (KING "
                 "--related, PLINK 2 --make-king-table, or GCTA --make-bK-sparse) as a "
                 ".kin0 / .grm.sp path or (i, j, r) arrays")
-        idx = _king_variants(gt, mean, model_idx, options["king_min_maf"],
+        idx = _king_variants(mean, model_idx, options["king_min_maf"],
                              options["king_max_variants"])
         on = "non-model variants" if model_idx is not None else "all variants"
         if idx.size < 1000 and model_idx is not None:

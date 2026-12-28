@@ -38,56 +38,66 @@ def scan_genotypic(
 
     Each SNP is coded by its distinct genotype values; SNPs with three
     levels get a 2-df F test (two indicator contrasts), two-level SNPs
-    reduce to the additive 1-df test. Requires a fitted LMM.
+    reduce to the additive 1-df test. A no-call takes the called frequency
+    of each contrast. Requires a fitted LMM. The contrasts of a block are
+    whitened in one product, in float64; ``dtype`` is that of the null fit.
     """
     lmm = _model(lmm)
     fac = lmm._scan_factors(dtype)
-    Q, r, rss0, df0 = fac["Q"], fac["r"], fac["rss0"], lmm.n - lmm.q
-    ps, fs, dfs = [], [], []
+    Q, r = fac["Q"].astype(np.float64), fac["r"].astype(np.float64)
+    rss0, df0 = fac["rss0"], lmm.n - lmm.q
+    # A residual contrast consisting only of projection round-off is not a
+    # new degree of freedom, however well-conditioned it looks relative to
+    # its own tiny norm.
+    tol = (32 * np.finfo(dtype).eps) ** 2
+    ps, fs, dfs = [np.empty(0)], [np.empty(0)], [np.empty(0, dtype=int)]
     for S in gt.iter_snp_blocks(block=block, dtype=np.float32, impute="none"):
         S = np.asarray(S)
-        for j in range(S.shape[0]):
-            g = S[j].astype(np.float64)
-            ok = np.isfinite(g)
-            levels = np.unique(g[ok])
-            if levels.size < 2:
-                ps.append(np.nan)
-                fs.append(np.nan)
-                dfs.append(0)
-                continue
-            levels = levels[1:]  # drop reference level
-            D = np.zeros((levels.size, g.size))
-            for li, lv in enumerate(levels):
-                D[li] = ((g == lv) & ok).astype(np.float64)
-                D[li, ~ok] = np.mean(g[ok] == lv)
-            Dt = lmm._apply_inv_sqrt(D.T, fac["delta"], np.float64).T
-            norm0 = np.linalg.norm(Dt)
-            Dt = Dt - (Dt @ Q) @ Q.T
-            b = Dt @ r
-            beta, _, rank, singular = linalg.lstsq(Dt.T, r)
-            # A residual contrast consisting only of projection round-off
-            # is not a new degree of freedom, however well-conditioned it
-            # looks relative to its own tiny norm.
-            if rank < levels.size or singular[-1] <= 32 * np.finfo(dtype).eps * norm0:
-                ps.append(np.nan)
-                fs.append(np.nan)
-                dfs.append(0)
-                continue
-            reduction = float(beta @ b)
-            rss = max(rss0 - reduction, 0.0)
-            df1 = levels.size
+        k = S.shape[0]
+        counts = np.stack([np.count_nonzero(S == level, axis=1) for level in (0, 1, 2)])
+        called = counts.sum(axis=0)
+        df1 = np.count_nonzero(counts, axis=0) - 1  # the lowest level is the reference
+        two = np.flatnonzero(df1 == 2)
+        # One contrast per SNP, then the second ones of three-level SNPs.
+        level = np.where((df1 == 2) | (counts[2] == 0), 1, 2)
+        level = np.r_[level, np.full(two.size, 2)]
+        snp = np.r_[np.arange(k), two]
+        D = (S[snp] == level[:, None]).astype(np.float64)
+        no_call = np.isnan(S)
+        if no_call.any():
+            frequency = counts[level, snp] / np.maximum(called[snp], 1)
+            np.copyto(D, frequency[:, None], where=no_call[snp])
+        Dt = lmm._apply_inv_sqrt(D.T, fac["delta"], np.float64)
+        norms = np.einsum("ij,ij->j", Dt, Dt)
+        norm0 = norms[:k]
+        norm0[two] += norms[k:]
+        Dt -= Q @ (Q.T @ Dt)
+        # Gram-Schmidt on the pairs gives R of their QR factorization. The
+        # normal equations would lose a collinear pair (a SNP whose dosage is
+        # a covariate) in the rounding of their determinant.
+        A, B = Dt[:, :k], Dt[:, k:]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            aa = np.einsum("ij,ij->j", A, A)
+            smallest = aa.copy()  # squared singular value
+            reduction = (r @ A) ** 2 / aa
+            if two.size:
+                ab = np.einsum("ij,ij->j", A[:, two], B)
+                B -= A[:, two] * (ab / aa[two])
+                bb = np.einsum("ij,ij->j", B, B)
+                half = 0.5 * (aa[two] + ab**2 / aa[two] + bb)
+                det = aa[two] * bb
+                smallest[two] = det / (half + np.sqrt(np.maximum(half**2 - det, 0.0)))
+                reduction[two] += (r @ B) ** 2 / bb
+            ok = (df1 > 0) & (smallest > tol * norm0)
+            df1 = np.where(ok, df1, 0)
             df2 = df0 - df1
-            if df2 <= 0:
+            if np.any(df2[ok] <= 0):
                 raise ValueError("genotypic tests require positive residual degrees of freedom")
-            f = (reduction / df1) / (rss / df2)
-            ps.append(stats.f.sf(f, df1, df2))
-            fs.append(f)
-            dfs.append(df1)
-    return {
-        "ps": np.array(ps),
-        "f_stats": np.array(fs),
-        "df1": np.array(dfs, dtype=int),
-    }
+            f = np.where(ok, reduction / df1 / (np.maximum(rss0 - reduction, 0.0) / df2), np.nan)
+        ps.append(stats.f.sf(f, df1, df2))
+        fs.append(f)
+        dfs.append(df1)
+    return {"ps": np.concatenate(ps), "f_stats": np.concatenate(fs), "df1": np.concatenate(dfs)}
 
 
 def _with_covariate(lmm: LMM, E: np.ndarray, tol: float = 1e-8) -> LMM:
@@ -370,6 +380,7 @@ def fit_two_kinships(
     ``weight`` is None when the ordinary linear model wins (zero genetic
     variance); ``var_share`` then contains two zeros.
     """
+    from mixmogam._chol import BandREML
     from mixmogam.kinship import scale_k
     from mixmogam.lmm import _design_matrix
 
@@ -420,28 +431,29 @@ def fit_two_kinships(
         raise ValueError("two-kinship variance components are not identifiable after covariate adjustment")
     del projected, A, B, P
     lower, upper = 0.0, 1.0
-    best = None
     difference = K1 - K2
+
+    def mixture(a, out):
+        np.multiply(difference, a, out=out)
+        out += K2
+        return out
+
+    # The profile needs likelihoods only: one band reduction per weight, not
+    # an eigendecomposition with vectors. A refined grid repeats the best
+    # weight and its neighbours, up to rounding.
     K_mix = np.empty_like(K2)
+    profile = {}
     for _ in range(refine_rounds + 1):
-        weights = np.linspace(lower, upper, n_mixtures)
-        for a in weights:
-            np.multiply(difference, a, out=K_mix)
-            K_mix += K2
-            lmm = LMM(y, X=Xd, K=K_mix, add_intercept=False,
-                      _validated_design=True)
-            try:
-                f = lmm.fit(method=method, recompute=True)
-            except np.linalg.LinAlgError:
-                continue
-            if best is None or f.ll > best[0]:
-                best = (f.ll, a, f)
-        if best is None:
-            raise RuntimeError("two-kinship fit failed at all mixtures")
+        for a in np.linspace(lower, upper, n_mixtures):
+            if round(a, 12) not in profile:
+                profile[round(a, 12)] = BandREML(mixture(a, K_mix), y, X, method).fit()["ll"], a
+        best = max(profile.values(), key=lambda fitted: fitted[0])[1]
         # shrink the bracket around the best weight
         span = (upper - lower) / (n_mixtures - 1)
-        lower, upper = max(0.0, best[1] - span), min(1.0, best[1] + span)
-    ll, a, fit = best
+        lower, upper = max(0.0, best - span), min(1.0, best + span)
+    a = best
+    fit = LMM(y, X=Xd, K=mixture(a, K_mix), add_intercept=False, _validated_design=True).fit(method=method)
+    ll = fit.ll
     h2_split = fit.pseudo_heritability
     noise = LMM(y, X=Xd, add_intercept=False,
                 _validated_design=True).fit(method=method)

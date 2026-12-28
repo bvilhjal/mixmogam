@@ -95,9 +95,7 @@ class GwasResult:
     def __len__(self):
         return self.p.size
 
-    # ------------------------------------------------------------------
     # Statistics
-    # ------------------------------------------------------------------
 
     def genomic_control(self) -> float:
         """Genomic inflation factor lambda_GC (Devlin & Roeder 1999).
@@ -182,13 +180,19 @@ class GwasResult:
                    genome_build=first.genome_build)
 
     def take(self, idx) -> "GwasResult":
-        """Results for the variants at ``idx`` (indices or a boolean mask);
-        per-variant posterior extras are subset too, other extras copied."""
+        """Results for the variants at ``idx`` (indices or a boolean mask).
+        Per-variant extras are subset too and others copied. Counts over the
+        whole scan (``n_spa``, ``spa_unavailable``, ...) are dropped unless
+        ``idx`` only reorders the variants."""
         idx = np.atleast_1d(idx)
         def sel(a):
             return None if a is None else np.asarray(a)[idx]
 
         extra = dict(self.extra)
+        everything = np.arange(len(self))
+        if not np.array_equal(np.sort(everything[idx]), everything):
+            for key in _COUNT_EXTRAS + ("spa_unavailable",):
+                extra.pop(key, None)
         for key in ("ppa", "log_bf", "priors", "prior_variance") + _EXTRA_COLUMNS:
             if key in extra:
                 extra[key] = np.asarray(extra[key])[idx]
@@ -301,9 +305,7 @@ class GwasResult:
             "fdr": (n_loci - n_true) / n_loci if n_loci else 0.0,
         }
 
-    # ------------------------------------------------------------------
     # Plotting (matplotlib optional, via mixmogam.plotting)
-    # ------------------------------------------------------------------
 
     def plot_manhattan(self, ax=None, bonferroni: bool = True, alpha: float = 0.05,
                        suggestive: Optional[float] = 1e-5, label_top: int = 5,
@@ -326,9 +328,7 @@ class GwasResult:
         return plot_qq(self.p, ax=ax, title=title, savepath=savepath, band=band,
                        show_lambda=show_lambda)
 
-    # ------------------------------------------------------------------
     # Bayesian priors (v1 snp_priors / PPA machinery)
-    # ------------------------------------------------------------------
 
     def posterior_probabilities(self, priors, use_f=None, *, prior_variance=None) -> "GwasResult":
         """Marginal association probabilities under a normal effect prior.
@@ -376,9 +376,7 @@ class GwasResult:
                           posterior_effect_method=self.extra.get("effect_method", self.extra.get("method")))
         return self
 
-    # ------------------------------------------------------------------
     # IO
-    # ------------------------------------------------------------------
 
     def to_dataframe(self):
         """The variant columns :meth:`write_csv` writes, as a pandas DataFrame."""

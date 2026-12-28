@@ -7,13 +7,6 @@ import os
 import numpy as np
 import pytest
 
-def _require_numba_threads(n=2):
-    numba = pytest.importorskip("numba")
-    if numba.config.NUMBA_NUM_THREADS < n:
-        pytest.skip(f"requires NUMBA_NUM_THREADS >= {n} before Python starts")
-    return n
-
-
 from mixmogam import _stream
 from mixmogam._fast import HAS_NUMBA
 from mixmogam._loco import LocoGenotypes
@@ -23,7 +16,7 @@ from mixmogam.cli import main
 from mixmogam.genotypes import Genotypes
 from mixmogam.io.plink import read_plink, write_plink
 
-from tests.test_stage1_subset import ld_panel
+from tests._helpers import ld_panel, require_numba_threads as _require_numba_threads
 
 
 def _same_moments(a, b, name):

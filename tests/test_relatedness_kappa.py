@@ -1640,3 +1640,18 @@ def test_gls_gamma_skips_monomorphic_calibration_variants():
     poly[[50, 150, 250]] = False
     assert np.isfinite(r.p[poly]).all()
     assert np.isnan(r.p[~poly]).all()
+
+
+@pytest.mark.parametrize("index", ["-1", "0.5", "2", "nan"])
+def test_sparse_grm_rejects_bad_sample_indices(tmp_path, index):
+    (tmp_path / "pairs.grm.id").write_text("0 A\n0 B\n")
+    (tmp_path / "pairs.grm.sp").write_text(f"{index} 1 0.5\n")
+    with pytest.raises(ValueError, match="zero-based integer"):
+        read_grm_sparse(str(tmp_path / "pairs"), ["A", "B"])
+
+
+def test_sparse_grm_rejects_duplicate_sample_ids(tmp_path):
+    (tmp_path / "pairs.grm.id").write_text("0 A\n1 A\n")
+    (tmp_path / "pairs.grm.sp").write_text("0 1 0.5\n")
+    with pytest.raises(ValueError, match="duplicate sample IDs"):
+        read_grm_sparse(str(tmp_path / "pairs"), ["A", "B"])

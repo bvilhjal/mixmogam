@@ -342,9 +342,24 @@ def run_jobs(jobs, out, args, jit_cache):
         else:
             env = child_environment(None, extra={"NUMBA_CACHE_DIR": str(jit_cache)})
         command = [sys.executable, str(DRIVER), "--worker", str(job_path)]
-        measurement = measure(command, directory, env=env, max_load=args.max_load)
-        diagnostics = json.loads((directory / "diagnostics.json").read_text())
+        try:
+            measurement = measure(command, directory, env=env, max_load=args.max_load)
+        except RuntimeError:
+            # Only a recorded worker failure belongs in the arm B denominator.
+            # Power-guard refusals and measurement errors must still stop the run.
+            record = directory / "worker.json"
+            if job["arm"] != "B-calibration" or not record.exists():
+                raise
+            measurement = json.loads(record.read_text())
+            if not measurement["exit_code"]:
+                raise
+            diagnostics = {"warnings": [], "has_numba": None}
+        else:
+            diagnostics = json.loads((directory / "diagnostics.json").read_text())
         extra = diagnostics.get("extra", {})
+        status = "failed" if measurement["exit_code"] else "ok"
+        if not all(np.all(extra.get(k, True)) for k in ("cv_converged", "loco_converged", "null_converged")):
+            status = "not_converged"
         iterations = {key: extra.get(key) for key in
                       ("loco_iterations", "cv_iterations", "cg_iterations")
                       if extra.get(key) is not None}
@@ -356,8 +371,9 @@ def run_jobs(jobs, out, args, jit_cache):
                "cache_bytes": config["cache_bytes"], "storage": config["storage"],
                "numba": config["numba"],
                "wall_seconds": round(measurement["wall_seconds"], 3),
-               "fit_seconds": round(diagnostics["fit_seconds"], 3),
-               "panel_seconds": round(diagnostics["panel_seconds"], 3),
+               "status": status, "exit_code": measurement["exit_code"],
+               "fit_seconds": round(diagnostics["fit_seconds"], 3) if status != "failed" else None,
+               "panel_seconds": round(diagnostics["panel_seconds"], 3) if status != "failed" else None,
                "user_seconds": round(measurement["user_seconds"], 3),
                "system_seconds": round(measurement["system_seconds"], 3),
                "peak_rss_bytes": measurement["peak_rss_bytes"],
@@ -369,8 +385,9 @@ def run_jobs(jobs, out, args, jit_cache):
                "warning_text": messages,
                "directory": str(directory.relative_to(out))}
         rows.append(row)
+        fit = "-" if row["fit_seconds"] is None else f"{row['fit_seconds']:.1f}s"
         print(f"[{index}/{len(jobs)}] {label}: {row['wall_seconds']:.1f}s "
-              f"fit {row['fit_seconds']:.1f}s RSS {row['peak_rss_gib']:.2f} GiB",
+              f"fit {fit} RSS {row['peak_rss_gib']:.2f} GiB {status}",
               flush=True)
         write_csv(out / "measurements.csv", rows)
     return rows
@@ -427,13 +444,34 @@ def arm_invariance(out, args):
 # ----------------------------------------------------------------------
 # Arm B: calibration and power
 # ----------------------------------------------------------------------
-def binomial_interval(successes, trials, confidence=0.95):
-    """Clopper-Pearson interval of a proportion."""
-    from scipy import stats
-    if trials == 0:
-        return [None, None]
-    result = stats.binomtest(successes, trials).proportion_ci(confidence_level=confidence)
-    return [float(result.low), float(result.high)]
+def _panel_stats(row, key, values, estimate="mean"):
+    """Each independent panel contributes one observation."""
+    n = len(values)
+    row[key + "_panels"] = n
+    row[f"{key}_{estimate}"] = statistics.fmean(values) if n else None
+    sd = statistics.stdev(values) if n > 1 else None
+    row[key + "_sd"] = sd
+    row[key + "_mcse"] = sd / n**.5 if n > 1 else None
+
+
+def _calibration_summary(group):
+    first = group[0]
+    row = {k: first[k] for k in ("cell", "method", "reference_set")}
+    row["replicates"] = len(group)
+    for status in ("ok", "not_converged", "failed"):
+        row[status] = sum(r["status"] == status for r in group)
+    valid = [r for r in group if r["status"] == "ok"]
+    for key in ("n_variants", "n_untested", "n_reference", "n_qtl"):
+        row[key] = sum(r[key] for r in valid)
+    _panel_stats(row, "lambda_gc", [r["lambda_gc"] for r in valid if r.get("lambda_gc") is not None])
+    slopes = [r["effect_slope"] for r in valid if r.get("effect_slope") is not None]
+    _panel_stats(row, "effect_slope", slopes)
+    if slopes:
+        row.update(effect_slope_min=min(slopes), effect_slope_max=max(slopes))
+    for key in ("rejection_05", "rejection_01", "rejection_001", "power_05m", "power_5e8"):
+        denom = "n_qtl" if key.startswith("power") else "n_reference"
+        _panel_stats(row, key, [r[key] / r[denom] for r in valid if r[denom]], "rate")
+    return row
 
 
 def arm_calibration(out, args):
@@ -466,82 +504,46 @@ def arm_calibration(out, args):
     rows = run_jobs(jobs, out, args, out / ".jit-cache")
 
     per_fit = []
-    for job in jobs:
+    for job, measurement in zip(jobs, rows, strict=True):
+        record = {"cell": job["cell"], "method": job["method"], "replicate": job["replicate"],
+                  "status": measurement["status"],
+                  "reference_set": "genetic null" if job["phenotype"]["h2"] == 0 else "noncausal"}
+        per_fit.append(record)
+        if record["status"] == "failed":
+            continue
         directory = out / job["arm"] / job["label"]
         with np.load(directory / "result.npz") as data:
             p = np.asarray(data["p"])
             beta = np.asarray(data["beta"]) if "beta" in data.files else None
         causal = np.load(directory / "qtl.npy")
         effects = np.load(directory / "true_effects.npy")
-        null_variants = np.load(directory / "null_variants.npy")
-        # A monomorphic variant has no statistic: it is not a tested
-        # variant, and counting it as a non-rejection would understate
-        # the type-I error.
         finite = np.isfinite(p)
-        chi2 = stats.chi2.isf(np.clip(p[finite], 1e-300, 1.0), 1)
-        lambda_gc = float(np.median(chi2) / stats.chi2.ppf(0.5, 1))
-        null = null_variants & finite
-        causal_testable = causal[finite[causal]] if causal.size else causal
-        record = {"cell": job["cell"], "method": job["method"],
-                  "replicate": job["replicate"], "lambda_gc": round(lambda_gc, 4),
-                  "n_variants": int(p.size), "n_untested": int((~finite).sum()),
-                  "n_null": int(null.sum()), "n_qtl": int(causal_testable.size),
-                  "fpr_05": int((p[null] < 0.05).sum()),
-                  "fpr_01": int((p[null] < 0.01).sum()),
-                  "fpr_001": int((p[null] < 1e-3).sum()),
-                  "power_05m": int((p[causal_testable] < 0.05 / p.size).sum())
-                  if causal_testable.size else 0,
-                  "power_5e8": int((p[causal_testable] < 5e-8).sum())
-                  if causal_testable.size else 0}
-        # Attenuation of the per-variant effects: the slope of the
-        # estimated effect on the true effect over the large-effect
-        # variants.
-        if beta is not None and causal_testable.size:
-            estimated = beta[causal_testable]
-            usable = np.isfinite(estimated)
-            if usable.sum() > 2:
-                true = effects[:causal_testable.size][usable]
-                observed = estimated[usable]
-                if np.std(true) > 0:
-                    record["effect_slope"] = float(np.polyfit(true, observed, 1)[0])
+        reference = np.load(directory / "null_variants.npy") & finite
+        tested = finite[causal]
+        qtl = causal[tested]
+        if finite.any():
+            chi2 = stats.chi2.isf(np.clip(p[finite], 1e-300, 1.0), 1)
+            record["lambda_gc"] = float(np.median(chi2) / stats.chi2.ppf(0.5, 1))
+        record.update(n_variants=int(p.size), n_untested=int((~finite).sum()),
+                      n_reference=int(reference.sum()), n_qtl=int(qtl.size),
+                      rejection_05=int((p[reference] < 0.05).sum()),
+                      rejection_01=int((p[reference] < 0.01).sum()),
+                      rejection_001=int((p[reference] < 1e-3).sum()),
+                      power_05m=int((p[qtl] < 0.05 / p.size).sum()),
+                      power_5e8=int((p[qtl] < 5e-8).sum()))
+        if beta is not None and qtl.size:
+            # The truth vector is indexed by QTL order, not genome position.
+            usable = tested & np.isfinite(beta[causal])
+            true, observed = effects[usable], beta[causal[usable]]
+            if true.size > 2 and np.std(true) > 0:
+                record["effect_slope"] = float(np.polyfit(true, observed, 1)[0])
+                if np.std(observed) > 0:
                     record["effect_correlation"] = float(np.corrcoef(true, observed)[0, 1])
-                    record["effect_n"] = int(usable.sum())
-        per_fit.append(record)
+                record["effect_n"] = int(usable.sum())
     write_csv(out / "B-calibration" / "per_fit.csv", per_fit)
 
-    summary = []
-    for cell in cells:
-        for method in METHODS:
-            group = [r for r in per_fit if r["cell"] == cell["name"] and r["method"] == method]
-            if not group:
-                continue
-            n_null = sum(r["n_null"] for r in group)
-            n_causal = sum(r["n_qtl"] for r in group)
-            row = {"cell": cell["name"], "method": method, "replicates": len(group),
-                   "lambda_gc_mean": round(statistics.fmean([r["lambda_gc"] for r in group]), 4),
-                   "lambda_gc_sd": round(statistics.pstdev([r["lambda_gc"] for r in group]), 4),
-                   "n_variants": sum(r["n_variants"] for r in group),
-                   "n_untested": sum(r["n_untested"] for r in group),
-                   "n_null_tests": n_null, "n_qtl_tests": n_causal}
-            for level, key in ((0.05, "fpr_05"), (0.01, "fpr_01"), (0.001, "fpr_001")):
-                hits = sum(r[key] for r in group)
-                low, high = binomial_interval(hits, n_null)
-                row[f"{key}_rate"] = round(hits / n_null, 5) if n_null else None
-                row[f"{key}_ci_low"] = round(low, 5) if low is not None else None
-                row[f"{key}_ci_high"] = round(high, 5) if high is not None else None
-            for key in ("power_05m", "power_5e8"):
-                hits = sum(r[key] for r in group)
-                low, high = binomial_interval(hits, n_causal)
-                row[f"{key}_rate"] = round(hits / n_causal, 5) if n_causal else None
-                row[f"{key}_ci_low"] = round(low, 5) if low is not None else None
-                row[f"{key}_ci_high"] = round(high, 5) if high is not None else None
-            slopes = [r["effect_slope"] for r in group if r.get("effect_slope") is not None]
-            if slopes:
-                row["effect_slope_mean"] = round(statistics.fmean(slopes), 4)
-                row["effect_slope_sd"] = round(statistics.pstdev(slopes), 4)
-                row["effect_slope_min"] = round(min(slopes), 4)
-                row["effect_slope_max"] = round(max(slopes), 4)
-            summary.append(row)
+    summary = [_calibration_summary([r for r in per_fit if r["cell"] == cell["name"] and r["method"] == method])
+               for cell in cells for method in METHODS]
     write_csv(out / "B-calibration" / "summary.csv", summary)
     return rows
 
@@ -718,11 +720,12 @@ def write_summary(out, rows, args):
              "`A-invariance/agreement.json`, `B-calibration/summary.csv`, "
              "`C-scale/agreement.json` and `D-default-install/comparison.json`.", ""]
     lines += ["## Measurements", "",
-              "| Arm | Label | Method | Configuration | Fit s | Wall s | Peak RSS (GiB) |",
-              "|---|---|---|---|---:|---:|---:|"]
+              "| Arm | Label | Method | Configuration | Status | Fit s | Wall s | Peak RSS (GiB) |",
+              "|---|---|---|---|---|---:|---:|---:|"]
     for row in rows:
+        fit = "-" if row["fit_seconds"] is None else f"{row['fit_seconds']:.1f}"
         lines.append(f"| {row['arm']} | {row['label']} | {row['method']} | {row['config']} | "
-                     f"{row['fit_seconds']:.1f} | {row['wall_seconds']:.1f} | {row['peak_rss_gib']:.2f} |")
+                     f"{row['status']} | {fit} | {row['wall_seconds']:.1f} | {row['peak_rss_gib']:.2f} |")
     (out / "summary.md").write_text("\n".join(lines) + "\n")
 
 
@@ -814,6 +817,7 @@ def main():
     write_summary(out, rows, args)
     manifest["finished_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     manifest["measurements"] = len(rows)
+    manifest["fit_counts"] = {s: sum(r["status"] == s for r in rows) for s in ("ok", "not_converged", "failed")}
     save_json(out / "manifest.json", manifest)
     print(f"\nwrote {out}")
     return 0

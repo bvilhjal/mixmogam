@@ -147,6 +147,8 @@ def batched_pcg(
         Zc = precond(Rres[:, cols]) if precond is not None else Rres[:, cols].copy()
         Pd[:, cols] = Zc
         rz[cols] = np.einsum("ij,ij->j", Rres[:, cols], Zc)
-    info = {"iterations": it, "relres": relres, "converged": bool(not active.any()), "rechecked": rechecked}
+    # Not "no active column": a NaN residual compares False with tol and never becomes active.
+    converged = bool(np.all(np.isfinite(relres) & (relres <= tol)))
+    info = {"iterations": it, "relres": relres, "converged": converged, "rechecked": rechecked}
     return (X[:, 0] if vec else X), info
 

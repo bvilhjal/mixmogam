@@ -6,7 +6,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from mixmogam._packed import PackedCalls
+from mixmogam._packed import PackedCalls, _column_indices
 
 __all__ = ["Genotypes", "Dosages", "MISSING", "PackedCalls"]
 
@@ -206,8 +206,9 @@ class Genotypes:
         af = np.full(self.n_variants, np.nan)
         for s, called, twice_ac in self._qc_counts():
             with np.errstate(invalid="ignore", divide="ignore"):
-                f = np.where(called > 0, twice_ac / (2.0 * np.maximum(called, 1)), np.nan)
-                af[s] = np.minimum(f, 1 - f) if minor else f
+                denom = 2.0 * np.maximum(called, 1)
+                num = np.minimum(twice_ac, 2 * called - twice_ac) if minor else twice_ac
+                af[s] = np.where(called > 0, num / denom, np.nan)
         return af
 
     def missing_rates(self) -> np.ndarray:
@@ -352,18 +353,32 @@ class Genotypes:
         variants of a block in parallel (Numba), with identical values.
         """
         from mixmogam._fast import convert_block
+        from mixmogam._standardize import decode_table
 
         if not isinstance(block, (int, np.integer)) or block <= 0:
             raise ValueError("block must be a positive integer")
+        block = int(block)
         idx = None if variant_indices is None else np.asarray(variant_indices)
         if idx is not None and idx.dtype.kind == "b":
             if idx.shape != (self.n_variants,):
                 raise ValueError("variant mask length mismatch")
             idx = np.flatnonzero(idx)
         m = self.n_variants if idx is None else idx.size
+        direct = self.packed and np.dtype(dtype) in (np.float32, np.float64)
         for i in range(0, m, block):
             take = slice(i, i + block) if idx is None else idx[i : i + block]
-            yield convert_block(self.G[:, take], dtype, impute, n_threads)
+            if not direct:
+                yield convert_block(self.G[:, take], dtype, impute, n_threads)
+                continue
+            cols = _column_indices(take, self.n_variants)
+            lut = np.empty((cols.size, 4), dtype=dtype)
+            lut[:, :3] = (0, 1, 2)
+            if impute in ("zero", "none"):
+                lut[:, 3] = 0 if impute == "zero" else np.nan
+            else:
+                called, dosage = self.G._qc_columns(cols)
+                lut[:, 3] = dosage / np.maximum(called, 1)
+            yield decode_table(self.G, cols, lut, np.empty((cols.size, self.n_samples), dtype), n_threads)
 
     def snp_major(self, dtype=np.float32, impute: str = "mean") -> np.ndarray:
         """Full SNP-major float matrix (materializes m x n)."""

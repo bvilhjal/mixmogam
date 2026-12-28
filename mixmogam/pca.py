@@ -5,10 +5,31 @@ from __future__ import annotations
 from typing import Optional, Union
 
 import numpy as np
+from scipy import linalg
 
 from mixmogam.genotypes import Genotypes, _QC_BLOCK_CELLS
 
 __all__ = ["principal_components"]
+
+
+def _leading_left_vectors(Z: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """The k leading left singular vectors and singular values of Z, from the
+    top of the smaller Gram matrix.
+
+    Rounding in the Gram matrix is relative to its largest eigenvalue, so
+    components below 1e-4 of that (a singular value ratio of 0.01), which
+    would lose digits or be null, come from the SVD of Z.
+    """
+    wide = Z.shape[0] <= Z.shape[1]
+    S = Z @ Z.T if wide else Z.T @ Z
+    r = S.shape[0]
+    values, vectors = linalg.eigh(S, subset_by_index=[r - k, r - 1], overwrite_a=True,
+                                  check_finite=False)
+    if values[0] <= 1e-4 * values[-1]:
+        U, s, _ = np.linalg.svd(Z, full_matrices=False)
+        return U[:, :k], s[:k]
+    s, vectors = np.sqrt(values[::-1]), vectors[:, ::-1]
+    return (vectors if wide else Z @ vectors / s), s
 
 
 def principal_components(
@@ -87,7 +108,8 @@ def principal_components(
     m = G.n_variants if n_markers is None else min(n_markers, G.n_variants)
     rank = min(n, m)
     # Panel + its LAPACK copy + U, Vt, divide-and-conquer workspace,
-    # and the last decoded block, which remains live at the SVD call.
+    # and the last decoded block, which remains live at the SVD call. The
+    # Gram route needs less, but may end in this SVD.
     svd_bytes = 8 * (2 * n * m + n * rank + rank * m + 4 * rank**2 + n * min(block, m))
     ell = min(k + 12, n)
     randomized_bytes = 8 * (n * m + 2 * (n + m) * ell + 4 * ell**2
@@ -137,17 +159,14 @@ def principal_components(
     Z -= mean
     Z /= sd
     if solver == "exact":
-        U, s, _ = np.linalg.svd(Z, full_matrices=False)
-        pcs = U[:, :k]
-        total = float(s @ s)
-        s = s[:k]
+        pcs, s = _leading_left_vectors(Z, k)
     else:
         from mixmogam._slq import randomized_eigh_op
 
         values, pcs = randomized_eigh_op(lambda X: Z @ (Z.T @ X), n, k,
                                          n_iter=8, random_state=random_state)
         s = np.sqrt(np.maximum(values, 0.0))
-        total = float(np.einsum("ij,ij->", Z, Z))
+    total = float(np.einsum("ij,ij->", Z, Z))
     pivot = np.argmax(np.abs(pcs), axis=0)
     signs = np.sign(pcs[pivot, np.arange(pcs.shape[1])])
     signs[signs == 0] = 1.0

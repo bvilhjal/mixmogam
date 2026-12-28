@@ -153,7 +153,7 @@ def main():
             order = ("baseline", "current") if rep % 2 == 0 else ("current", "baseline")
             for name in order:
                 directory = out / case / ("warm" if rep < 0 else f"rep-{rep + 1}") / name
-                env = child_environment(1, extra={"PYTHONPATH": out / "sources" / name,
+                env = child_environment(1, extra={"PYTHONPATH": manifests[name]["snapshot"],
                                                   "NUMBA_CACHE_DIR": out / "numba" / name,
                                                   "PYTHONDONTWRITEBYTECODE": "1"})
                 command = [sys.executable, str(out / "efficiency_followup.py"), "--worker", case,

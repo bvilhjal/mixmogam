@@ -33,9 +33,10 @@ class Phenotypes:
     """Named traits over a shared sample axis with tracked transformations.
 
     ``data[pid]`` holds ``{"values": float array, "transformation": str,
-    "raw_values": array or None}``. Values may contain NaN (missing);
-    replicate-aware averaging is available when replicate ids were given
-    at parse time.
+    "raw_values": array or None}``. Values may contain NaN (missing).
+    ``replicates`` is None unless you assign one group label per row, for
+    :meth:`convert_to_averages`. :func:`mixmogam.io.phenofile.read_phenotypes`
+    never sets it and rejects repeated samples.
     """
 
     def __init__(self, sample_ids: Sequence[str]):
@@ -195,7 +196,8 @@ class Phenotypes:
     # ------------------------------------------------------------------
 
     def convert_to_averages(self, pid: str) -> None:
-        """Average a single untransformed trait over replicate groups.
+        """Average a single untransformed trait over the groups in
+        ``replicates``, which you assign first (file readers do not).
 
         Multiple traits share a sample axis and cannot be shortened one
         at a time. Aggregate those inputs explicitly before construction.

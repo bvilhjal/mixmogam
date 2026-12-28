@@ -4,11 +4,7 @@ whitening in eigen coordinates: faster paths with unchanged values."""
 import numpy as np
 import pytest
 
-def _require_numba_threads(n=2):
-    numba = pytest.importorskip("numba")
-    if numba.config.NUMBA_NUM_THREADS < n:
-        pytest.skip(f"requires NUMBA_NUM_THREADS >= {n} before Python starts")
-    return n
+from tests._helpers import require_numba_threads as _require_numba_threads
 
 
 from mixmogam import LMM, gwas

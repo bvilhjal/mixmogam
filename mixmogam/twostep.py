@@ -7,7 +7,7 @@ own LOCO group with a retrospective score statistic,
 
     chi2_j = n_eff (z_j' w)^2 / (z_j' z_j * |w|^2),
 
-calibrated by a single genome-wide constant. They differ in the residual
+usually calibrated by a single genome-wide constant. They differ in the residual
 and in the calibration:
 
 - BOLT-LMM-inf (Loh et al. 2015, Nat Genet): w = V_{-g}^{-1} y by
@@ -59,7 +59,7 @@ from scipy import linalg, stats
 from mixmogam._binary import null_logistic
 from mixmogam._cg import ConvergenceError, SpectralPreconditioner, _validate_cg_tol, batched_pcg
 from mixmogam._fast import HAS_NUMBA
-from mixmogam._loco import LocoGenotypes, loco_groups
+from mixmogam._loco import LocoGenotypes, _projected_norms, _residual_cutoff, loco_groups
 from mixmogam._slq import randomized_eigh_op
 from mixmogam._vb import (PRIOR_ENET, PRIOR_MIXTURE, VBEngine, _prepare_crossfit_grams,
                            _numba_workers, _validate_n_threads)
@@ -79,9 +79,7 @@ HRATT_GRID = [(0.5, 0.5), (0.5, 0.3), (0.5, 0.1), (0.1, 0.5), (0.1, 0.3), (0.1, 
 HRATT_ALPHAS = (-1.0, -0.75, -0.5, -0.25, 0.0)
 
 
-# ----------------------------------------------------------------------
 # Shared machinery
-# ----------------------------------------------------------------------
 
 
 @dataclass
@@ -402,6 +400,7 @@ def _retro_stats(st: _Setup, W: np.ndarray, retrospective: bool = False,
     # Otherwise widen at most 16 MiB of variant rows, retaining each full sample
     # reduction. The minimum one-row tile and native BLAS scratch are separate.
     tile = max(1, (16 * 1024**2) // max(8 * st.lg.n, 1))
+    small = getattr(st.lg, "_small_residual", None)
     for idx, g, Z64 in (() if fused is not None else st.lg.wide_slices(tile)):
         num[idx] = Z64 @ Wp[:, g]
         if retrospective:
@@ -415,12 +414,25 @@ def _retro_stats(st: _Setup, W: np.ndarray, retrospective: bool = False,
                 z = Z64 * inv_s
             cu = z @ st.Q_raw
             zsq = np.einsum("ij,ij->i", z, z)
-            zvar[idx] = (zsq - np.einsum("ij,ij->i", cu, cu)) / st.n_eff
+            raw_ss = zsq - np.einsum("ij,ij->i", cu, cu)
+            # Either the weighted or the unweighted design can nearly
+            # absorb a marker. Undoing weights after rounding loses its
+            # residual. The weighted norm in lg.zz is already repaired.
+            repair = (raw_ss <= _residual_cutoff(st.lg.n, st.lg.dtype)) & (zz[idx] > 0)
+            if small is not None:
+                repair |= small[idx]
+            if repair.any():
+                take = idx[repair]
+                raw = st.lg.centred_calls(take) / st.lg.sd[take, None]
+                cu[repair] = raw @ st.Q_raw
+                zsq[repair] = np.einsum("ij,ij->i", raw, raw)
+                raw_ss[repair] = _projected_norms(raw, st.Q_raw, cu[repair])
+                num[take] = raw @ A[:, g]
+            zvar[idx] = raw_ss / st.n_eff
             if g not in anc:
                 anc[g] = _ancestry_moments(st.Q_raw, A2[:, g])
             rho[idx] = _ancestry_ratio(cu, zsq, st.Q_raw, st.lg.mean[idx], st.lg.sd[idx], A2[:, g],
                                        moments=anc[g])
-    small = getattr(st.lg, "_small_residual", None)
     if small is not None and not retrospective:
         # A rounded raw row need not be nearly orthogonal to Wp even
         # when the actual marker is almost entirely in the design.
@@ -851,7 +863,7 @@ def _result(st: _Setup, gt, chi2, beta_z, se_z, extra: dict, p=None) -> GwasResu
         n=st.lg.n,
     )
     res.extra.update({"statistic": "chi2", "n": st.lg.n,
-                      "n_loco_groups": st.lg.n_groups, "loco_groups": st.labels})
+                      "n_loco_groups": st.lg.n_groups, "loco_groups": list(st.labels)})
     res.extra.update(extra)
     return res
 
@@ -861,7 +873,7 @@ SPECTRAL_CV_TARGET = 0.03
 
 
 def _spectral_denominator(st: _Setup, vg: float, delta: float, cal: dict,
-                          n_spectral="auto", weights=None) -> dict:
+                          n_spectral="auto", weights=None, shared_bases=None) -> dict:
     """Structure-aware denominators D_j = c' vg z' M_g z (mixmogam extension).
 
     M_g is the low-rank-plus-flat approximation of (K_{-g} + delta I)^{-1}
@@ -882,7 +894,7 @@ def _spectral_denominator(st: _Setup, vg: float, delta: float, cal: dict,
     widths = tuple(dict.fromkeys(min(k, max(1, int(st.n_eff))) for k in widths))
     best = None
     for width_index, k in enumerate(widths):
-        bases = _loco_eigh(st, k, weights=weights)
+        bases = shared_bases if shared_bases is not None else _loco_eigh(st, k, weights=weights)
         if n_spectral == "auto" and width_index + 1 < len(widths):
             # A different GEMM shape can change the last bits of a
             # calibration quadratic form. Only skip a whole-genome pass
@@ -912,7 +924,7 @@ def _spectral_denominator(st: _Setup, vg: float, delta: float, cal: dict,
 
 
 def _inf_core(st: _Setup, fit, n_cal: int, rng, tol: float,
-              denominator: str = "constant", n_spectral="auto", basis=None) -> dict:
+              denominator: str = "constant", n_spectral="auto", basis=None, shared_bases=None) -> dict:
     """BOLT-LMM steps 1a-1b on a prepared setup.
 
     ``denominator="constant"`` is BOLT-LMM-inf: D_j = c (z'z / n_eff) |w|^2.
@@ -937,7 +949,7 @@ def _inf_core(st: _Setup, fit, n_cal: int, rng, tol: float,
     if denominator == "constant":
         D = D_const
     else:
-        sp = _spectral_denominator(st, fit.vg, fit.delta, cal, n_spectral)
+        sp = _spectral_denominator(st, fit.vg, fit.delta, cal, n_spectral, shared_bases=shared_bases)
         cal = {**cal, "c_constant": cal["c"], "cv_constant": cal["cv"],
                "c": sp["c"], "cv": sp["cv"], "ratios": sp["ratios"], "k": sp["k"]}
         D = sp["D"]
@@ -959,9 +971,7 @@ def _fit_extra(fit) -> dict:
             "pseudo_heritability": fit.pseudo_heritability}
 
 
-# ----------------------------------------------------------------------
 # BOLT-LMM
-# ----------------------------------------------------------------------
 
 
 # calibration_cv above which the constant denominator warns: 0.5% without
@@ -985,26 +995,80 @@ def _warn_calibration_spread(cv, denominator: str, method: str) -> None:
             "denominator='spectral'", RuntimeWarning, stacklevel=3)
 
 
-def _loco_diagnostics(st, cal, method):
+def _loco_diagnostics(st, cal, method, *, retrospective=False):
     """Compare two models of the variance of the infinitesimal LOCO score."""
     fraction = st.lg.m_group / st.lg.m
     c, alt = cal.get("c_constant", cal["c"]), cal["c_omitted"]
     # Spread measures heterogeneity between markers. Even a small spread
     # can conceal a common scale error when LOCO excludes substantial signal.
-    if abs(alt - c) > 0.05 * c:
+    if not retrospective and abs(alt - c) > 0.05 * c:
         warnings.warn(
             f"{method}: the largest LOCO group contains {fraction.max():.1%} of markers. "
             f"Treating omitted genetic variance as independent noise changes the "
             f"infinitesimal calibration constant from {c:.3g} to {alt:.3g}. "
+            "Concentrated signal can make this marker-share proxy conservative. "
             "Check null markers on simulated traits with effects elsewhere or compare "
             "with exact LOCO refits. This sensitivity check does not adjust p-values.",
             RuntimeWarning, stacklevel=3)
-    return {"loco_omitted_fraction": fraction, "calibration_constant": c,
-            "calibration_omitted": alt}
+    out = {"loco_omitted_fraction": fraction, "calibration_constant": c,
+           "calibration_omitted": alt}
+    if not retrospective:
+        out["expected_null_scale"] = 1.0 / c
+    return out
+
+
+def _retrospective_pairs(st, gt, spec, threshold):
+    """Resolve external pairs and the trace correction once for all traits."""
+    if spec is None and threshold is None:
+        return None
+
+    import os
+    from mixmogam._relatedness import covariate_factor, resolve_relatedness
+
+    if isinstance(spec, str) and spec == "auto":
+        raise ValueError("retrospective calibration requires external pairs, not relatedness='auto'")
+    if threshold is not None and not isinstance(spec, (str, os.PathLike)):
+        raise ValueError("relatedness_threshold requires a relatedness file")
+    threshold = 0.025 if threshold is None else threshold
+    if not 0 <= threshold < 0.5:
+        raise ValueError("relatedness_threshold is a KING kinship in [0, 0.5)")
+    rel, info = resolve_relatedness(spec, gt, mean=None, model_idx=None, threshold=threshold, options={})
+    if np.any((rel.upper.data < 0) | (rel.upper.data > 1)):
+        raise ValueError("retrospective relatedness must be in [0, 1] (twice kinship)")
+    if not rel.n_pairs:
+        warnings.warn("No relatedness pairs retained. Assuming unrelated samples. "
+                      "Check sample IDs and the kinship threshold.", RuntimeWarning, stacklevel=3)
+    cx, trace = covariate_factor(rel, st.Q_raw, st.n_eff)
+    # A design spanning all genetic variation can leave a few rounding
+    # units of apparent variance after the trace subtraction.
+    if not np.isfinite(trace) or rel.n - trace <= 64 * np.finfo(float).eps * rel.n:
+        raise ValueError("relatedness leaves no positive genotype variance after covariate projection")
+    return rel, {**rel.summary(), **info, "c_X": cx, "trace_QPhiQ": trace}
+
+
+def _retrospective_test(st, core, pairs, extra):
+    """Keep the original effect estimate. Only its sampling variance changes."""
+    scale = np.ones(st.lg.n_groups)
+    if pairs is not None:
+        rel, info = pairs
+        kappa = rel.kappa(_projected_residuals(st, core["U"]))
+        scale = kappa * info["c_X"]
+        if not np.all(np.isfinite(scale) & (kappa > 64 * np.finfo(float).eps)):
+            raise ValueError("nonpositive or invalid retrospective variance, check relatedness pairs")
+        extra["relatedness"] = {**info, "kappa": kappa}
+    extra["calibration_by_group"] = scale
+    c = core["cal"]["c"]
+    core["chi2"] = core["rs"]["chi2"]
+    if pairs is None:
+        core["se_z"] /= np.sqrt(c)
+    else:
+        core["chi2"] /= scale[st.lg.groups]
+        core["se_z"] *= np.sqrt(scale / c)[st.lg.groups]
 
 
 def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
              denominator: str = "constant", n_spectral="auto",
+             relatedness=None, relatedness_threshold=None,
              cg_tol: float = 1e-6, slq_tol: float = 1e-6, random_state: int = 0,
              block: int = 4096, trait_batch_size: int = 8) -> GwasResult | list[GwasResult]:
     """BOLT-style inf (mixmogam): infinitesimal mixed-model association with LOCO, after BOLT-LMM-inf.
@@ -1018,13 +1082,30 @@ def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 3
     statistics at ``n_calibration`` random SNPs. No n x n matrix is formed.
     ``extra["calibration_omitted"]`` assesses sensitivity to treating each
     group's marker share as independent omitted variance. Compare it with
-    ``extra["calibration_constant"]``. The check leaves inference unchanged.
+    ``extra["calibration_constant"]`` (c). ``extra["expected_null_scale"]``
+    is 1/c, the expected mean chi-square under constant calibration if the
+    uncalibrated retrospective null has unit mean. These diagnostics leave
+    inference unchanged.
     The Lanczos REML run stops once h2 has converged to ``slq_tol`` (at
     most 24 steps; 0 runs all 24; :meth:`mixmogam.lmm.LMM.fit`).
 
     ``denominator="spectral"`` (mixmogam extension, not BOLT-LMM) replaces
     the proportional denominator by a structure-aware one; see
     :func:`_inf_core`.
+
+    Experimental ``denominator="retrospective"`` uses the retrospective
+    score directly. It assumes exchangeable null genotypes after covariate
+    adjustment unless external ``relatedness`` is supplied. Include ancestry
+    covariates. Supply a Relatedness, a sparse matrix, zero-based
+    (i, j, r) arrays with r = twice kinship, or a KING .kin0 or GCTA
+    .grm.sp file (files keep kinship > relatedness_threshold, default
+    0.025). No internal pair estimation. The original effect estimates
+    retain the constant calibration. Standard errors and tests use
+    ``extra["calibration_by_group"]`` in ``extra["loco_groups"]`` order.
+    ``calibration_constant``, ``calibration_cv`` and ``calibration_omitted``
+    describe the reference calculation only. ``expected_null_scale`` is
+    omitted for this option.
+
     A samples-by-traits matrix with multiple columns returns one result per
     column. The traits share a design, genotype moments, spectral basis and
     trace probes. trait_batch_size limits simultaneous phenotype Lanczos
@@ -1040,34 +1121,53 @@ def bolt_inf(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 3
         raise ValueError("trait_batch_size must be a positive integer")
     if not np.isfinite(y).all():
         raise ValueError("y contains NaN or infinite values")
+    retro = denominator == "retrospective"
+    if not retro and (relatedness is not None or relatedness_threshold is not None):
+        raise ValueError("bolt-inf relatedness requires denominator='retrospective'")
+    if retro and n_spectral != "auto":
+        raise ValueError("n_spectral does not apply to retrospective calibration")
     st = _setup(y[:, 0] if many else y, gt, X, max_loco_groups, block)
+    pairs = _retrospective_pairs(st, gt, relatedness, relatedness_threshold) if retro else None
     basis = _spectral_basis(st, random_state=random_state)
     if many:
         model = LMM(st.y, X=st.X, K=basis["op"], add_intercept=False, random_state=random_state,
                     _validated_design=True)
         fits = list(model._reml_many(y, (basis["values"], basis["vectors"]), slq_tol,
                                      trait_batch_size))
+        shared_bases = None
+        if denominator == "spectral" and n_spectral != "auto":
+            if int(n_spectral) < 1:
+                raise ValueError("n_spectral must be a positive integer or 'auto'")
+            shared_bases = _loco_eigh(st, min(int(n_spectral), st.n_eff))
         results = []
         for target, fit in zip(y.T, fits):
             setup = replace(st, y=target, y_raw=target, y_p=st.lg.project(target))
             results.append(_bolt_inf_result(setup, gt, fit, basis, n_calibration, random_state,
-                                            cg_tol, denominator, n_spectral))
+                                            cg_tol, denominator, n_spectral, shared_bases, pairs))
         return results
     fit = fit_variance_components(st, random_state=random_state, basis=basis, slq_tol=slq_tol)
     return _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol,
-                            denominator, n_spectral)
+                            denominator, n_spectral, pairs=pairs)
 
 
-def _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol, denominator, n_spectral):
+def _bolt_inf_result(st, gt, fit, basis, n_calibration, random_state, cg_tol, denominator,
+                     n_spectral, shared_bases=None, pairs=None):
     rng = np.random.default_rng(random_state)
-    core = _inf_core(st, fit, n_calibration, rng, cg_tol, denominator, n_spectral, basis=basis)
+    retro = denominator == "retrospective"
+    core = _inf_core(st, fit, n_calibration, rng, cg_tol, "constant" if retro else denominator,
+                     n_spectral, basis=basis,
+                     shared_bases=shared_bases)
     _warn_calibration_spread(core["cal"]["cv"], denominator, "bolt-inf")
-    extra = {"method": "bolt-inf" if denominator == "constant" else "bolt-inf-spectral",
+    extra = {"method": "bolt-inf" if denominator == "constant" else f"bolt-inf-{denominator}",
              "denominator": denominator, **_fit_extra(fit),
              "calibration": core["cal"]["c"], "calibration_cv": core["cal"]["cv"],
              "calibration_ratios": core["cal"]["ratios"],
              "spectral_k": core["cal"].get("k"),
-             "cg_iterations": core["cg_iterations"], **_loco_diagnostics(st, core["cal"], "bolt-inf")}
+             "cg_iterations": core["cg_iterations"],
+             **_loco_diagnostics(st, core["cal"], "bolt-inf", retrospective=retro)}
+    if retro:
+        del extra["calibration"]
+        _retrospective_test(st, core, pairs, extra)
     return _result(st, gt, core["chi2"], core["beta_z"], core["se_z"], extra)
 
 
@@ -1119,7 +1219,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
          ld_window_bp: int = 1_000_000, vb_max_iter: int = 100, vb_tol: float = 1e-5,
          gram_cache_bytes: float = 1e9, gram_cache_dir=None, cg_tol: float = 1e-6, slq_tol: float = 1e-6,
          random_state: int = 0, block: int = 4096, rust: bool = False) -> GwasResult:
-    """BOLT-LMM: Gaussian-mixture (non-infinitesimal) association with LOCO.
+    """BOLT-style mixture (mixmogam) for association with LOCO.
 
     ``random_state`` (default 0) seeds REML probes, calibration SNPs and fold assignment.
 
@@ -1186,6 +1286,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     inf = _inf_core(st, fit, n_calibration, rng, cg_tol, denominator, n_spectral, basis=basis)
     n, m, G = st.lg.n, st.lg.m, st.lg.n_groups
     s2 = fit.vg / m
+    snp_scale = (st.lg.zz > 0).astype(np.float64)
 
     def prior_row(f2, p):
         return (p, (1.0 - f2) * s2 / p, f2 * s2 / (1.0 - p))
@@ -1199,7 +1300,8 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     col_fold = np.tile(np.arange(n_folds), len(grid))
     prior = np.array([prior_row(*grid[c // n_folds]) for c in range(P)])
     cv = eng.fit(targets, col_fold, np.full(P, -1),
-                 PRIOR_MIXTURE, prior, np.full(P, fit.ve), max_iter=vb_max_iter, tol=vb_tol)
+                 PRIOR_MIXTURE, prior, np.full(P, fit.ve), snp_scale=snp_scale,
+                 max_iter=vb_max_iter, tol=vb_tol)
     pred = cv["prediction"]
     sse = np.zeros(len(grid))
     null_ss = 0.0
@@ -1236,7 +1338,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     # Step 2b: LOCO posterior-mean residuals and LD Score calibration
     loco = eng.fit(np.repeat(st.y_p[:, None], G, axis=1), np.full(G, -1), np.arange(G),
                     PRIOR_MIXTURE, np.tile(prior_row(*grid[best]), (G, 1)),
-                    np.full(G, fit.ve), max_iter=vb_max_iter, tol=vb_tol)
+                    np.full(G, fit.ve), snp_scale=snp_scale, max_iter=vb_max_iter, tol=vb_tol)
     # Only the residuals of the LOCO fit are used; the engine's Gram cache
     # and the (m, groups) effects go before the LD scores need memory.
     loco_iterations, loco_converged = loco["iterations"], loco["converged"]
@@ -1301,9 +1403,7 @@ def bolt(y, gt, X=None, *, max_loco_groups: int = 25, n_calibration: int = 30,
     return _result(st, gt, chi2, inf["beta_z"], inf["se_z"], extra)
 
 
-# ----------------------------------------------------------------------
 # HRATT, after LDAK-KVIK
-# ----------------------------------------------------------------------
 
 
 def _kappa_guard(kap: np.ndarray, floor: float) -> np.ndarray:
@@ -1709,7 +1809,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     hold-out (lassosum2 is not a candidate). The LDpred3
     options need the separate ``ldpred3`` package, quantitative traits and
     ``loco_folds >= 2``; ``stage1_kwargs`` (``block_size``, lassosum2's fit
-    keywords) configure them. Opt-in prototypes (stage1-ldpred3-int8):
+    keywords) configure them. Give lassosum2 ``penalty_factors`` in the
+    order of the selected model SNPs. Opt-in prototypes (stage1-ldpred3-int8):
     ``stage1_kwargs["ld"]`` in
     ``"f32"`` (default), ``"d8-proj"`` (the float32 blocks rounded to int8
     D8), ``"d8-hardcall"`` (D8 built from the hard calls with the
@@ -1724,7 +1825,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     ``stage1_kwargs["ld_psd"]`` (``"check"``, the D8 default: per-block
     lambda_min recorded, a warning when lassosum2's smallest s cannot keep
     (1 - s) R + s I PSD; ``"floor"``: raise lassosum2's smallest s, or ridge
-    the blocks of the other fits; ``"ridge"``; ``"off"``) guards the int8
+    the other fits to a minimum eigenvalue of 1e-3 after rounding,
+    ``"ridge"`` applies this bound to all fits, ``"off"`` skips the check) guards the int8
     spectrum. ``model_snps`` and ``relatedness`` combine with every LDpred3
     option. Gates: an explicit LDpred3 stage 1 refuses ``sample_weights``
     (weighted marginals do not follow LDpred3's beta_hat ~ N(R beta, R/N))
@@ -1960,9 +2062,11 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     sibships); ``relatedness_correction="gls"`` recovers it (below). ``"random"`` (the default before 2.3.0) splits families and
     refits each group when there is evidence of relatives; its p-values are
     calibrated but its effects are not, so use it only when effects are not
-    needed. When the largest family exceeds n / (2 k) samples the family
-    folds cannot balance and fall back to random folds with the refit, with
-    a warning. ``relatedness_options={"loco_refit": False}`` disables the
+    needed. Families larger than 500 samples can unbalance the
+    folds. Only their members are assigned individually, with a warning
+    and the relatives refit. If too few independent units remain to fill
+    all k folds, the fit falls back to random folds.
+    ``relatedness_options={"loco_refit": False}`` disables the
     random-fold refit for research comparisons only (in-model nulls can be
     inflated; not recommended), ``True`` forces it. An explicit
     ``ldpred3-inf`` stage 1 keeps block-exact LOCO given the shared
@@ -2237,6 +2341,33 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         raise ValueError(f"stage1 must be one of {list(STAGE1_METHODS)}, got {stage1!r}")
     if stage1_kwargs is not None and not isinstance(stage1_kwargs, dict):
         raise ValueError("stage1_kwargs must be a dict of LDpred3 fit options or None")
+    if stage1 == "enet" and stage1_kwargs:
+        raise ValueError("stage1_kwargs are LDpred3 options and cannot be used with stage1='enet'")
+    _validate_cg_tol(cg_tol)
+    for key, value in (("vb_tol", vb_tol), ("cv_tol", vb_tol if cv_tol is None else cv_tol),
+                       ("slq_tol", slq_tol), ("cv_fraction", cv_fraction)):
+        if (isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating))
+                or not np.isfinite(value) or value < 0):
+            raise ValueError(f"{key} must be finite and nonnegative")
+    if not 0 < cv_fraction < 1:
+        raise ValueError("cv_fraction must be strictly between 0 and 1")
+    if (isinstance(vb_max_iter, (bool, np.bool_)) or not isinstance(vb_max_iter, (int, np.integer))
+            or vb_max_iter < 1):
+        raise ValueError("vb_max_iter must be a positive integer")
+    alphas = np.asarray(alphas, dtype=np.float64)
+    if alphas.ndim != 1 or not alphas.size or not np.isfinite(alphas).all():
+        raise ValueError("alphas must be a non-empty finite sequence")
+    try:
+        values = np.asarray(grid)
+    except ValueError as exc:
+        raise ValueError("grid must contain (p, F) pairs") from exc
+    if (values.ndim != 2 or not len(values) or values.shape[1] != 2
+            or values.dtype.kind not in "iuf" or not np.isfinite(values).all()
+            or np.any((values < 0) | (values > 1))
+            or np.any((values[:, 0] == 0) != (values[:, 1] == 1))
+            or np.any((values[:, 0] == 1) != (values[:, 1] == 0))):
+        raise ValueError("grid needs finite (p, F) pairs in (0, 1), pure ridge (0, 1) or pure lasso (1, 0)")
+    grid = [tuple(row) for row in values.tolist()]
     if stage1 != "enet":
         if trait != "quantitative":
             raise ValueError(f"stage1 {stage1!r} is for quantitative traits; the binary "
@@ -2254,6 +2385,9 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                              "beta_hat ~ N(R beta, R / N) model; use stage1='enet'")
     n_threads = _validate_n_threads(n_threads, rust=rust)
     prep_threads = _numba_workers(n_threads) if rust else n_threads
+    counts = np.unique(y, return_counts=True)[1] if trait == "binary" else [gt.n_samples]
+    if sum(max(1, round(cv_fraction * int(n))) for n in counts) >= gt.n_samples:
+        raise ValueError("cv_fraction leaves no training samples after rounding")
     if loco_folds > gt.n_samples:
         raise ValueError("loco_folds exceeds the number of samples")
     if weighted:
@@ -2323,7 +2457,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     model_info = None
     if model_snps is not None:
         st, model_info = _model_snp_setup(st_test, gt, model_snps, model_snps_options,
-                                          n_threads, include=model_snps_include,
+                                          include=model_snps_include,
                                           stream=stream)
     if linalg.norm(st.y_p) <= 10 * np.finfo(float).eps * linalg.norm(st.y):
         raise ValueError("phenotype has no residual variation after covariate adjustment")
@@ -2419,7 +2553,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     # relatives, and dropping g's share afterwards leaves it in the residual
     # (in-model null mean chi2 1.06-1.19 at c2 = 0.2, growing with n).
     refit, refit_reason = bool(struct["strong"]), ("structure" if struct["strong"] else None)
-    family_folds, fam_labels = False, None
+    family_folds, fam_labels, split_families = False, None, False
     if rel is not None:
         mode = rel_opt["loco_refit"]
         u = rel.upper.tocoo()
@@ -2498,7 +2632,8 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                                               np.r_[uu.col, np.asarray(pre["j"])[keep]],
                                               np.r_[uu.data, pr[keep]], source="family folds")
             fam_labels = _family_components(fam_rel, relatedness_threshold)
-            largest = int(np.bincount(fam_labels).max())
+            sizes = np.bincount(fam_labels)
+            largest = int(sizes.max())
             rel_info["family_folds"] = {"largest_family": largest}
             if largest < 2:
                 # No pair above the threshold: nothing can leak, and the
@@ -2506,25 +2641,34 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                 # relatedness (random and case-stratified draws).
                 fam_labels = None
                 rel_info["family_folds"]["applied"] = False
-            elif largest > n / (2 * int(loco_folds)):
+            elif largest > 500 or sizes.size < loco_folds:
+                split_families = True
+                oversized = sizes > 500
+                members = np.flatnonzero(oversized[fam_labels])
+                if (np.any((sizes > 1) & ~oversized)
+                        and np.count_nonzero(~oversized) + members.size >= loco_folds):
+                    fam_labels[members] = sizes.size + np.arange(members.size)
+                    randomized = int(members.size)
+                    action = ("Assigning members of families larger than 500 individually "
+                              "and keeping smaller families together")
+                else:
+                    fam_labels = None
+                    randomized = n
+                    action = "Using random folds"
+                rel_info["family_folds"]["randomized_samples"] = randomized
                 warnings.warn(
-                    f"relatedness_options['crossfit_folds'] = 'family': the largest family "
-                    f"(connected pairs with phi > {relatedness_threshold:g}) has {largest:,} of "
-                    f"{n:,} samples, over n / (2 k) = {n / (2 * int(loco_folds)):,.0f}, so whole "
-                    "families cannot balance the folds; using random folds instead, with the "
-                    "relatives LOCO refit unless loco_refit is False, or the stage-1 fit is the "
-                    "block-exact 'ldpred3-inf' and loco_refit is not True. Random folds put "
-                    "relatives in each other's training "
-                    "folds, which biases effects toward zero (see "
-                    "extra['relatedness']['crossfit_leak']); a stricter "
-                    "relatedness_threshold splits the component", RuntimeWarning, stacklevel=2)
-                fam_labels = None
+                    f"Whole families cannot balance {loco_folds} folds. The largest family "
+                    f"has {largest:,} of {n:,} samples. {action}. The relatives LOCO refit "
+                    "is disabled when loco_refit is False, or for block-exact 'ldpred3-inf' "
+                    "when loco_refit is not True. "
+                    "Splitting relatives can bias effects toward zero. Check "
+                    "extra['relatedness']['crossfit_leak'].", RuntimeWarning, stacklevel=2)
             family_folds = fam_labels is not None
         if mode is True:
             refit, refit_reason = True, refit_reason or "forced"
         elif mode is False:
             refit, refit_reason = False, None
-        elif not refit and evidence and not family_folds:
+        elif not refit and evidence and (not family_folds or split_families):
             refit, refit_reason = True, "relatives"
     # ldpred3-inf is block-exact given the shared genome-wide h2 (review
     # in-model null mean chi-square 1.048 without a second refit, next
@@ -2558,6 +2702,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         model_info["structure_test_on"] = "panel" if rel is None else "panel, unrelated set"
 
     h2j = w * h2 / float(np.sum(w))
+    h2j[st.lg.zz == 0] = 0.0
     s2e = max(1.0 - h2, 1e-3)
 
     binary = trait == "binary"
@@ -2791,6 +2936,21 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     return state, {"st_test": st_test, "rsU": rsU}
 
 
+def _clone_extra(value):
+    if isinstance(value, dict):
+        return {k: _clone_extra(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clone_extra(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return value.copy()
+    return value
+
+
+def _hratt_extra(state):
+    """Keep the diagnostics and group corrections used by later scans private."""
+    return _clone_extra(state["extra"])
+
+
 def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
                 cache: Optional[dict] = None) -> GwasResult:
     """(2) HRATT's tests of the variants of ``st`` (genotypes ``gt``) against
@@ -2803,13 +2963,12 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
     projected residuals, the binary null fits, the GLS P w and, while still
     needed, the covariance inverses) across calls on further variants.
     """
-    extra = dict(state["extra"])
+    extra = _hratt_extra(state)
     rel, rel_opt = state["rel"], state["rel_opt"]
     lam, sy = state["lam"], state["sy"]
     weighted, binary = state["weighted"], state["binary"]
     kap_g, c_X = state["kap_g"], state["c_X"]
     if rel is not None:
-        extra["relatedness"] = dict(extra["relatedness"])
         extra["_carrier_ctx"] = (rel, state["relatedness_threshold"], rel_opt["carrier_families_p"],
                                  rel_opt["carrier_families_max"],
                                  rel_opt["carrier_families_max_maf"], binary)
@@ -2832,7 +2991,7 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
                                                    else state["random_state"], 0x7663]),
                         s_f=extra["relatedness"]["s_f"], s_e=extra["relatedness"]["s_e"],
                         gamma=state["gls_gamma"], cache=cache)
-        extra["relatedness"]["gamma"] = gls["gamma"]
+        extra["relatedness"]["gamma"] = None if gls["gamma"] is None else gls["gamma"].copy()
     elif rsU is None:
         rsU = _retro_stats(st, state["resid"], retrospective=weighted, cache=cache)
     p = None
@@ -2900,7 +3059,7 @@ def _hratt_test(state: dict, st: _Setup, gt, n_threads: int = 1, *, rsU=None,
     return _result(st, gt, chi2, beta_z, se_z, extra, p=p)
 
 
-def _model_snp_setup(st: _Setup, gt, model_snps, options, n_threads: int,
+def _model_snp_setup(st: _Setup, gt, model_snps, options, n_threads=None,
                      include=None, stream: Optional[dict] = None) -> tuple:
     """The stage-1 working model on the model SNPs, and its record.
 
@@ -2913,6 +3072,9 @@ def _model_snp_setup(st: _Setup, gt, model_snps, options, n_threads: int,
     use the reusable on-disk cache (see :mod:`mixmogam._stream`). Ordinary
     selection also keeps mapped packed inputs on disk, in a temporary file.
     """
+    # Older callers supplied the worker count positionally. The prepared
+    # panel already carries the effective count, including Rust adjustments.
+    del n_threads
     from mixmogam._thin import resolve_model_snps
 
     half = st.lg.mean / 2.0
@@ -3223,7 +3385,7 @@ def _crossfit_folds(n: int, k: int, rng, strata=None) -> np.ndarray:
 
 
 def _ldpred3_block_exact_loco(stage1) -> bool:
-    """True for ``ldpred3-inf``: given the shared genome-wide h2, dropping
+    """True for ``ldpred3-inf``: given a fixed per-marker prior h2 / m, dropping
     one chromosome's share of a block-diagonal fit *is* the leave-chromosome
     out refit. ``ldpred3-lassosum2`` chooses its hyperparameters on all
     chromosomes, so it is not block-exact.
@@ -3526,7 +3688,7 @@ def _hratt_binary_step2(st: _Setup, gt, prediction, sy, lam, spa_threshold, n_th
             c_X, trq = covariate_factor(rel, st.Q_raw, st.n_eff)
             if cache is not None:
                 cache["binary_kappa"] = (kap, c_X, trq)
-        extra["relatedness"].update({"kappa": kap, "c_X": c_X, "trace_QPhiQ": trq})
+        extra["relatedness"].update({"kappa": kap.copy(), "c_X": c_X, "trace_QPhiQ": trq})
         lam_spa = 1.0 / (kap * c_X)
         lam_j = lam_spa[st.lg.groups]
     with np.errstate(divide="ignore", invalid="ignore"):

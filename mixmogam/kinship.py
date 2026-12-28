@@ -130,12 +130,12 @@ def ibs_kinship(
     n = gt.n_samples
     S = np.zeros((n, n), dtype=np.float64)
     C = np.zeros((n, n), dtype=np.float64)
+    count = np.float32 if block < 2**24 else np.float64  # a block's counts are exact integers
     for i in range(0, gt.n_variants, block):
-        g = gt.G[:, i : i + block]
-        ok = (g != MISSING).astype(np.float64)
-        g64 = np.where(g == MISSING, 0, g).astype(np.float64)
+        g = np.asarray(gt.G[:, i : i + block])
+        ok = (g != MISSING).astype(count)
         for a in (0, 1, 2):
-            H = (g64 == a) * ok  # called genotypes only
+            H = (g == a).astype(count)
             S += H @ H.T
         C += ok @ ok.T
     with np.errstate(invalid="ignore", divide="ignore"):

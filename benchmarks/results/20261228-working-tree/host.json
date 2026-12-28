@@ -1,0 +1,35 @@
+{
+  "advice": [],
+  "env": {
+    "MKL_NUM_THREADS": "1",
+    "NUMBA_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": null,
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "host": {
+    "cpu_count": 10,
+    "cpu_model": "Apple M2 Pro",
+    "cpus_usable": 10,
+    "load1": 1.32,
+    "login_node": false,
+    "machine": "arm64",
+    "mem_limit_bytes": null,
+    "mem_limit_source": null,
+    "mem_total_bytes": 17179869184,
+    "node": "benchmark-host",
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "power": {
+      "battery_percent": 100,
+      "charging": false,
+      "known": true,
+      "low_power_mode": false,
+      "on_ac": true,
+      "platform": "Darwin"
+    },
+    "python": "3.14.6",
+    "slurm": {},
+    "tmpdir": "$TMPDIR"
+  }
+}

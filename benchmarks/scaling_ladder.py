@@ -116,6 +116,20 @@ def worker(job_path):
               {"fit_seconds": elapsed, "extra": result.extra})
 
 
+def output_dir(requested):
+    """The new archive directory: ``requested`` created, or a stamped default.
+
+    ``archive_dir`` already creates its directory, so only a requested
+    path is made here; either way an existing directory is an error.
+    """
+    if requested:
+        out = requested.resolve()
+        out.mkdir(parents=True, exist_ok=False)
+        return out
+    return archive_dir(ROOT, dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+                       "scaling-ladder")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
@@ -137,10 +151,7 @@ def main():
         parser.error("--panel is required (the archived HAPNEST panel)")
     power_state()
     ldak = str(Path(args.ldak).expanduser().resolve())
-    out = (args.out.resolve() if args.out else
-           archive_dir(ROOT, dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-                       "scaling-ladder"))
-    out.mkdir(parents=True, exist_ok=False)
+    out = output_dir(args.out)
     manifest = {"started_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "command": sys.argv, "ldak": ldak, "ldak_sha256": digest(ldak),
                 "archived_panel": str(args.panel), "panel_spec": PANEL_SPEC,

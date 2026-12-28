@@ -23,12 +23,14 @@ rounding of the stored calls (~1e-7 relative).
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import fields, replace
 import json
 import os
 import warnings
 from os import PathLike
+from pathlib import Path
+from tempfile import mkstemp
 from types import SimpleNamespace
 from typing import Optional
 
@@ -48,6 +50,21 @@ CHUNK_BYTES = 256 * 1024**2
 _CHROM_CHECK_VARIANTS = 8192
 
 
+@contextmanager
+def _atomic_output(path):
+    """Keep the original file until the writer has closed its last block."""
+    dest = Path(os.fsdecode(path))
+    # write_csv infers both delimiter and compression from the filename.
+    suffix = "".join(dest.suffixes[-2:]) if dest.suffix.lower() == ".gz" else dest.suffix
+    fd, tmp = mkstemp(dir=dest.parent, prefix=".mixmogam-", suffix=suffix)
+    os.close(fd)
+    try:
+        yield tmp
+        os.replace(tmp, dest)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
 class HrattStep1:
     """A fitted HRATT step 1: what step 2 tests variants against.
 
@@ -59,13 +76,16 @@ class HrattStep1:
 
     In the process that fitted it, it also keeps the step-1 panel's prepared
     genotypes, so step 2 on that panel (the same ``Genotypes`` object, its
-    sample IDs unchanged) skips a pass; a loaded one does not. ``del`` it to
+    calls, chromosome assignments and sample IDs unchanged) skips a pass.
+    A loaded fit recomputes the moments. ``del`` it to
     release them. ``sample_ids`` is a read-only view of the fit's own copy:
     later changes to the caller's arrays do not relabel the fit.
     """
 
     def __init__(self, state: dict, setup, panel: dict, cache: Optional[dict] = None):
-        ids = np.array(panel["sample_ids"], copy=True)
+        ids = np.array(panel["sample_ids"], dtype=str, copy=True)
+        if len(set(ids.tolist())) != ids.size:
+            raise ValueError("step-1 sample IDs must be unique as strings")
         ids.flags.writeable = False
         self._state, self._setup, self._cache = state, setup, cache
         self._panel = {**panel, "sample_ids": ids}
@@ -87,8 +107,9 @@ class HrattStep1:
 
     @property
     def extra(self) -> dict:
-        """Shallow copy of the step 1 diagnostics."""
-        return dict(self._state["extra"])
+        """Step 1 diagnostics with private copies of the group corrections."""
+        from mixmogam.twostep import _hratt_extra
+        return _hratt_extra(self._state)
 
     @property
     def n(self) -> int:
@@ -99,7 +120,6 @@ class HrattStep1:
         return (f"HrattStep1(trait={self.trait!r}, n={self.n}, "
                 f"groups={len(self._panel['labels'])})")
 
-    # ------------------------------------------------------------------
     def save(self, path) -> None:
         """Write step 1 to ``path`` (NumPy ``.npz``; arrays and a JSON
         record, no pickles), to be read by :meth:`load`."""
@@ -108,12 +128,16 @@ class HrattStep1:
         arrays: dict = {}
         setup = {f.name: getattr(self._setup, f.name) for f in fields(self._setup)
                  if f.name != "lg"}
+        if not self._state["binary"] and not self._state["weighted"] and self._state["rel"] is None:
+            # Step 2 uses the stored LOCO residuals and the panel's Q.
+            for name in ("y", "y_p", "X", "y_raw", "X_raw", "Q_raw"):
+                setup[name] = None
         record = {"format": FORMAT, "format_version": FORMAT_VERSION, "mixmogam": __version__,
                   "state": _encode(self._state, arrays, "state"),
                   "setup": _encode(setup, arrays, "setup"),
                   "panel": _encode(self._panel, arrays, "panel")}
         arrays["__record__"] = np.frombuffer(json.dumps(record).encode(), dtype=np.uint8)
-        with open(path, "wb") as fh:
+        with _atomic_output(path) as tmp, open(tmp, "wb") as fh:
             np.savez(fh, **arrays)
 
     @classmethod
@@ -128,7 +152,9 @@ class HrattStep1:
             raise ValueError(f"{path} is not a mixmogam HRATT step-1 file "
                              f"(format {FORMAT!r} version {FORMAT_VERSION})")
         state = _decode(record["state"], arrays)
-        setup = _Setup(lg=None, **_decode(record["setup"], arrays))
+        setup_fields = _decode(record["setup"], arrays)
+        setup_fields.pop("n_struct", None)  # retired within format 1
+        setup = _Setup(lg=None, **setup_fields)
         panel = _decode(record["panel"], arrays)
         return cls(state, setup, panel)
 
@@ -206,7 +232,7 @@ def _check_sources(paths, sources):
     inputs, mapped = [], set()
     for source in sources:
         if isinstance(source, (str, PathLike)):
-            inputs.extend(_genotype_files(str(source).removesuffix(".pgen"), "pgen"))
+            inputs.extend(_genotype_files(str(source), "pgen"))
         elif isinstance(source, Genotypes):
             stamp = getattr(getattr(source.G, "data", None), "_mixmogam_file_stamp", None)
             if stamp is not None:
@@ -245,7 +271,8 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
 
     Returns a :class:`~mixmogam.results.GwasResult` (a list, for a list of
     step 1s). With ``out`` (a path, or one per step 1) the blocks are
-    written as they are tested and a summary ``{"variants": count, "out":
+    streamed to temporary files. After all tests succeed each destination
+    is replaced atomically and a summary ``{"variants": count, "out":
     paths}`` is returned instead. ``genome_build`` declares the results'
     coordinate assembly (no liftover). Keep outputs separate from inputs.
     PGEN paths and mapped BED sources in lists and tuples are checked up
@@ -255,6 +282,14 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     fits = [step1] if single else list(step1)
     if not fits or not all(isinstance(f, HrattStep1) for f in fits):
         raise TypeError("step1 must be a HrattStep1 or a list of them")
+    from mixmogam._vb import _validate_n_threads
+
+    n_threads = _validate_n_threads(n_threads)
+    if (isinstance(chunk_bytes, (bool, np.bool_))
+            or not isinstance(chunk_bytes, (int, float, np.integer, np.floating))
+            or not np.isfinite(chunk_bytes) or chunk_bytes <= 0):
+        raise ValueError("chunk_bytes must be finite and positive")
+
     def finish(res):
         res.genome_build = genome_build
         return res
@@ -270,15 +305,14 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     # The step-1 panel itself, in the fitting process: hratt()'s exact pass.
     if (paths is None and isinstance(genotypes, Genotypes)
             and all(f._cache is not None and f._cache["gt"] is genotypes
-                    and _same_ids(genotypes.sample_ids, f._panel["sample_ids"]) for f in fits)):
+                    and np.array_equal(np.asarray(genotypes.sample_ids, dtype=str),
+                                       f._panel["sample_ids"]) for f in fits)):
         from mixmogam.twostep import _hratt_test
 
         results = [finish(_hratt_test(f._state, f._cache["st_test"], genotypes, n_threads,
                                       rsU=f._cache["rsU"],
                                       cache=dict(f._cache["test"]))) for f in fits]
         return results[0] if single else results
-    from mixmogam._spa import _UNAVAILABLE_WARNING, _warn_unavailable
-
     sources = [genotypes] if isinstance(genotypes, (Genotypes, Dosages, str, PathLike)) else genotypes
     if paths is not None and isinstance(sources, (list, tuple)):
         _check_sources(paths, sources)
@@ -287,39 +321,53 @@ def hratt_step2(step1, genotypes, *, n_threads: int = 1, chunk_bytes: float = CH
     parts = [[] for _ in fits]
     schemas = [None] * len(fits)
     unavailable = [{} for _ in fits]  # saddlepoint tails without a p-value, summed over blocks
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("once")
-        for source in sources:
-            for block in runner.blocks(source, packed=packed):
-                if not written and paths is not None and len(paths) > 1:
-                    _check_destinations(resolved)
-                for k, res in enumerate(block):
-                    finish(res)
-                    for reason, count in res.extra.get("spa_unavailable", {}).items():
-                        unavailable[k][reason] = unavailable[k].get(reason, 0) + count
+    from mixmogam._spa import _UNAVAILABLE_WARNING, _warn_unavailable
+
+    with ExitStack() as pending:
+        if paths is not None:
+            if len(paths) > 1:
+                _check_destinations(resolved)
+            staged = [pending.enter_context(_atomic_output(path)) for path in paths]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("once")
+            for source in sources:
+                for block in runner.blocks(source, packed=packed):
                     if paths is None:
-                        parts[k].append(res)
-                    else:
-                        cols = tuple(res._csv_columns())
-                        if schemas[k] is None:
-                            schemas[k] = cols
-                        elif cols != schemas[k]:
-                            raise ValueError(
-                                f"streamed result block columns {cols} do not match "
-                                f"the header {schemas[k]}")
-                        res.write_csv(paths[k], append=written > 0)
-                written += len(block[0])
-    seen = set()
-    for w in caught:  # each block repeats the same warnings: show each once
-        key = (w.category, str(w.message))
-        # A block's count of unavailable tails is replaced by the total below.
-        if key not in seen and not key[1].startswith(_UNAVAILABLE_WARNING):
-            seen.add(key)
-            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
-    for counts in unavailable:
-        _warn_unavailable(counts)
-    if written == 0:
-        raise ValueError("no variants to test")
+                        # Iterators may refill their arrays at the next yield.
+                        # Every trait saw the same variants, so one copy suffices.
+                        for field in ("chromosome", "position", "variant_ids", "effect_allele", "other_allele"):
+                            values = getattr(block[0], field)
+                            if values is not None:
+                                snapshot = values.copy()
+                                for res in block:
+                                    setattr(res, field, snapshot)
+                    for k, res in enumerate(block):
+                        finish(res)
+                        for reason, count in res.extra.get("spa_unavailable", {}).items():
+                            unavailable[k][reason] = unavailable[k].get(reason, 0) + count
+                        if paths is None:
+                            parts[k].append(res)
+                        else:
+                            cols = tuple(res._csv_columns())
+                            if schemas[k] is None:
+                                schemas[k] = cols
+                            elif cols != schemas[k]:
+                                raise ValueError(
+                                    f"streamed result block columns {cols} do not match "
+                                    f"the header {schemas[k]}")
+                            res.write_csv(staged[k], append=written > 0)
+                    written += len(block[0])
+            if written == 0:
+                raise ValueError("no variants to test")
+        seen = set()
+        for w in caught:
+            key = (w.category, str(w.message))
+            # A block's count of unavailable tails is replaced by the total below.
+            if key not in seen and not key[1].startswith(_UNAVAILABLE_WARNING):
+                seen.add(key)
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+        for counts in unavailable:
+            _warn_unavailable(counts)
     if paths is not None:
         return {"variants": written, "out": paths}
     results = [GwasResult.concat(p) for p in parts]
@@ -333,11 +381,9 @@ class _Runner:
     pass), others get their own."""
 
     def __init__(self, fits, n_threads: int, chunk_bytes: float):
-        from mixmogam._standardize import _validate_n_threads
-
         self.fits = fits
-        self.n_threads = _validate_n_threads(n_threads)
-        self.chunk_bytes = max(chunk_bytes, 1.0)
+        self.n_threads = n_threads
+        self.chunk_bytes = chunk_bytes
         self.caches = [{} for _ in fits]
         self.pgen_scores = None
         self.shared = []  # lists of fit indices
@@ -354,7 +400,7 @@ class _Runner:
                     break
             else:
                 self.shared.append([k])
-        self.ids = [np.asarray(fits[m[0]]._panel["sample_ids"]).astype(str) for m in self.shared]
+        self.ids = [fits[m[0]]._panel["sample_ids"] for m in self.shared]
         self.group_of = []
         for m in self.shared:
             mapping = {}
@@ -373,10 +419,9 @@ class _Runner:
         """Per sharing group, the rows of its samples in ``ids`` (None: the
         same samples in the same order). Kept while ``ids`` holds the values
         it was built from: callers may refill one buffer between sources."""
-        ids = np.asarray(ids)
-        if self._ids_ref is not None and _same_ids(ids, self._ids_ref):
+        ids_s = np.asarray(ids, dtype=str)
+        if self._ids_ref is not None and np.array_equal(ids_s, self._ids_ref):
             return self._index
-        ids_s = ids.astype(str)
         where = None
         index = []
         for want in self.ids:
@@ -385,12 +430,14 @@ class _Runner:
                 continue
             if where is None:
                 where = {s: i for i, s in enumerate(ids_s)}
+                if len(where) != ids_s.size:
+                    raise ValueError("genotype sample IDs must be unique as strings")
             missing = [s for s in want if s not in where]
             if missing:
                 raise KeyError(f"{len(missing)} step-1 samples are absent from the genotypes "
                                f"(e.g. {missing[:3]})")
             index.append(np.fromiter((where[s] for s in want), dtype=np.int64, count=want.size))
-        self._ids_ref, self._index = ids.copy(), index
+        self._ids_ref, self._index = ids_s.copy(), index
         return index
 
     def _group_keys(self, h, chroms):
@@ -604,7 +651,7 @@ def _dosage_test(fit: HrattStep1, Z: np.ndarray, mean, sd, zz, groups, bounds, m
             chi2 = lam * U
             beta_z = np.where(ok, lam * num / zz * sy, np.nan)
             se_z = np.where(ok, sy * np.sqrt(lam * wn[groups] / (setup.n_eff * zz)), np.nan)
-    extra = dict(state["extra"])
+    extra = fit.extra
     extra["dosage"] = True
     if state["rel"] is not None:  # carriers are not defined for dosages: the columns stay
         k = Z.shape[1]
@@ -627,14 +674,6 @@ def _same(a, b) -> bool:
     return np.array_equal(a, b)
 
 
-def _same_ids(ids, ref: np.ndarray) -> bool:
-    """Same IDs in the same order. The dtype must match too: equal numbers
-    of another dtype can map to other strings."""
-    ids = np.asarray(ids)
-    return ids.dtype == ref.dtype and np.array_equal(ids, ref)
-
-
-# ----------------------------------------------------------------------
 # Step-1 files: arrays in the npz, everything else as JSON.
 def _encode(obj, arrays: dict, path: str):
     from mixmogam._relatedness import Relatedness

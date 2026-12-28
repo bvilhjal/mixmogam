@@ -1,15 +1,23 @@
 # The mixmogam benchmark suite: what it measures, and what it does not
 
 Which question each family of drivers answers, what the evidence can
-support, and where the suite is still blind. The latest measurements are in
-the [29 October evidence bundle](results/20261029-report-evidence/README.md),
-a compact copy of selected records whose manifest identifies the original
-archives.
+support, and where the suite is still blind. The October measurements are
+in the [29 October evidence bundle](results/20261029-report-evidence/README.md);
+followed by the [16 December rerun](results/20261216-dev11-rerun/README.md),
+[20 December checks](results/20261220-dev13-checks/README.md) and
+[28 December focused rerun](results/20261228-working-tree/README.md).
+The last compares two sources labelled dev13. Identify them by the
+parent commit, patch and file digests. `binary_replay.py` pairs common
+and masked markers under one fitted null and checks sparse conditional
+tails. `revision_pairs.py` compares warm time against a duplicate-run
+noise bound and records peak resident memory for the whole worker.
+An invalid numerical comparison rules out a speed claim.
 
 The tests (`tests/`) check software contracts; the benchmarks measure what the
 code costs and what it produces on data whose truth is known. The unit of
 evidence is an archive under `benchmarks/results/<run-id>/`, carrying the
-source snapshot, environment manifest, commands, logs, raw results and any
+source snapshot (or, on a clean tree, a reference to it by commit and file
+hashes), environment manifest, commands, logs, raw results and any
 comparison.
 
 ## The four layers
@@ -31,8 +39,8 @@ need the bundled data set or hours of machine time.
 | # | Gap | How it was visible | Status |
 |---|---|---|---|
 | G1 | Nothing was measured above 80,000 variants | the 25 October efficiency review: the variational Gram cache holds about 320,000 variants (620,000 since the speed branch packed the Grams) at the default budget, so every archived run sat inside the cache and never measured the recompute tax; the LD-score window and the mixture model's cross-validation matrix are only large at genome scale | scale measured through 800,000 variants; the dev8 600,000-variant ladder stayed within budget, and the 800,000-variant arm recorded initial but not final cache occupancy |
-| G2 | The default installation was never measured | every archive used the optional acceleration package and pinned the native libraries to one thread; the pure NumPy fallbacks and the unpinned default were unmeasured | closed by the scale study (arms A and D) |
-| G3 | Peak memory was traced, not resident | the component tables of the 25 October review report traced allocations, which exclude NumPy, BLAS and Numba allocations and are not RSS | closed for the two-step engine (arm C reports operating-system peak RSS) |
+| G2 | The default installation was never measured | every archive used the optional acceleration package and pinned the native libraries to one thread; the pure NumPy fallbacks and the unpinned default were unmeasured | closed by the scale study: arm D toggles Numba availability with the libraries pinned (the fallback cost), and arm C's `blasdefault` configuration leaves the accelerated libraries unpinned (the default thread pools) |
+| G3 | Peak memory was traced, not resident | the component tables of the 25 October review report traced allocations; tracemalloc traces Python and, since NumPy 2.4, NumPy array allocations, but traced allocations are not resident set size and miss BLAS and Numba workspaces | closed for the two-step engine (arm C reports operating-system peak RSS) |
 | G4 | No cheap scientific check | the calibration benchmarks need the RegMap panel or a long simulation; a contributor cannot check calibration in minutes | calibration arm B supplies simulations; interpret spread across independent replicates and account for non-converged fits, not SNP-level binomial intervals under LD |
 | G5 | The drivers duplicate their infrastructure | eight drivers each implement the power guard, the thread environment, the source snapshot, the archive layout and the fresh-process measurement | partly closed: `_harness.py` holds the shared parts for the new drivers; the older drivers keep their copies so that their published archives stay byte-reproducible |
 | G6 | No single entry point and no index | there is no command that produces "the current measured state" of the package, and no way to ask which archive measured what | partly closed: `index.py` lists the archives; a suite-wide "current state" command is still open |
@@ -47,17 +55,34 @@ New drivers write one layout, so runs can be compared:
 benchmarks/results/<run-id>-<name>/
   manifest.json        command, arguments, versions, plan hash, panel definitions
   plan.md              the protocol the run followed (copied, hashed)
-  src/                 source snapshot: the package, the driver, the plan, the simulator
+  src/                 source snapshot: snapshot.json (commit and file hashes
+                       on a clean tree, otherwise a file copy), the driver, the plan
   measurements.csv     one row per measured fit
   <arm>/               per-arm results, logs, per-variant outputs, comparisons
   README.md            a human-readable summary of the same numbers
 ```
+
+Two policies keep new archives small without weakening provenance.
+`_harness.snapshot()` records the commit and the SHA-256 of every package
+`.py` file when the tree matches HEAD (checking `git diff HEAD` and the
+untracked files), and copies the files only for dirty or non-git trees or
+when a caller passes `copy_files=True`. Evidence tracked in git is a
+compact bundle by default — the selected records a claim needs, with a
+manifest mapping each one to the full local archive it was copied from
+(the October, dev11 and dev13 bundles follow this); the full archive
+stays on local storage, as the dev5 run does on Extreme SSD. Historical
+tracked archives are immutable: the policy applies to new runs, it does
+not rewrite old ones.
 
 Every measurement follows three rules.
 
 1. One measurement is one fresh process. Wall time, user and system CPU
    time and peak resident set size come from the child's own operating
    system counters (`os.wait4`), never from Python allocation tracing.
+   The `wait4` form applies to the subprocess-harness drivers; the few
+   in-process drivers name their own counters instead (Atwell reads
+   process `getrusage`, Mailman times products in-process, and the dev13
+   allocation check uses tracemalloc for traced bytes, not RSS).
 2. The configuration is stated, not implied: threads, native-library
    limits, memory budgets, storage format and package versions are in the
    manifest and in every row.
