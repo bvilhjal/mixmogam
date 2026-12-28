@@ -105,7 +105,8 @@ def test_multiple_traits_and_step1(outlier):
     y, gt, X = outlier
     Y = np.column_stack([y, y[::-1]])
     for trait, got in zip(Y.T, gwas(Y, gt, X, method="bolt-inf", transform="rank-normal")):
-        np.testing.assert_allclose(got.p, gwas(trait, gt, X, method="bolt-inf", transform="rank-normal").p, rtol=1e-6)
+        np.testing.assert_allclose(got.p, gwas(trait, gt, X, method="bolt-inf", transform="rank-normal").p,
+                                   rtol=2e-5, atol=3e-8)
     step1 = hratt_step1(y, gt, X, transform="rank-normal")
     got = hratt_step2(step1, gt)
     np.testing.assert_allclose(got.p, gwas(y, gt, X, method="hratt", transform="rank-normal").p, rtol=1e-9)
