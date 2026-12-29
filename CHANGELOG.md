@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev17] - 2026-12-29
+
 ### Benchmarks
 
 - The [suite](benchmarks/results/20261228-benchmark-suite/README.md) now compares five and ten
