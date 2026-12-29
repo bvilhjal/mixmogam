@@ -39,7 +39,8 @@ are merged into 25 contiguous groups of balanced size.
 
 The two-step methods fit their variance components once, on all variants,
 rather than per LOCO group as `exact` does. `auto` uses `exact` up to
-n = 5,000 and `bolt-inf` above. HRATT, the Heritability-weighted Residual
+n = 5,000 and `hratt` above, or `bolt-inf` for several traits, for
+`denominator="spectral"` and without Numba. HRATT, the Heritability-weighted Residual
 Association Two-step Test, follows the design of LDAK-KVIK (Hof & Speed 2025)
 with the departures listed below; it is not LDAK-KVIK.
 
@@ -200,7 +201,7 @@ boundary. The Gaussian calculation also avoids division by tiny v.
   - Gram matrices are shared across fits, prepared only for the requested
     folds, computed in float64 and stored in the genotype precision as packed
     upper triangles (the only part the sweeps read). BOLT-style mixture and
-    HRATT keep blocks in order up to `gram_cache_bytes` (default 1e9).
+    HRATT keep blocks in order up to `gram_cache_bytes` (default 1e9 for the mixture and 2e9 for HRATT).
     With an existing `gram_cache_dir`, overflow blocks and their covariate
     coefficients are written once and mapped read-only for the fit.
     Without a scratch directory each sweep rebuilds the blocks outside the budget.
@@ -322,15 +323,15 @@ the no-Numba fallback and a partial Gram cache also warn.
 
 ### Cross-fitted LOCO scores
 
-HRATT's LOCO scores are cross-fitted (`loco_folds=5`). The samples are split
-into five folds, by case status for binary traits. The chosen elastic-net
-model is fitted genome-wide on all but one fold, five fits in one sweep, and a
+HRATT's LOCO scores are cross-fitted (`loco_folds=10`). The samples are split
+into ten folds, by case status for binary traits. The chosen elastic-net
+model is fitted genome-wide on all but one fold, ten fits in one sweep, and a
 sample's score for group g is its own fold's fit without group g's variants.
 That is REGENIE's design: its level-0 and level-1 predictions are both made
 out of fold, and its LOCO predictor drops the tested chromosome's share of
 the whole-genome fit, an approximation its authors found close to an exact
 LOCO refit (Mbatchou et al. 2021; regenie `src/Data.cpp`). Under strong structure each group's model is refitted
-without its variants instead (five fits per group, `extra["loco_refit"]`).
+without its variants instead (ten fits per group, `extra["loco_refit"]`).
 Only each fold's held-out samples are predicted; on some BLAS implementations
 changing a product's row count can alter its last bits.
 
@@ -396,7 +397,7 @@ The REML median of 0.10 (up to 1.0) is archived in
 28 replicates, in-sample scores), as are the 2 separation failures.
 
 Dropping a group's share of a genome-wide fit (REGENIE's approximate LOCO)
-costs five fits in total. Without structure, unarchived simulations gave
+costs ten fits in total. Without structure, unarchived simulations gave
 null lambda_GC 0.975–1.023 against 0.975–1.018 for per-group refits.
 REGENIE validated it with the top principal component among the covariates.
 Under strong structure without PCs it fails: a genome-wide fit spreads the ancestry signal over every
@@ -539,12 +540,12 @@ The [suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README
 compares HRATT with LDAK-KVIK on the same panels and has ablations of 1, 6 and 7:
 
 1. Cross-fitting against in-sample scores (`loco_folds=1`). It removes the
-   attenuation of effects (own-chromosome slopes 0.99–1.00 against 0.81–0.85) and costs
-   0.02–0.04 of the signal where N·h²/M is 0.9, of which ten folds recover 0.01–0.02. A score from four
-   fifths of the people predicts less, which should cost 0.027 (S1.11 of the
-   [supplement](../report/mixmogam_supplement.pdf)). Unrelated and admixed people lost 0.02–0.03 and
-   siblings 0.04, because family folds also withhold the sibling's phenotype. Where
-   N·h²/M was 0.13 it cost nothing (paired QTL χ² ratio 0.999–1.009, predicted 0.995). LDAK-KVIK's effect
+   attenuation of effects (own-chromosome slopes 0.99–1.00 against 0.81–0.85). Where N·h²/M is 0.9, five folds,
+   the default before 2.3.0.dev18, cost 0.02–0.04 of the signal and ten folds 0.01–0.03. A score from four
+   fifths of the people predicts less, which should cost 0.027, and one from nine tenths 0.013 (S1.11 of the
+   [supplement](../report/mixmogam_supplement.pdf)). Siblings lost most, because family folds also
+   withhold the sibling's phenotype. Where
+   N·h²/M was 0.13 five folds cost nothing (paired QTL χ² ratio 0.999–1.009, predicted 0.995). LDAK-KVIK's effect
    calibration reaches the same slopes (0.99–1.00) and keeps the signal, so in these
    data cross-fitting is an alternative to that calibration and not an improvement on it.
 2. Per-group kappa against `"gls"` with known siblings: the same null
@@ -1135,6 +1136,6 @@ truncated scans warn and large-n association uses the two-step statistics:
 Timings are in the
 [benchmark suite](../benchmarks/results/20261228-benchmark-suite/README.md)
 and the report. From 50,000 samples the variational sweep threads its
-genotype products for any number of model columns; four threads then speed
-the five-fold cross-fit up 1.4-1.5-fold on the 50,000 x 20,000 HAPNEST panels
+genotype products for any number of model columns; four threads then sped
+a cross-fit with five folds up 1.4-1.5-fold on the 50,000 x 20,000 HAPNEST panels
 ([archive](../benchmarks/results/20261007-kvik-20k-crossfit-gemm/README.md)).

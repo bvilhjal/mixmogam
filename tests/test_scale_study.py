@@ -173,6 +173,7 @@ def test_method_options_only_offer_the_options_a_method_accepts():
     assert scale_study.method_options("bolt", config)["gram_cache_bytes"] == 1e9
     hratt = scale_study.method_options("hratt-he", config)
     assert hratt["heritability_method"] == "he" and hratt["n_threads"] == 4
+    assert (hratt["loco_folds"], hratt["gram_cache_bytes"]) == (5, 1e9)  # the plan's, not today's defaults
     assert scale_study.method_options("hratt-reml", config)["heritability_method"] == "reml"
     with pytest.raises(ValueError):
         scale_study.method_options("nonesuch", config)

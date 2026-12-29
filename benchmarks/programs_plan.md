@@ -196,3 +196,10 @@ were identical in 16 of 17 analyses and differed by at most 0.004 in
 Two unplanned checks at 100,000 people ran before the second ladder: LDAK 6.3 and 7.01
 and HRATT with and without a limit on threads, and mixmogam 2.3.0.dev5 against
 the current version.
+
+## Addendum, 29 December 2026
+
+The study is complete. Ten folds had more signal than five in the unplanned arms, so they are HRATT's
+default since 2.3.0.dev18. We then repeated every HRATT run of this protocol with ten folds, on the same panels
+and seeds ([archive](results/20261229-ten-folds/README.md)). The suite's verdicts keep the five folds the criteria
+were written for. `--explore` now runs five folds in place of ten.

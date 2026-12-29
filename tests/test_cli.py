@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from mixmogam import __version__
+from mixmogam._fast import HAS_NUMBA
 from mixmogam.association import gwas
 from mixmogam.cli import main
 from mixmogam.genotypes import Genotypes
@@ -96,6 +97,18 @@ def _api(dataset, out, *, method="auto", trait=None, weights=False, pcs=0, name=
     result = gwas(y, gt, X=np.column_stack(X), method=method, **kwargs)
     result.write_csv(str(out))
     return out
+
+
+def test_gwas_cli_picks_the_method_the_api_picks(dataset, tmp_path, monkeypatch):
+    """Above the exact scan's limit --method auto runs what gwas() runs."""
+    monkeypatch.setattr("mixmogam.association.EXACT_N_AUTO", 10)
+    out = tmp_path / "cli.csv"
+    with _one_blas_thread():
+        assert main(["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"],
+                     "--covar", str(dataset["tmp"] / "cov.txt"), "--out", str(out)]) == 0
+        auto = _api(dataset, tmp_path / "auto.csv").read_bytes()
+        named = _api(dataset, tmp_path / "named.csv", method="hratt" if HAS_NUMBA else "bolt-inf").read_bytes()
+    assert out.read_bytes() == auto == named
 
 
 def test_gwas_cli_equals_api_bitwise(dataset, tmp_path):

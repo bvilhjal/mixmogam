@@ -7,7 +7,7 @@ thousand people and three faster methods for more.
 
 One of these is HRATT, a two-step test with cross-fitted scores. In simulated samples of 6,144
 people it was calibrated, its effects were within 1% of those that the variant's own chromosome implies, and it had
-93–98% of LDAK-KVIK's signal. With 100,000 people it took as long as LDAK-KVIK, or half as long with
+95–99% of LDAK-KVIK's signal. With 100,000 people it took about as long as LDAK-KVIK, or half as long with
 `heritability_method="he"`, and two to two and a half times the memory. HRATT also tests
 case-control traits and weighted samples (both experimental). The [paper](https://github.com/bvilhjal/mixmogam/blob/master/report/mixmogam_report.pdf)
 describes the method and the evidence.
@@ -30,7 +30,7 @@ Development version 2.3.0.dev17 (2026-12-29). Changes are in the [changelog](htt
 | `"bolt-inf"` | BOLT-style inf (mixmogam): an infinitesimal model after BOLT-LMM-inf, solved by conjugate gradients (CG), with a constant score calibration by default |
 | `"bolt"` | BOLT-style mixture (mixmogam): a two-Gaussian mixture prior after BOLT-LMM, with variational fitting and cross-validation |
 | `"hratt"` | HRATT: cross-fitted elastic-net LOCO scores and structure-dependent calibration; quantitative or case-control, optionally sampling-weighted |
-| `"auto"` | `exact` through 5,000 samples; `bolt-inf` above |
+| `"auto"` (default) | `exact` through 5,000 samples and `hratt` above. For several traits at once, with `denominator="spectral"` or without Numba, `bolt-inf` above |
 
 Throughout these docs, *BOLT-style inf* and *BOLT-style mixture* mean mixmogam's
 `bolt-inf` and `bolt`, never the BOLT-LMM program.
@@ -50,17 +50,18 @@ Lanczos pass together (default 8).
 | Data | Options | Result |
 |---|---|---|
 | Up to 5,000 people | the default, `method="exact"` | 18 s for 2,500 people and 5 minutes for 5,000, with 20,000 variants |
-| More people | `method="hratt"`, faster with `heritability_method="he"` | 48 s for 100,000 people and 25 s with `"he"`, against 132 s with `bolt-inf`, the default at this size. 0.97–1.00 times the signal of `bolt-inf` for a polygenic trait and 1.15–1.20 times for a sparse one |
-| Effects to be used in scores or meta-analyses | `method="hratt"` | Slope on the true effects 0.99–1.00, against 0.81–0.85 with in-sample scores. `loco_folds=10` had 1–2% more signal than the default five folds and took 3–6% longer |
+| More people | the default, `method="hratt"`, faster with `heritability_method="he"` | About 50 s for 100,000 people and 20,000 variants and 26 s with `"he"`, against 132 s with `bolt-inf`. `bolt-inf` can be faster for fewer people ([Table 5](#performance)). 0.98–1.02 times the signal of `bolt-inf` for a polygenic trait and 1.19–1.22 times for a sparse one |
+| Effects to be used in scores or meta-analyses | `method="hratt"` | Slope on the true effects 0.99–1.00, against 0.81–0.85 with in-sample scores (`loco_folds=1`) |
 | [Close relatives](docs/quickstart.md#relatives) | `method="hratt", relatedness=pairs` | Mean null χ² 1.00–1.01 in samples with sibling pairs, 1.05–1.07 when they are not given. `relatedness_correction="gls"` had 2–4% more signal |
 | [Trait variance that differs between ancestries](docs/quickstart.md#experimental-marker-specific-calibration) | `denominator="marker", variance_groups=ancestry, transform="rank-normal"` with `hratt` or `bolt-inf`, and the ancestry groups also in `X` | At a nominal 1% HRATT rejected 1.0% of the rare null variants seen only in the more variable of two groups and 1.0% of those seen only in the other, against 3.2% and 0.08% by default |
 | [Extreme trait values](docs/quickstart.md#extreme-trait-values) | `transform="rank-normal"`, any method | No false hits below 5 × 10⁻⁸ in 536,498 tests of rare variants, against 108 with HRATT and 126 with `bolt-inf` on the raw trait |
-| [Cases and controls](docs/quickstart.md#case-control-outcomes-and-sampling-weights) | `method="hratt", trait="binary"` | Mean null χ² 0.99–1.01 and 0.99–1.03 times the signal of REGENIE's Firth test, with 10% and 2% cases |
+| [Cases and controls](docs/quickstart.md#case-control-outcomes-and-sampling-weights) | `method="hratt", trait="binary"` | Mean null χ² 0.99–1.01 and 0.98–1.03 times the signal of REGENIE's Firth test, with 10% and 2% cases |
 | [Sampling weights](docs/quickstart.md#case-control-outcomes-and-sampling-weights) | `method="hratt", sample_weights=w` | Under selection on the outcome, 0.97 times the nominal rate at 10⁻³ for variants at 1–5% frequency, against 17 times with the sandwich variance. Effects were 5% too small |
 
 Ancestry principal components were among the covariates wherever ancestry varied. The results are from the
-[benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md) and, for ranks and the
-marker-specific variance, also from [a second study](benchmarks/results/20261228-rank-normal/README.md).
+[benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md), with HRATT
+[repeated](benchmarks/results/20261229-ten-folds/README.md) after its default became ten folds. The rows on sampling weights and on
+extreme values, from [a second study](benchmarks/results/20261228-rank-normal/README.md), are with five folds.
 The marker-specific variance is experimental. It and the rank transform are for quantitative traits without sampling weights.
 `gwas` warns when one extreme value could decide the test of a rare variant.
 
@@ -68,7 +69,8 @@ The marker-specific variance is experimental. It and the rank transform are for 
 
 The [benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md) ran LDAK-KVIK,
 BOLT-LMM, REGENIE, fastGWA and SAIGE on the same files as mixmogam: 6,144 people built from
-1000 Genomes haplotypes, 25 panels of each kind, four principal components as covariates.
+1000 Genomes haplotypes, 25 panels of each kind, four principal components as covariates. HRATT is shown
+with its default of ten folds ([archive](benchmarks/results/20261229-ten-folds/README.md)).
 
 **Table 3. Null χ² and signal at causal variants, polygenic / sparse trait**
 
@@ -80,13 +82,13 @@ BOLT-LMM, REGENIE, fastGWA and SAIGE on the same files as mixmogam: 6,144 people
 | REGENIE 4.1 | 1.01 / 1.01 | 1.00 / 1.01 | 1.01 / 0.99 | 0.95 / 0.79 | 0.94 / 0.79 | 0.92 / 0.76 |
 | fastGWA | – | 1.00 / 1.00 | – | – | 0.89 / 0.74 | – |
 | Linear regression | 1.01 / 1.01 | 1.07 / 1.08 | 0.96 / 0.95 | 0.88 / 0.73 | 0.85 / 0.71 | 0.86 / 0.72 |
-| **HRATT** | 1.02 / 1.01 | 1.00 / 1.01 | 1.01 / 1.00 | 0.98 / 0.96 | 0.95 / 0.95 | 0.95 / 0.93 |
+| **HRATT** | 1.02 / 1.01 | 1.00 / 1.01 | 1.00 / 1.01 | 0.99 / 0.98 | 0.96 / 0.97 | 0.96 / 0.95 |
 | **BOLT-style mixture** | 1.03 / 1.04 | 1.05 / 1.05 | 1.01 / 1.03 | 0.99 / 0.99 | 0.98 / 0.99 | 0.95 / 0.96 |
 | **BOLT-style inf** | 1.03 / 1.02 | 1.04 / 1.06 | 1.01 / 1.01 | 0.99 / 0.81 | 0.98 / 0.81 | 0.95 / 0.77 |
 
 A calibrated test has a null χ² of 1. Half-widths of the 95% intervals are 0.01–0.03 for the null χ² and
-0.01–0.02 for the signal. HRATT had 2–7% less signal than LDAK-KVIK. Cross-fitting its scores accounts for
-2–4 points of that, where theory predicts 3, and removes a 15–19% shrinkage of its effects. LDAK-KVIK and
+0.01–0.02 for the signal. HRATT had 1–5% less signal than LDAK-KVIK. Cross-fitting its scores accounts for
+1–3 points of that, where theory predicts 1, and removes a 15–19% shrinkage of its effects. LDAK-KVIK and
 BOLT-LMM rescale all effects by one factor instead, and theirs were within 1.5% of the truth.
 
 `bolt-inf` reproduced BOLT-LMM's infinitesimal test (mean χ² within 1%), and `bolt` had the same signal as
@@ -398,9 +400,24 @@ program, medians over fresh processes ([archive](benchmarks/results/20261228-ben
 | 100,000 | 25 s | 48 s | 132 s | – | 48 s |
 | Memory | 2.5 GiB | 3.1 GiB | 3.6 GiB | – | 1.2 GiB |
 
-Equal runs differed by up to 3% at 100,000 people. Without a limit on threads HRATT-HE took 23 s and
-LDAK-KVIK 38 s there. LDAK's Linux build uses Intel's maths library, so its relative speed can differ on Linux.
-`method="auto"` runs the exact scan up to 5,000 samples. When that takes too long, choose `bolt-inf` or `hratt`.
+HRATT had five folds here. The default ten took 3–6% longer at 100,000 people.
+Equal runs differed by up to 3% there. Without a limit on threads HRATT-HE took 23 s and
+LDAK-KVIK 38 s. LDAK's Linux build uses Intel's maths library, so its relative speed can differ on Linux.
+
+`method="auto"` runs the exact scan up to 5,000 samples. When that takes too long, choose `hratt` or `bolt-inf`. For fewer
+people their order depends on the data ([archive](benchmarks/results/20261229-ten-folds/README.md#time-and-memory)):
+
+**Table 5. Processor time of HRATT, with ten folds and REML, and of `bolt-inf`, in seconds**
+
+| People × variants | Panel | HRATT | `bolt-inf` |
+|---|---|---:|---:|
+| 8,000 × 40,000 | Unrelated | 7 | 7 |
+| 8,000 × 40,000 | Half in sibling pairs, given in `relatedness` / not given | 8 / 27 | 14 |
+| 8,000 × 40,000 | Three populations, two principal components / none | 7 / 156 | 7 / 6 |
+| 4,000 × 160,000 | Unrelated, strong LD | 34 | 10 |
+
+HRATT refits every chromosome when strong structure remains after the covariates, and warns. Here this happened without
+the pairs and without the components.
 
 Step 2 alone, from a saved HRATT fit, tested 1,024 PGEN variants in 500,000 people in 0.6 s. Most of them were
 stored as sparse records, which it scores without decoding. With decoding it took 1.7 s.
@@ -451,7 +468,7 @@ Cite the software with [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/
 methods you use. Each paper's PMID and lookup URL is in
 [report/references.json](https://github.com/bvilhjal/mixmogam/blob/master/report/references.json).
 
-**Table 5. Method references**
+**Table 6. Method references**
 
 | If you use | Cite |
 |---|---|

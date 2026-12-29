@@ -17,7 +17,9 @@ Methods
 ``"bolt-inf"``, ``"bolt"``, ``"hratt"``
     The two-step K-free statistics of :mod:`mixmogam.twostep`.
 ``"auto"``
-    ``"exact"`` up to n = 5,000, ``"bolt-inf"`` above.
+    ``"exact"`` up to n = 5,000 and ``"hratt"`` above, or ``"bolt-inf"``
+    above for several traits or ``denominator="spectral"``, and without
+    Numba unless ``rust=True``.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from scipy.linalg.blas import dsyrk
 
 from mixmogam._chol import BandREML, CholeskyREML, TridiagonalREML
 from mixmogam._loco import loco_groups
-from mixmogam._fast import standardize_block
+from mixmogam._fast import HAS_NUMBA, standardize_block
 from mixmogam.kinship import _mirror_upper
 from mixmogam.lmm import _as_1d_float, _whitened_scan
 from mixmogam.results import GwasResult
@@ -40,6 +42,22 @@ from mixmogam.results import GwasResult
 __all__ = ["gwas", "gwas_by_group", "loco_groups", "EXACT_N_AUTO"]
 
 EXACT_N_AUTO = 5000
+
+
+def _auto_method(n: int, inf: bool = False, rust: bool = False) -> str:
+    """``method="auto"`` for ``n`` samples. ``inf`` marks a call with several
+    traits or an option of BOLT-style inf. HRATT's sweeps need compiled code:
+    without Numba (or ``rust``) they were 68 times slower on 1,000 x 20,000
+    panels, against 5 for BOLT-style inf."""
+    if n <= EXACT_N_AUTO:
+        return "exact"
+    return "hratt" if (HAS_NUMBA or rust) and not inf else "bolt-inf"
+
+
+def _inf_options(kwargs) -> bool:
+    """Options that BOLT-style inf applies to every scan. HRATT has no trait
+    batches and uses the spectral denominator only under strong structure."""
+    return "trait_batch_size" in kwargs or kwargs.get("denominator") == "spectral"
 
 
 def _grm_sum(gt, idx: np.ndarray, block: int, dtype, n_threads: int = 1) -> np.ndarray:
@@ -290,7 +308,7 @@ def gwas(
     if not isinstance(rust, (bool, np.bool_)):
         raise TypeError("rust must be True or False")
     if method == "auto":
-        method = "exact" if gt.n_samples <= EXACT_N_AUTO else "bolt-inf"
+        method = _auto_method(gt.n_samples, many or _inf_options(kwargs), rust)
     if method in ("bolt-inf", "bolt") and "n_threads" in kwargs:
         raise TypeError(f"n_threads applies to method='exact' and method='hratt'; got method={method!r}")
     if rust and method not in _RUST_METHODS:
@@ -437,7 +455,7 @@ def gwas_by_group(y, gt, groups, X: Optional[np.ndarray] = None, method: str = "
     if method == "auto":
         if kwargs.get("denominator") == "marker":
             raise ValueError("denominator='marker' requires explicit method='hratt' or 'bolt-inf'")
-        method = "exact" if max(idx.size for idx in members) <= EXACT_N_AUTO else "bolt-inf"
+        method = _auto_method(max(idx.size for idx in members), _inf_options(kwargs), bool(kwargs.get("rust")))
     weights = kwargs.pop("sample_weights", None)
     if weights is not None:
         weights = np.asarray(weights)

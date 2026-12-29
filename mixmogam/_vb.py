@@ -60,8 +60,8 @@ _COLUMN_MAJOR_MAX = 32
 # sub-block the loops are 5-19x faster for HRATT's cross-fit (a set per
 # column) and 1.07-4.5x for the other layouts within this limit; NumPy is
 # faster from q x columns / sets of about 150 (one set: HRATT's 10-column
-# hold-out fit, LOCO) to 300 (five: the strong-structure refit, BOLT-LMM's
-# cross-validation).
+# hold-out fit, LOCO) to 300 (five: BOLT-LMM's cross-validation, and the
+# strong-structure refit when it had five folds).
 _CORRECTION_LOOP_MAX = 128
 
 

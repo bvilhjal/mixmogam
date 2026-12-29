@@ -8,6 +8,9 @@ programs tested is calibrated when the residual variance follows ancestry or the
 and mixmogam's defaults are not either. At 100,000 people HRATT takes as long as LDAK-KVIK (48 s on one thread)
 and 3.1 GiB of memory against 1.2. With the moment estimator it takes 25 s and 2.5 GiB.
 
+HRATT ran with five cross-fitting folds here, its default at the time. The [repeat with ten](../20261229-ten-folds/README.md),
+the default since 2.3.0.dev18, had the same calibration and 0.7–1.7% more signal for quantitative traits.
+
 ## What each folder holds
 
 | Folder | Question | Driver and protocol |

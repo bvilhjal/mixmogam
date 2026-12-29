@@ -1,7 +1,7 @@
 # Research report
 
 The report is a [paper](mixmogam_report.pdf) of 21 pages and a
-[supplement](mixmogam_supplement.pdf) of 38 pages, built from
+[supplement](mixmogam_supplement.pdf) of 39 pages, built from
 [mixmogam_report.tex](mixmogam_report.tex) and
 [mixmogam_supplement.tex](mixmogam_supplement.tex). The
 [design notes](../docs/design.md) describe the methods as implemented and the
@@ -32,6 +32,7 @@ HRATT (S5), open questions (S6) and the evidence table (S7).
 | Figure 7, Section S4.6 | Time and memory from 1,000 to 100,000 people | Suite, `cost/` |
 | Figure S1 | The four tests of the package | Schematic |
 | Figure S2, Table S7 | Predicted and observed cost of cross-fitting | Suite, `programs/` |
+| Section S4.9, Table S19 | HRATT with ten folds, the default since 2.3.0.dev18 | [`20261229-ten-folds`](../benchmarks/results/20261229-ten-folds/README.md) |
 | Section S4.2 | The exact scan against GCTA | Suite, `anchor/` |
 | Section S4.3 | Accuracy of the variance estimators | Suite, `estimators/` |
 | Section S4.5 | Compressed scores, shared fits and disk-backed products | Suite, `scalability/` |

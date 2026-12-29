@@ -81,7 +81,7 @@ print("auto picked:", gwas(y, gt, method="auto").extra["method"])
 
 fig, axs = plt.subplots(1, 4, figsize=(14, 3.4))
 for ax, (k, r_) in zip(axs, results.items()):
-    plot_qq(r_.p, ax=ax, title=f"{k}  (lambda {r_.genomic_control():.2f})")
+    plot_qq(r_.p, ax=ax, title=f"{k}  (lambda {r_.genomic_control():.2f})", show_lambda=False)
 fig.tight_layout(); fig.savefig(OUT / "fig3_methods_qq.png", dpi=130); plt.close(fig)
 
 # agreement of -log10 p between methods at the true QTL

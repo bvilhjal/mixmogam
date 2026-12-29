@@ -352,7 +352,7 @@ def test_only_oversized_family_is_split(monkeypatch):
         fit = hratt_step1(rng.normal(size=n), gt, relatedness=(i, i+1, np.full(i.size, .25)),
                           heritability_method="he", he_probes=4, grid=[(0., 1.)])
     folds, = observed
-    assert np.unique(folds[:big]).size == 5
+    assert np.unique(folds[:big]).size == 10
     assert not np.ptp(folds[big:].reshape(-1, 4), axis=1).any()
     assert fit.extra["relatedness"]["family_folds"]["randomized_samples"] == big
 

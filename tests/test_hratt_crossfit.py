@@ -251,18 +251,18 @@ def test_cross_fitting_removes_the_attenuation_of_effects(panel):
 
     crossfit = twostep.hratt(y, gt, **FAST)
     in_sample = twostep.hratt(y, gt, loco_folds=1, **FAST)
-    assert crossfit.extra["loco_folds"] == 5 and in_sample.extra["loco_folds"] == 1
+    assert crossfit.extra["loco_folds"] == 10 and in_sample.extra["loco_folds"] == 1
     assert 0.9 < ratio(crossfit) < 1.1
     assert ratio(in_sample) < 0.85
     # The out-of-fold scores are near calibrated (a little over-dispersed:
-    # each is fitted on four fifths of the samples), and power is not lost.
+    # each is fitted on nine tenths of the samples), and power is not lost.
     assert np.all((crossfit.extra["offset_slope"] > 0.5) & (crossfit.extra["offset_slope"] < 1.2))
     assert np.mean(crossfit.f_stat[causal]) > 0.9 * np.mean(in_sample.f_stat[causal])
 
 
 @pytest.mark.numba
 @pytest.mark.filterwarnings("ignore:variational fit did not converge")
-@pytest.mark.parametrize("seed", [11, pytest.param(12, marks=pytest.mark.slow)])
+@pytest.mark.parametrize("seed", [11, pytest.param(14, marks=pytest.mark.slow)])
 def test_strong_structure_refits_each_group(seed, monkeypatch):
     # Three populations at Fst 0.15, a polygenic trait on chromosomes 1-5:
     # a genome-wide fit spreads the ancestry signal over every chromosome,

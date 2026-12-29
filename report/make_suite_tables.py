@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Write the report's tables from the archive 20261228-benchmark-suite.
+"""Write the report's tables from the archives 20261228-benchmark-suite and 20261229-ten-folds.
 
 The script reads the archived summaries and fits nothing. It records the hashes
 of its inputs and outputs in suite_table_manifest.json. Rejection rates of the
@@ -16,6 +16,7 @@ from statistics import fmean, median
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = ROOT / "benchmarks/results/20261228-benchmark-suite"
+TEN = ROOT / "benchmarks/results/20261229-ten-folds"
 OUT = ROOT / "report"
 INPUTS = {}
 
@@ -24,15 +25,15 @@ OURS = ("HRATT", "HRATT-HE", "HRATT, no pairs", "BOLT-style mixture", "BOLT-styl
 SIX = [(d, t) for d in ("unrelated", "siblings", "admixed") for t in ("polygenic", "sparse")]
 
 
-def read(name):
-    path = SUITE / name
+def read(name, archive=None):
+    path = (archive or SUITE) / name
     data = path.read_bytes()
     INPUTS[str(path.relative_to(ROOT))] = hashlib.sha256(data).hexdigest()
     return data
 
 
-def rows(name):
-    return list(csv.DictReader(read(name).decode().splitlines()))
+def rows(name, archive=None):
+    return list(csv.DictReader(read(name, archive).decode().splitlines()))
 
 
 def sci(value):
@@ -171,6 +172,27 @@ def programs():
                                                     ratio(load.get(("neutral", c, p, "5")), "ratio")))]) + r" \\", 7)
     return [table(f"programs_{k}", v) for k, v in dict(claims=claims, calibration=calibration, signal=signal, sparse=sparse, folds=folds,
                                                        binary=binary, tails=tails, loading=loading).items()]
+
+
+def ten_folds():
+    """HRATT with ten folds beside the protocol's five, on the same panels."""
+    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in rows("programs/cells.csv", TEN)}
+    pairs = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r
+             for r in rows("programs/contrasts.csv", TEN)}
+    fives = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r for r in rows("programs/contrasts.csv")}
+    out = []
+    for title, reference, traits in (("Signal relative to LDAK-KVIK", "LDAK-KVIK", SIX), (
+            "Signal relative to REGENIE with Firth's correction", "REGENIE Firth",
+            [(d, t) for d in ("unrelated", "siblings") for t in ("cases10", "cases2")])):
+        out.append(rf"\multicolumn{{6}}{{@{{}}l}}{{\emph{{{title}}}}} \\")
+        for d, t in traits:
+            label = {"cases10": "10\\% cases", "cases2": "2\\% cases"}.get(t, t)
+            key = (d, t, "pcs")
+            out.append(" & ".join([f"{d.capitalize()}, {label}", num(cells[(*key, "HRATT, five")], "null_chi2", 3), num(cells[(*key, "HRATT")], "null_chi2", 3),
+                                   num(fives[(*key, "HRATT", reference)], "signal_ratio", 3), num(pairs[(*key, "HRATT", reference)], "signal_ratio", 3),
+                                   num(pairs[(*key, "HRATT", "HRATT, five")], "signal_ratio", 3)]) + r" \\")
+        out.append(r"\addlinespace")
+    return [table("ten_folds", out[:-1])]
 
 
 SLQ_PANELS = {
@@ -372,7 +394,7 @@ def cost():
 
 
 def main():
-    outputs = geometry() + programs() + slq() + weights() + regmap() + scalability() + cost()
+    outputs = geometry() + programs() + ten_folds() + slq() + weights() + regmap() + scalability() + cost()
     generator = Path(__file__).resolve()
     (OUT / "suite_table_manifest.json").write_text(json.dumps({
         "purpose": "Render archived evidence only; no simulation or fitting", "inputs": dict(sorted(INPUTS.items())),

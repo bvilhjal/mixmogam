@@ -184,8 +184,8 @@ def ladder_section(archive):
     with open(path, newline="") as stream:
         rows = list(csv.DictReader(stream))
     lines = ["## Arm C2. The Gram-cache cliff", "",
-             "The same method on panels that straddle the point where the default 1 GB "
-             "budget runs out. `Predicted coverage` is the engine's own accounting "
+             "The same method on panels that straddle the point where the plan's budget of 1 GB "
+             "runs out. `Predicted coverage` is the engine's own accounting "
              "(six sets of sub-block Gram matrices per 128 variants, float32 calls, one "
              "covariate column). The panels differ in their number of variants, of "
              "LOCO groups and of variational sweeps, so the raw times are not "

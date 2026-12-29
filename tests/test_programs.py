@@ -176,7 +176,7 @@ def test_plan_covers_every_program_and_skips_missing_ones(reference):
                                                      "Exact LOCO"}
         assert {c for _, _, c, _ in plan} == ({"pcs", "nopcs"} if design in ("admixed", "neutral") else {"pcs"})
         extra = programs.arms(p, traits, x, pcs, None, None, tools, index, explore=True)
-        assert {label for _, label, _, _ in extra} == {"HRATT, in-sample", "HRATT, 10 folds"} | (
+        assert {label for _, label, _, _ in extra} == {"HRATT, in-sample", "HRATT, 5 folds"} | (
             {"HRATT, GLS"} if design == "siblings" else set())
 
 

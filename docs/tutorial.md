@@ -96,16 +96,17 @@ for method in ["exact", "bolt-inf", "bolt", "hratt"]:
 | `exact` | 1.8 s | 1.042 | 5 | 5/8 | 0 |
 | `bolt-inf` | 0.5 s | 1.051 | 5 | 5/8 | 0 |
 | `bolt` | 11.7 s | 1.136 | 6 | 6/8 | 0 |
-| `hratt` | 8.8 s | 0.999 | 5 | 5/8 | 0 |
+| `hratt` | 13.7 s | 1.000 | 5 | 5/8 | 0 |
 
 ![QQ plots by method](tutorial/fig3_methods_qq.png)
 
 - `exact` is the reference at this size, and `method="auto"` picks it up to
-  5,000 samples (`bolt-inf` above). The other engines avoid the O(n³)
+  5,000 samples (`hratt` above). The other engines avoid the O(n³)
   factorizations, which pays at larger n. The times are medians of three
-  runs with one BLAS thread on an Apple M2 Pro.
+  runs with one BLAS thread on an Apple M2 Pro. For `hratt` we scaled its time with five
+  folds, 8.8 s, by the ratio of ten to five folds in later runs, 1.56.
 - `bolt` and `hratt` give larger −log10 p at the strongest QTL than `exact`
-  (57-61 against 43). Read nothing into that here: neither fit converged (next
+  (55-61 against 43). Read nothing into that here: neither fit converged (next
   point), and their retrospective score tests are a different statistic from
   the F test. Compare calls and calibration, not raw p-values.
 - Expect `bolt-inf` to warn first, that `calibration_cv` is above 0.05 (one
@@ -145,9 +146,9 @@ uses them without Python.
 | | λ_GC | Bonferroni hits | far from a QTL |
 |---|---|---|---|
 | Binary, 20% prevalence, with PCs | 0.99 | 4 | 0 |
-| Weighted (design effect 1.06), with PCs | 1.03 | 5 | 0 |
+| Weighted (design effect 1.06), with PCs | 1.01 | 5 | 0 |
 
-Without PCs the binary trait gave λ_GC = 1.83, with a "strong population
+Without PCs the binary trait gave λ_GC = 1.88, with a "strong population
 structure remains" warning. Binary `beta` is a one-step log-odds
 approximation, exported as `beta_one_step`, not a fitted logistic
 coefficient. These paths are experimental; the README summarizes where their
@@ -198,7 +199,7 @@ gwas(y, gt, method="hratt", n_threads=4)                    # `fast` extra, set 
 
 Packed storage takes a quarter of the int8 memory and gives identical
 results; the script checks this on the HRATT scan (maximum |Δp| = 0). On two
-50,000 × 20,000 panels, four-thread HRATT took 29–33 s at 1.4 GiB, or 0.8 GiB
+50,000 × 20,000 panels, four-thread HRATT with five folds took 29–33 s at 1.4 GiB, or 0.8 GiB
 packed ([archive](../benchmarks/results/20261006-kvik-20k-dev6/README.md),
 [cross-fit rerun](../benchmarks/results/20261007-kvik-20k-crossfit-gemm/README.md)).
 

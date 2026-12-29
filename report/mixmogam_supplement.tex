@@ -111,11 +111,11 @@ eigenvectors (Figure~\ref{fig:methods}b).
 \node[meth, anchor=north west] (exact) at (66mm,-1mm) {\textbf{\code{exact}}\ \ dense\secref{\ref{M-sec:exact}}\\
  REML refit per LOCO group by Cholesky; GLS $F$ test with the exact denominator $\z_j^\top\Pm_H\z_j$ for every variant. Default up to 5,000 samples.};
 \node[meth, below=1.5mm of exact] (inf) {\textbf{\code{bolt-inf}}\ \ BOLT-style inf\secref{\ref{M-sec:scalar}}\\
- One variance fit and conjugate-gradient solves. The retrospective statistic is scaled by one constant fitted to 30 exact statistics, or by the spectral option. Default above 5,000 samples.};
+ One variance fit and conjugate-gradient solves. The retrospective statistic is scaled by one constant fitted to 30 exact statistics, or by the spectral option. Fits several traits together.};
 \node[meth, below=1.5mm of inf] (mix) {\textbf{\code{bolt}}\ \ adaptive mixture\secref{\ref{sec:spectral-production}}\\
  Cross-validation selects a two-Gaussian prior or \code{bolt-inf}. Recalibrate the mixture by LD-score intercepts or medians. Fall back to \code{bolt-inf} if calibration fails.};
 \node[meth, below=1.5mm of mix] (hratt) {\textbf{\code{hratt}}\ \ two steps, after LDAK-KVIK\secref{\ref{M-sec:hratt}}\\
- Cross-fit elastic-net LOCO scores. Test each variant against the adjusted residual. Use a saddlepoint tail for large binary or weighted scores.};
+ Cross-fit elastic-net LOCO scores. Test each variant against the adjusted residual. Use a saddlepoint tail for large binary or weighted scores. Default above 5,000 samples.};
 \foreach \n/\c in {exact/oiblue, inf/oigreen, mix/oiorange, hratt/oipink}{
   \fill[\c] ([xshift=0.3pt,yshift=-1.2pt]\n.north west) rectangle ([xshift=2.4pt,yshift=1.2pt]\n.south west);
 }
@@ -384,7 +384,7 @@ gives these identities and their interpretation.
 The computational changes first remove work whose result is already
 available. Variational fitting caches requested fold-specific Gram matrices
 as packed triangles in the genotype storage precision, block by block under
-a shared $10^9$-byte default RAM budget. By default each sweep rebuilds
+a shared RAM budget, by default $10^9$ bytes and twice that in HRATT since it fits ten folds. By default each sweep rebuilds
 blocks outside the budget. With a scratch directory, elastic-net HRATT
 and BOLT-style mixture write each overflow block once per preparation
 and map its stored values for later sweeps.
@@ -702,8 +702,8 @@ made it worse.
 HRATT follows REGENIE's step~1 \citep{mbatchou2021}, whose level-0 and
 level-1 predictions are both made out of fold:
 \begin{itemize}
- \item Split samples into $k$ folds (\code{loco\_folds}, default 5),
- stratifying binary traits by case status. With relatedness information
+ \item Split samples into $k$ folds (\code{loco\_folds}, five in this report unless stated and ten by default since version
+ 2.3.0.dev18), stratifying binary traits by case status. With relatedness information
  the default keeps families together. Members of a family of more than 500 are assigned one by one while smaller families
  stay whole. If that leaves too few families for the folds, all folds are random. HRATT warns in both cases.
  \item The selected elastic-net model is fitted genome-wide on all but one
@@ -1804,6 +1804,52 @@ holds the counts per panel and the scripts.
 
 \FloatBarrier
 
+\subsection{HRATT with ten folds}
+\label{sec:ten-folds}
+
+The protocol ran HRATT with five folds, its default at the time. Ten folds kept more signal
+(Table~\ref{tab:programs-folds}) and are the default since version 2.3.0.dev18. We therefore repeated the HRATT runs of the
+comparison of programs and of the RegMap scans with them, and 375 of the 660 weighted and case-control cases, on the same panels and
+seeds. This was not planned. The claims of Table~\ref{tab:programs-claims} remain judged by five folds.
+
+On the 125 panels calibration did not move: mean null $\chi^2$ changed by at most 0.004 in any setting
+(Table~\ref{tab:ten-folds}). Quantitative traits gained 0.7--1.7\% of the signal in the six main settings, which gives HRATT 0.95--0.99 times
+the signal of LDAK-KVIK. Case-control traits gained nothing, and in siblings at 2\% prevalence they lost 1.1\% (95\% interval 0.4 to
+1.8). In siblings generalized least squares by family still added 2.3--3.5\% to the signal of the default. Effects kept their slopes of 0.99--1.00 on those of the variant's own chromosome. With residual variance that follows ancestry,
+HRATT rejected 3.2\% and 0.08\% of the rare null variants of the two groups at a nominal 1\%, and 1.0\% of both with the
+marker-specific variance and the trait on ranks, as with five folds.
+
+In the weighted and case-control cases ten folds changed little. We repeated all ten mixed and 15 of the 30 null replicates per setting, and
+818 of 825 fits converged, against 820 with five folds. In the null settings rejection at $10^{-3}$ changed by at most 0.05 times the nominal rate and $\lgc$ by at most
+0.002. $\chi^2$ at the QTL rose by 0.3--0.5\% in unweighted tests of quantitative traits, where Equation~\eqref{M-eq:cost} predicts 0.3\%, and
+stayed the same within 0.3\% in case-control tests. Weighted HRATT under selection on the outcome was 4.6\% low (Monte Carlo SE 2.2), against 5.4\%.
+
+In the RegMap panel HRATT found the same six of seven trait--gene pairs, each ranked first. The smallest $p$ near MOT1 was
+$4.2\times10^{-7}$, against $1.1\times10^{-6}$ with five folds and a threshold of $2.4\times10^{-7}$.
+
+Ten folds took 3--6\% longer at 100,000 people (Section~\ref{sec:cost-results}), where HRATT needs 0.4 times the time of BOLT-style inf.
+In smaller panels the comparison depends on the data. The two took about the same time for 40,000 variants in 8,000 unrelated people, and
+HRATT took 2.8 times as long (2.5--3.3 over five rounds) for 160,000 variants in strong LD in 4,000 people. When strong structure remains after the covariates, HRATT refits
+each of the 22 chromosomes once per fold. With 2,000 undeclared sibling pairs among the 8,000 people this took 3.3 times as long as BOLT-style inf (1.9--3.4),
+and in three populations ($F_{ST}=0.05$) without principal components 23 times (20--25). With the pairs declared and with two components the ratios were
+0.7 and 0.9. These are medians of processor time over two to seven rounds.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{HRATT with five folds, as in the protocol, and with ten, the default since version 2.3.0.dev18, on the same 25 panels per row.
+Mean null $\chi^2$ and signal with half-widths of 95\% intervals, and the signal of ten relative to five folds.}
+\label{tab:ten-folds}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Mean null $\chi^2$} & \multicolumn{2}{c}{Signal} & Ten over \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Panels and trait & Five & Ten & Five & Ten & five folds \\
+\midrule
+\tabinput{tables/ten_folds.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{What is new in HRATT, and what has precedent}
 \label{sec:novelty}
 
@@ -1980,6 +2026,7 @@ Chromosome exclusion (Section~\ref{sec:dev13-checks}) & \code{20261220-dev13-che
 reproduced identically with 2.3.0.dev15 & 384 people per panel \\
 Rare variants (Section~\ref{sec:rank-normal}) & \code{20261228-rank-normal} & Haplotypes from two chromosomes, known
 ancestry, a fourfold variance ratio \\
+HRATT with ten folds (Section~\ref{sec:ten-folds}) & \code{20261229-ten-folds}, run with the code of 2.3.0.dev17 and ten folds & The panels and cases above, chosen after five folds were judged on them \\
 \bottomrule
 \end{tabularx}
 \end{table}

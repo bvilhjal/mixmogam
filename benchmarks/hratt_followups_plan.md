@@ -165,3 +165,10 @@ residuals: normal tails (`p_normal`), the sandwich variance (`p_hc0`) and the
 model-based logistic variance (`p_model`). They are computed outside the timed
 section and enter no criterion. The first protocol is not rerun separately,
 since its panels are these.
+
+## Addendum, 29 December 2026
+
+HRATT's default is ten folds since 2.3.0.dev18. We repeated its own tests with ten folds in 375 of the
+660 cases, all mixed replicates and the first 15 null replicates, on the same samples
+([archive](results/20261229-ten-folds/README.md)). The suite's verdicts keep the five folds the criteria were
+written for.

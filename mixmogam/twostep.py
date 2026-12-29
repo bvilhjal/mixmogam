@@ -1779,14 +1779,14 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
           max_loco_groups: int = 25, alphas=HRATT_ALPHAS,
           alpha_method: str = "he", he_probes: int = 32,
           heritability_method: str = "auto",
-          grid=HRATT_GRID, cv_fraction: float = 0.1, loco_folds: int = 5,
+          grid=HRATT_GRID, cv_fraction: float = 0.1, loco_folds: int = 10,
           n_calibration: int = 30, denominator: str = "constant", n_spectral="auto",
           structure_snps: int = 512, vb_max_iter: int = 100, vb_tol: float = 1e-5,
           cv_tol: Optional[float] = None, cg_tol: float = 1e-6, slq_tol: float = 1e-6,
           spa_threshold: float = 2.0, spa_two_sided: str = "distance",
           random_state: int = 0, stage1: str = "enet", stage1_kwargs: Optional[dict] = None,
           block: int = 4096, n_threads: int = 1,
-          gram_cache_bytes: float = 1e9, gram_cache_dir=None, model_snps=None,
+          gram_cache_bytes: float = 2e9, gram_cache_dir=None, model_snps=None,
           model_snps_options: Optional[dict] = None, model_snps_include=None,
           model_snps_h2_check: bool = True, model_snps_stream=None,
           relatedness=None, relatedness_threshold: float = 0.025,
@@ -1813,7 +1813,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     thinning: every SNP keeps weight w_j); (1d) the elastic-net prior
     p Laplace + (1 - p) N(0, F h2_j / (1 - p)) with (p, F) chosen on a
     ``cv_fraction`` hold-out over ``grid``; (1e) cross-fitted LOCO scores by
-    variational Bayes: ``loco_folds`` (k, default 5) genome-wide fits, each
+    variational Bayes: ``loco_folds`` (k, default 10) genome-wide fits, each
     on all but one fold of the samples, and a sample's score for group c is
     its fold's fit without group c's variants (REGENIE's level-0 design).
     Covariate projection, the initial binary null fit, variance components
@@ -1932,8 +1932,9 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     in ``extra["gram_cache"]``. With cross-fitted scores the hold-out and
     cross-fitted fits share one RAM budget. Their caches are prepared
     together in one pass and both are held during the hold-out fit. At
-    5,000 samples x 400,000 variants about 0.65 GB, of which the cross-fit
-    keeps 0.54 GB.
+    5,000 samples x 400,000 variants about 1.2 GB, of which the cross-fit
+    keeps 1.1 GB. The default, 2 GB, holds 680,000 variants without
+    covariates and 500,000 with ten.
 
     ``n_threads`` controls parallel genotype preparation and coordinate
     sweeps across independent candidate models and LOCO fits. Every sweep
@@ -2337,14 +2338,14 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
                   max_loco_groups: int = 25, alphas=HRATT_ALPHAS,
                   alpha_method: str = "he", he_probes: int = 32,
                   heritability_method: str = "auto",
-                  grid=HRATT_GRID, cv_fraction: float = 0.1, loco_folds: int = 5,
+                  grid=HRATT_GRID, cv_fraction: float = 0.1, loco_folds: int = 10,
                   n_calibration: int = 30, denominator: str = "constant", n_spectral="auto",
                   structure_snps: int = 512, vb_max_iter: int = 100, vb_tol: float = 1e-5,
                   cv_tol: Optional[float] = None, cg_tol: float = 1e-6, slq_tol: float = 1e-6,
                   spa_threshold: float = 2.0, spa_two_sided: str = "distance",
                   random_state: int = 0, stage1: str = "enet", stage1_kwargs: Optional[dict] = None,
                   block: int = 4096, n_threads: int = 1,
-                  gram_cache_bytes: float = 1e9, gram_cache_dir=None, model_snps=None,
+                  gram_cache_bytes: float = 2e9, gram_cache_dir=None, model_snps=None,
                   model_snps_options: Optional[dict] = None, model_snps_include=None,
                   model_snps_h2_check: bool = True, model_snps_stream=None,
                   relatedness=None, relatedness_threshold: float = 0.025,
@@ -2450,7 +2451,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     if sum(max(1, round(cv_fraction * int(n))) for n in counts) >= gt.n_samples:
         raise ValueError("cv_fraction leaves no training samples after rounding")
     if loco_folds > gt.n_samples:
-        raise ValueError("loco_folds exceeds the number of samples")
+        raise ValueError(f"loco_folds exceeds the number of samples ({loco_folds} folds, {gt.n_samples} samples)")
     if weighted:
         sample_weights = _normalize_weights(sample_weights, gt.n_samples)
     if model_snps is not None:

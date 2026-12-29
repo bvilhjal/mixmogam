@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `method="auto"`, the default, runs HRATT above 5,000 samples in place of BOLT-style inf, in `gwas`, `gwas_by_group`
+  and on the command line. Results for such samples change. In the
+  [benchmarks](benchmarks/results/20261229-ten-folds/README.md) HRATT had 0.98-1.02 times the signal of BOLT-style inf for a
+  polygenic trait and 1.19-1.22 times for a sparse one. It took 0.4 times as long for 100,000 people and 20,000 variants, but
+  about three times as long for 4,000 people and 160,000 variants in strong LD, and 2-25 times as long where relatives or principal
+  components were missing. `method="bolt-inf"` gives the previous test. It remains the automatic choice above 5,000 samples for several
+  traits at once, with `denominator="spectral"` and without Numba.
+- HRATT cross-fits its scores with ten folds instead of five, so its results change. Ten gave 0.7-1.7% more signal for quantitative traits and none for
+  case-control traits, at the same calibration. It took 3-6% longer at 100,000 people, and 1.2-1.6 times as long where strong structure
+  makes HRATT refit every chromosome. `loco_folds=5` gives the previous results.
+- HRATT's `gram_cache_bytes` is 2 GB by default instead of 1 GB, because ten folds need almost twice the memory. A fit of up to
+  680,000 variants (500,000 with ten covariates) stays in memory. Results do not depend on it.
+
 ## [2.3.0.dev17] - 2026-12-29
 
 ### Benchmarks

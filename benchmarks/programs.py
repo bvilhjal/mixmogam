@@ -210,7 +210,7 @@ def arms(p, traits, x, pcs, gt, d, tools, index, explore=False):
     hratt = dict(method="hratt", model_snps=model)
     if explore:
         for t in quantitative:
-            for folds, name in ((1, "HRATT, in-sample"), (10, "HRATT, 10 folds")):
+            for folds, name in ((1, "HRATT, in-sample"), (5, "HRATT, 5 folds")):
                 own(t, name, **hratt, **pairs, loco_folds=folds)
             if pairs:
                 own(t, "HRATT, GLS", **hratt, **pairs, relatedness_correction="gls")

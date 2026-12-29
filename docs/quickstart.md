@@ -132,7 +132,7 @@ The README lists [options by situation](../README.md#options-by-situation) with 
 ```python
 from mixmogam import gwas
 
-result = gwas(y, gt)                         # n <= 5000: exact LOCO EMMAX
+result = gwas(y, gt)                         # exact LOCO EMMAX to 5,000 samples, HRATT above
 result = gwas(y, gt, X=X, method="exact", n_threads=4)  # parallel standardization (fast extra)
 result = gwas(y, gt, X=X, method="bolt-inf")  # BOLT-style inf: no kinship matrix formed
 result = gwas(y, gt, X=X, method="bolt")      # BOLT-style mixture (two-Gaussian prior)
@@ -449,7 +449,7 @@ to pass `relatedness=` (`--relatedness`) when the samples include relatives.
 `stage1`, `stage1_kwargs` and the `model_snps*` and `relatedness*` options belong
 to HRATT. `gwas` raises TypeError if one is passed with another method, `auto`
 included, so pass `method="hratt"`. The command line instead moves `auto` to
-HRATT when `--trait`, `--weights`, `--stage1` (including `--stage1 enet`),
+HRATT at any sample size when `--trait`, `--weights`, `--stage1` (including `--stage1 enet`),
 `--model-snps`, `--relatedness` or `--save-step1` is given.
 
 | Keyword | Accepted by |
@@ -620,11 +620,13 @@ from the close-pair graph) and `few_carrier_families` (three or fewer);
 binary scans warn when any is flagged. Confirm such hits in an unrelated
 subset, or by gene-dropping through the pedigree.
 
-HRATT's LOCO predictors are trained on the other folds (`loco_folds=5`), while
+HRATT's LOCO predictors are trained on the other folds (`loco_folds=10`), while
 variance components and model selection use the whole trait. In the suite the slope of
-estimated on true effects was 0.99-1.00 with five folds and with ten, and 0.81-0.85 with the in-sample
-scores of `loco_folds=1`. Five folds had 2-4% less signal than in-sample scores and ten folds 1-3% less.
-With 100,000 people ten folds took 3-6% longer than five.
+estimated on true effects was 0.99-1.00 with ten folds and with five, the default before 2.3.0.dev18, and 0.81-0.85
+with the in-sample scores of `loco_folds=1`. Ten folds had 1-3% less signal than in-sample scores and five folds 2-4% less.
+With 100,000 people ten folds took 3-6% longer than five. If strong structure remains after the covariates, HRATT refits
+every fold for each LOCO group. Ten folds then took 1.2-1.6 times as long as five, and HRATT 2-25 times as long as `bolt-inf`
+([timings](../benchmarks/results/20261229-ten-folds/README.md#time-and-memory)). Principal components and `relatedness=` avoid this.
 In-sample scores also separated cases from controls in some rare-outcome fits. With relatives
 `loco_folds=1` warns, since effects were about 0.2 of the truth in simulated sibships. With relatives, the folds
 keep families whole (`crossfit_folds` above).
@@ -666,16 +668,17 @@ print(result.extra["he_variance"])
 print(result.extra["cv_converged"], result.extra["loco_converged"])
 ```
 
-`gram_cache_bytes` (default 1e9) budgets the Gram matrices of the
+`gram_cache_bytes` (default 2e9) budgets the Gram matrices of the
 128-variant blocks, one budget shared by HRATT's hold-out and cross-fitted
-fits. A block takes about 200 KB plus 8 KB per covariate column (the
-intercept counts), so 1 GB holds about 620,000 variants with an intercept
-only and about 440,000 with ten principal components. By default each sweep
-rebuilds blocks that exceed the RAM budget. Set `gram_cache_dir` to an
+fits. A block takes about 360 KB plus 13 KB per covariate column (the
+intercept counts), so 2 GB hold about 680,000 variants with an intercept
+only and about 500,000 with ten principal components. By default each sweep
+rebuilds blocks that exceed the RAM budget. A fit that could keep 61% of its blocks took
+1.7-2.0 times as long as one that kept them all ([timings](../benchmarks/results/20261229-ten-folds/README.md#time-and-memory)). Set `gram_cache_dir` to an
 existing writable scratch directory to compute the overflow blocks once and
 read them from temporary files for the rest of the fit. Both modes use the
 same stored precision and fit the same model. BOLT-style mixture accepts
-the same options. For example, add `--gram-cache-mb 512 --gram-cache-dir
+the same options, with 1 GB by default. For example, add `--gram-cache-mb 512 --gram-cache-dir
 /scratch` to a `mixmogam gwas --method hratt` command when that directory
 has space for the overflow blocks. The CLI budget is in MiB.
 
@@ -684,9 +687,9 @@ For each fitted stage, `result.extra["gram_cache"]` reports `ram_bytes`,
 blocks added on the first sweep). HRATT's `joint_required_bytes` counts
 the arrays needed to retain the hold-out and cross-fit caches together.
 The OS page cache, genotype pages, fitted effects, residuals and solver
-scratch also use memory. For five folds, 128-variant blocks,
+scratch also use memory. For ten folds, 128-variant blocks,
 float32 Grams and eleven covariate columns, the joint cache is approximately
-2,252 bytes per model SNP: about 3.25 GB for 1.44M SNPs. Larger budgets
+3,980 bytes per model SNP: about 5.7 GB for 1.44M SNPs, or 3.2 GB with `loco_folds=5`. Larger budgets
 avoid repeated Gram products; they do not remove the genotype passes
 required by the model.
 

@@ -75,7 +75,7 @@ PANELS = {
 }
 
 # The ladder of the scale arm: the same method on panels that straddle the
-# point where the default Gram cache budget runs out.
+# point where a Gram cache budget of 1 GB runs out.
 LADDER = ("P3a", "P3b", "P3", "P3d")
 LADDER_PANELS = {
     "P3a": dict(n=5_000, m=100_000, nchr=5, kind="blocks", block_size=100, seed=20261035),
@@ -223,8 +223,10 @@ def method_options(method, config):
         options["n_threads"] = config["threads"]
     else:
         raise ValueError(f"unknown method {method!r}")
-    if method in ("bolt", "hratt-he", "hratt-reml") and config.get("cache_bytes") is not None:
-        options["gram_cache_bytes"] = config["cache_bytes"]
+    if method in ("bolt", "hratt-he", "hratt-reml"):
+        options["gram_cache_bytes"] = 1e9 if config.get("cache_bytes") is None else config["cache_bytes"]
+    if method in ("hratt-he", "hratt-reml"):
+        options["loco_folds"] = 5  # the plan's, like the 1 GB above; HRATT's defaults have doubled since
     return options
 
 

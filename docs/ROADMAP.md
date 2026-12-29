@@ -71,11 +71,12 @@ Open, by expected gain:
   before). Restricting the cumulant sum to carriers, as SAIGE does, does not
   carry over: here the genotypes are the random part. Not measured at
   biobank n.
-- **Defaults (decision).** `method="auto"` chooses `bolt-inf` above 5,000
-  samples and `heritability_method="auto"` is REML at every n. In the
-  [suite](../benchmarks/results/20261228-benchmark-suite/README.md) HRATT-HE took 25 s at 100,000 x 20,000,
-  HRATT-REML 48 s and `bolt-inf` 132 s. HRATT had the signal of `bolt-inf` for a polygenic trait
-  (0.97-1.00) and 15-20% more for a sparse one. Changing either default changes results.
+- **HE as the default (decision).** `heritability_method="auto"` is REML at every n. In the
+  [suite](../benchmarks/results/20261228-benchmark-suite/README.md) HRATT-HE took 25 s at 100,000 x 20,000 and
+  HRATT-REML 48 s, with the same calibration and signal within 0.01. Changing it changes results.
+- **`auto` under strong structure (decision).** When relatives or principal components are missing, HRATT refits every
+  chromosome and took 2-25 times as long as `bolt-inf` ([timings](../benchmarks/results/20261229-ten-folds/README.md#time-and-memory)).
+  `auto` could run the structure test first and choose `bolt-inf` there.
 - BIM parsing and the CSV writer are per-row Python: minutes at tens of
   millions of variants in one file; per-chromosome files keep them small.
 
@@ -190,12 +191,6 @@ the measurements are in its remediation section.
   kept opt-in because it needs one dense inverse per related cluster and
   the evidence comes from simulations. The quickstart also reports the
   separate simulation with both parents genotyped. [Quickstart](quickstart.md#relatives)
-- **Ten folds instead of five (decision).** In the same suite `loco_folds=10`
-  gave 0.7-1.7% more signal with the same effect slopes. The accuracy of a score from fewer people predicts
-  1.4% there and about the same at biobank size for a heritability of 0.4 (Equation 7 of the
-  [paper](../report/mixmogam_report.pdf)). It fits ten predictors
-  instead of five in step 1, which took 3.3% longer with REML and 5.5% with HE at 100,000 people (medians of four
-  alternating pairs, [archive](../benchmarks/results/20261228-benchmark-suite/cost/folds.csv)).
 - **The GLS family covariance cannot reach sib correlations of 0.5.** s_e I +
   s_f R with R's 0.5 for sibs bounds the sib correlation below 0.5, so a
   strong household effect holds s_f at its clip. The retrospective variance
@@ -219,6 +214,8 @@ the measurements are in its remediation section.
 Measurements here come from development reviews outside the repository,
 except where an archive is linked.
 
+- Since 2.3.0.dev18 `method="auto"` runs HRATT above 5,000 samples in place of `bolt-inf`, and
+  HRATT cross-fits with ten folds in place of five. [What it changes](../benchmarks/results/20261229-ten-folds/README.md)
 - HRATT's REML builds its deflation basis only under strong structure (the
   basis kept nothing with ancestry covariates; undeflated REML was as close to
   exact REML with an unflagged inversion-like LD block).

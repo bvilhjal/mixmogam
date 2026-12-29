@@ -1,5 +1,8 @@
 """gwas(): exact LOCO EMMAX path and method dispatch."""
 
+import inspect
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -17,6 +20,50 @@ def data():
                    position=np.tile(np.arange(500) * 100, 3))
     sim = simulate_traits(G, h2=0.5, n_causal=10, seed=92)
     return gt, sim["y"]
+
+
+class Picked(Exception):
+    """Raised in place of the scan that the dispatch chose."""
+
+
+@pytest.mark.parametrize("n, traits, numba, options, expected", [
+    (5000, 1, True, {}, "exact"),
+    (5001, 1, True, {}, "hratt"),
+    (5001, 1, True, {"n_threads": 4}, "hratt"),
+    (5001, 2, True, {}, "bolt-inf"),  # HRATT fits one trait at a time
+    (5001, 1, True, {"trait_batch_size": 4}, "bolt-inf"),
+    (5001, 1, True, {"denominator": "spectral"}, "bolt-inf"),  # HRATT would ignore it without strong structure
+    (5001, 1, False, {}, "bolt-inf"),  # its fallback sweeps take too long
+    (5001, 1, False, {"rust": True}, "hratt"),
+])
+def test_automatic_method(n, traits, numba, options, expected, monkeypatch):
+    from mixmogam import association, gwas_by_group, twostep
+
+    def picked(name):
+        def stop(*args, **kwargs):
+            raise Picked(name)
+        return stop
+
+    monkeypatch.setattr(association, "HAS_NUMBA", numba)
+    monkeypatch.setattr(association, "_gwas_exact", picked("exact"))
+    monkeypatch.setattr(twostep, "bolt_inf", picked("bolt-inf"))
+    monkeypatch.setattr(twostep, "hratt", picked("hratt"))
+    gt = SimpleNamespace(n_samples=n, n_variants=1)
+    gt.variant_major = lambda: gt
+    with pytest.raises(Picked, match=f"^{expected}$"):
+        gwas(np.zeros((n, traits)), gt, **options)
+    if traits == 1:  # two groups share the larger group's method
+        both = SimpleNamespace(n_samples=n + 10, n_variants=1, filter_samples=lambda idx: SimpleNamespace(
+            n_samples=idx.size, n_variants=1, variant_major=lambda: None))
+        with pytest.raises(Picked, match=f"^{expected}$"):
+            gwas_by_group(np.zeros(n + 10), both, np.arange(n + 10) < n, **options)
+
+
+def test_hratt_and_its_first_step_share_their_defaults():
+    from mixmogam import twostep
+    fit, step1 = (inspect.signature(f).parameters for f in (twostep.hratt, twostep._hratt_stage1))
+    assert {k: v.default for k, v in fit.items()} == {k: step1[k].default for k in fit}
+    assert (fit["loco_folds"].default, fit["gram_cache_bytes"].default) == (10, 2e9)
 
 
 def test_exact_loco_matches_manual_per_chromosome(data):

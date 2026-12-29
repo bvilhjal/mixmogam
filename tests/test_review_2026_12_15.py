@@ -466,8 +466,8 @@ def test_m1_public_beyond_support_is_nan_counted_and_warned():
 
 @pytest.mark.parametrize("to_file", [False, True])
 def test_m1_streamed_step2_warns_once_with_the_total(tmp_path, to_file):
-    # Two cases among 128 with a covariate: variance rescaling puts two
-    # scores past the support. In 40-variant blocks they fall in different
+    # Two cases among 128 with a covariate: with five folds variance
+    # rescaling puts two scores past the support. In 40-variant blocks they fall in different
     # blocks, whose per-block warnings had read "1 score(s)" once.
     n = 128
     rng = np.random.default_rng(550)
@@ -479,7 +479,7 @@ def test_m1_streamed_step2_warns_once_with_the_total(tmp_path, to_file):
     gt = Genotypes(G, chromosome=chrom)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        fit = hratt_step1(y, gt, X=X, trait="binary", random_state=0)
+        fit = hratt_step1(y, gt, X=X, trait="binary", random_state=0, loco_folds=5)
     source = Genotypes(G.copy(), sample_ids=gt.sample_ids.copy(), chromosome=chrom)
     out = tmp_path / "s2.csv" if to_file else None
     with warnings.catch_warnings(record=True) as caught:
@@ -511,11 +511,11 @@ def test_m1_unavailable_tail_warning_points_at_the_caller(route):
     gt = Genotypes(G, chromosome=chrom)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        fit = None if route == "hratt" else hratt_step1(y, gt, X=X, trait="binary", random_state=0)
+        fit = None if route == "hratt" else hratt_step1(y, gt, X=X, trait="binary", random_state=0, loco_folds=5)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         if route == "hratt":
-            hratt(y, gt, X=X, trait="binary", random_state=0)
+            hratt(y, gt, X=X, trait="binary", random_state=0, loco_folds=5)
         elif route == "exact":
             hratt_step2(fit, gt)
         else:

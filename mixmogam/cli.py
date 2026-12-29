@@ -96,9 +96,9 @@ def _parser() -> argparse.ArgumentParser:
                       help="append K built-in ancestry PCs to the covariates (min_maf 0.05, "
                            "2000 markers, seed 0; use the pca command for other settings)")
     gwas.add_argument("--method", default="auto", choices=_METHODS,
-                      help="auto: exact up to 5000 samples, bolt-inf above (hratt when "
-                           "--trait, --weights, --stage1, --model-snps, --save-step1 or "
-                           "--relatedness is given); default auto")
+                      help="auto (default): exact up to 5000 samples, hratt above or when --trait, --weights, "
+                           "--stage1, --model-snps, --save-step1 or --relatedness is given. Without "
+                           "Numba, bolt-inf above unless --rust")
     gwas.add_argument("--transform", choices=("rank-normal",),
                       help="replace a quantitative trait by rank-based normal scores adjusted for the "
                            "covariates, so extreme values cannot carry the test of a low-count variant. "
@@ -150,7 +150,7 @@ def _parser() -> argparse.ArgumentParser:
                            "variant ID or a region chr:pos or chr:start-end; kept out of their own "
                            "chromosome's LOCO scores like every model SNP")
     gwas.add_argument("--gram-cache-dir", help="scratch directory for VB Gram blocks beyond the RAM budget")
-    gwas.add_argument("--gram-cache-mb", type=float, help="VB Gram cache RAM budget in MiB")
+    gwas.add_argument("--gram-cache-mb", type=float, help="VB Gram cache RAM budget in MiB (default 2 GB for hratt, 1 GB for bolt)")
     gwas.add_argument("--no-model-snps-h2-check", action="store_true",
                       help="skip the subset-vs-all-variants HE h2 check (one extra panel pass)")
     gwas.add_argument("--model-snps-stream", choices=("off", "on", "auto"),
@@ -460,13 +460,13 @@ def _cmd_gwas(args) -> int:
         # instead). --relatedness-threshold, --relatedness-correction
         # and --kinship-variants are used only with a relatedness
         # source, so alone they do not switch.
-        from mixmogam.association import EXACT_N_AUTO
+        from mixmogam.association import _auto_method
         if (args.trait is not None or w is not None or args.stage1 is not None
                 or args.model_snps is not None or args.relatedness is not None
                 or args.save_step1 is not None):
             method = "hratt"
         else:
-            method = "exact" if y.size <= EXACT_N_AUTO else "bolt-inf"
+            method = _auto_method(y.size, rust=args.rust)
     if args.denominator is not None:
         kwargs["denominator"] = args.denominator
     if args.transform is not None:
