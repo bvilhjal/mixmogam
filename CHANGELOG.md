@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev18] - 2026-12-29
+
 ### Changed
 
 - `method="auto"`, the default, runs HRATT above 5,000 samples in place of BOLT-style inf, in `gwas`, `gwas_by_group`
