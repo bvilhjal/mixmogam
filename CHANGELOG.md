@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0.dev19] - 2026-12-29
+
 ### Changed
 
 - HRATT estimates the heritability by Haseman-Elston regression (HE) instead of REML, so its results change. With principal

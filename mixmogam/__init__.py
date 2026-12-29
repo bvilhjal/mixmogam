@@ -1,6 +1,6 @@
 """Mixed linear models for genome-wide association mapping (research implementation)."""
 
-__version__ = "2.3.0.dev18"
+__version__ = "2.3.0.dev19"
 
 __all__ = [
     "LMM",
