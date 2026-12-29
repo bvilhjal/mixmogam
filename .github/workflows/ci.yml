@@ -14,7 +14,7 @@ env:
   OPENBLAS_NUM_THREADS: "1"
   OMP_NUM_THREADS: "1"
   MKL_NUM_THREADS: "1"
-  # Every job skips the benchmark archives (about 3.5 GB) except the three that
+  # Every job skips the benchmark archives (about 3.5 GB) except the four that
   # the report reads and MANIFEST.in ships.
   SPARSE_CHECKOUT: |
     /*
@@ -22,6 +22,7 @@ env:
     /benchmarks/results/20261220-dev13-checks/
     /benchmarks/results/20261228-benchmark-suite/
     /benchmarks/results/20261228-rank-normal/
+    /benchmarks/results/20261229-hratt-defaults/
 
 jobs:
   test:
