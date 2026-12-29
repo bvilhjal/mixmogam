@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Weighted and case-control HRATT failed with `ReferenceError: underlying
+  object has vanished` after 27 runs that shared a Numba cache, and compiled
+  its saddlepoint kernels again in every run, which took about 9 s. The
+  compiled kernels are now reused. P-values are bit-identical.
+
+### Benchmarks
+
+- A new [benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md)
+  compares mixmogam with LDAK-KVIK 7.01, BOLT-LMM 2.5, REGENIE 4.1.3.1,
+  fastGWA and SAIGE on the same files, in unrelated people, siblings and
+  admixed people, with criteria fixed in advance. It also repeats the
+  experiments behind the paper with the current version.
+  The [benchmark guide](benchmarks/README.md) lists the current studies and
+  their commands.
+- `hratt_followups.py` resumes an interrupted run, reports fits that failed
+  and includes the ablations of `hratt_weights_binary.py`.
+
+### Documentation
+
+- The paper and its supplement rest on the new suite, and superseded results
+  are gone from both.
+- The README compares calibration and signal with the official programs and has
+  new timings from 1,000 to 100,000 people.
+- The quickstart advises pruning variants before computing
+  [principal components](docs/quickstart.md#covariates-and-ancestry-pcs).
+
 ## [2.3.0.dev15] - 2026-12-28
 
 ### Added

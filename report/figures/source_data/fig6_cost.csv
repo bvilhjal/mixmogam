@@ -1,47 +1,63 @@
-panel,method,samples,value,min_of_three,max_of_three
-Whole-process time,hratt-he,1000,3.4726,,
-Whole-process time,hratt-he,2500,2.6198,,
-Whole-process time,hratt-he,5000,3.3230,,
-Whole-process time,hratt-he,10000,4.4848,,
-Whole-process time,hratt-he,20000,5.9216,,
-Whole-process time,hratt-he,50000,13.1058,,
-Whole-process time,hratt-he,100000,25.8791,25.5127,27.7186
-Whole-process time,hratt-reml,1000,2.5542,,
-Whole-process time,hratt-reml,2500,2.9728,,
-Whole-process time,hratt-reml,5000,3.9956,,
-Whole-process time,hratt-reml,10000,5.8919,,
-Whole-process time,hratt-reml,20000,9.5121,,
-Whole-process time,hratt-reml,50000,23.2967,,
-Whole-process time,hratt-reml,100000,46.9247,,
-Whole-process time,bolt-inf,1000,1.9903,,
-Whole-process time,bolt-inf,2500,2.6199,,
-Whole-process time,bolt-inf,5000,3.9902,,
-Whole-process time,bolt-inf,10000,7.3271,,
-Whole-process time,bolt-inf,20000,14.9358,,
-Whole-process time,bolt-inf,50000,45.6778,,
-Whole-process time,bolt-inf,100000,102.4706,102.3491,103.1094
-Whole-process time,exact,1000,2.3153,,
-Whole-process time,exact,2500,9.1661,,
-Process peak memory,hratt-he,1000,0.2821,,
-Process peak memory,hratt-he,2500,0.3468,,
-Process peak memory,hratt-he,5000,0.4077,,
-Process peak memory,hratt-he,10000,0.5820,,
-Process peak memory,hratt-he,20000,0.7674,,
-Process peak memory,hratt-he,50000,1.4601,,
-Process peak memory,hratt-he,100000,2.5163,2.4923,2.5418
-Process peak memory,hratt-reml,1000,0.2745,,
-Process peak memory,hratt-reml,2500,0.3523,,
-Process peak memory,hratt-reml,5000,0.4352,,
-Process peak memory,hratt-reml,10000,0.6562,,
-Process peak memory,hratt-reml,20000,0.9582,,
-Process peak memory,hratt-reml,50000,1.7543,,
-Process peak memory,hratt-reml,100000,3.1048,,
-Process peak memory,bolt-inf,1000,0.2302,,
-Process peak memory,bolt-inf,2500,0.3058,,
-Process peak memory,bolt-inf,5000,0.4050,,
-Process peak memory,bolt-inf,10000,0.7326,,
-Process peak memory,bolt-inf,20000,1.0440,,
-Process peak memory,bolt-inf,50000,1.9999,,
-Process peak memory,bolt-inf,100000,3.6817,3.4512,3.7215
-Process peak memory,exact,1000,0.3327,,
-Process peak memory,exact,2500,0.5303,,
+panel,program,samples,fits,median,min,max
+a,LDAK-KVIK,1000,3,1.7160,1.6850,1.7750
+a,LDAK-KVIK,2500,3,1.8980,1.8240,1.9150
+a,LDAK-KVIK,5000,3,3.0160,2.8940,3.0430
+a,LDAK-KVIK,10000,3,5.1870,5.1720,5.1910
+a,LDAK-KVIK,20000,3,10.5990,10.5250,10.6480
+a,LDAK-KVIK,50000,3,25.0590,24.9710,25.1250
+a,LDAK-KVIK,100000,5,47.7580,47.6370,48.4360
+a,HRATT-HE,1000,6,2.0800,1.8840,2.1470
+a,HRATT-HE,2500,6,2.2830,2.1090,2.3800
+a,HRATT-HE,5000,6,3.0025,2.7750,3.2630
+a,HRATT-HE,10000,6,4.1525,4.1170,4.1930
+a,HRATT-HE,20000,6,5.8300,5.6870,6.0790
+a,HRATT-HE,50000,6,12.7720,12.3590,19.7580
+a,HRATT-HE,100000,10,25.4510,24.8710,25.6420
+a,HRATT-REML,1000,3,2.1930,2.0380,2.3600
+a,HRATT-REML,2500,3,2.5600,2.4990,2.7940
+a,HRATT-REML,5000,3,3.5610,3.4210,3.8110
+a,HRATT-REML,10000,3,5.5840,5.3240,5.5980
+a,HRATT-REML,20000,3,9.4810,9.2820,9.5310
+a,HRATT-REML,50000,3,22.8120,22.7130,22.8630
+a,HRATT-REML,100000,5,48.2520,48.0860,48.3150
+a,BOLT-style inf,1000,3,1.7820,1.6450,1.8100
+a,BOLT-style inf,2500,3,2.4770,2.3280,2.4990
+a,BOLT-style inf,5000,3,3.9530,3.7970,3.9570
+a,BOLT-style inf,10000,3,7.3570,7.3310,7.3890
+a,BOLT-style inf,20000,3,16.4140,16.2660,16.4860
+a,BOLT-style inf,50000,3,50.6910,50.6360,50.7100
+a,BOLT-style inf,100000,5,132.4110,131.1850,132.9200
+a,Exact LOCO,1000,3,2.6480,2.4220,2.6600
+a,Exact LOCO,2500,3,18.4670,18.2170,18.7680
+a,Exact LOCO,5000,3,291.4480,290.9540,291.7040
+b,LDAK-KVIK,1000,3,0.0782,0.0781,0.0795
+b,LDAK-KVIK,2500,3,0.1134,0.1134,0.1134
+b,LDAK-KVIK,5000,3,0.1338,0.1335,0.1342
+b,LDAK-KVIK,10000,3,0.2355,0.2348,0.2355
+b,LDAK-KVIK,20000,3,0.4250,0.4250,0.4255
+b,LDAK-KVIK,50000,3,0.6644,0.6637,0.6660
+b,LDAK-KVIK,100000,5,1.2433,1.2429,1.2442
+b,HRATT-HE,1000,6,0.2668,0.2570,0.2727
+b,HRATT-HE,2500,6,0.3422,0.3383,0.3565
+b,HRATT-HE,5000,6,0.4037,0.3961,0.4379
+b,HRATT-HE,10000,6,0.5521,0.5441,0.5750
+b,HRATT-HE,20000,6,0.7645,0.7582,0.7816
+b,HRATT-HE,50000,6,1.4543,1.4427,1.4588
+b,HRATT-HE,100000,10,2.4832,2.4768,2.5023
+b,HRATT-REML,1000,3,0.2658,0.2605,0.2746
+b,HRATT-REML,2500,3,0.3469,0.3444,0.3603
+b,HRATT-REML,5000,3,0.4457,0.4401,0.4531
+b,HRATT-REML,10000,3,0.6030,0.6011,0.6268
+b,HRATT-REML,20000,3,0.9132,0.8885,0.9750
+b,HRATT-REML,50000,3,1.7389,1.7201,1.7398
+b,HRATT-REML,100000,5,3.0762,3.0619,3.0789
+b,BOLT-style inf,1000,3,0.2501,0.2469,0.2579
+b,BOLT-style inf,2500,3,0.3135,0.3105,0.3217
+b,BOLT-style inf,5000,3,0.4141,0.3983,0.4672
+b,BOLT-style inf,10000,3,0.6240,0.6236,0.7378
+b,BOLT-style inf,20000,3,1.0714,0.9859,1.0856
+b,BOLT-style inf,50000,3,2.0004,1.9901,2.0026
+b,BOLT-style inf,100000,5,3.5849,3.4524,3.7021
+b,Exact LOCO,1000,3,0.3024,0.2752,0.3157
+b,Exact LOCO,2500,3,0.5607,0.5494,0.5609
+b,Exact LOCO,5000,3,1.2028,1.2010,1.2116

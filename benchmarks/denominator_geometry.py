@@ -3,7 +3,10 @@
 Calibration SNPs select an approximation; distinct audit SNPs measure its
 error. Exact marginal rejection probabilities are available analytically.
 Monte Carlo uncertainty is computed across independent phenotype replicates,
-not by treating correlated SNPs as independent observations.
+not by treating correlated SNPs as independent observations. ``--panels``
+repeats each dispersion level on independent genotype panels. panels.csv has
+one row per panel, summary.csv the means with 95% Student intervals over panels.
+The first panel uses the seeds of the 3 October 2026 run.
 """
 
 from __future__ import annotations
@@ -27,6 +30,31 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from mixmogam import Genotypes, __version__  # noqa: E402
 from mixmogam.kinship import realized_relationship  # noqa: E402
+
+
+def across_panels(rows):
+    """Mean and 95% Student interval over panels of every measured column."""
+    measured = ("mean_variance_ratio", "analytic_fpr_01", "empirical_fpr_01", "analytic_fpr_5e8")
+    groups = {}
+    for row in rows:
+        groups.setdefault((row["theta"], row["method"], row["bin"]), []).append(row)
+    out = []
+    for (theta, method, quintile), part in groups.items():
+        row = {"theta": theta, "method": method, "bin": quintile, "panels": len(part)}
+        for name in measured:
+            x = np.array([r[name] for r in part])
+            half = stats.t.ppf(.975, len(x) - 1) * x.std(ddof=1) / np.sqrt(len(x)) if len(x) > 1 else np.nan
+            row |= {name: x.mean(), f"{name}_lo": x.mean() - half, f"{name}_hi": x.mean() + half,
+                    f"{name}_min": x.min(), f"{name}_max": x.max()}
+        out.append(row)
+    return out
+
+
+def write(path, rows):
+    with path.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def run_case(theta, seed, replicates):
@@ -111,9 +139,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--replicates", type=int, default=2000)
+    parser.add_argument("--panels", type=int, default=1)
     args = parser.parse_args()
-    if args.replicates < 2:
-        parser.error("at least two phenotype replicates are required")
+    if args.replicates < 2 or args.panels < 1:
+        parser.error("at least two phenotype replicates and one panel are required")
     if sys.platform == "darwin":
         battery = subprocess.check_output(["pmset", "-g", "batt"], text=True)
         settings = subprocess.check_output(["pmset", "-g", "custom"], text=True)
@@ -125,14 +154,15 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     rows, cases = [], []
     for i, theta in enumerate((0.0, 0.05, 0.2)):
-        part, meta = run_case(theta, 20261003 + i, args.replicates)
-        rows.extend(part)
-        cases.append(meta)
-        print(f"theta={theta}: k={meta['selected_k']}; independent audit and algebra checks passed", flush=True)
-    with (args.output / "summary.csv").open("w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+        for panel in range(args.panels):
+            part, meta = run_case(theta, 20261003 + i + 1000 * panel, args.replicates)
+            rows.extend({"panel": panel, **row} for row in part)
+            cases.append({"panel": panel, **meta})
+        widths = np.bincount([c["selected_k"] for c in cases[-args.panels:]])
+        print(f"theta={theta}: {args.panels} panels, algebra checks passed, spectral widths",
+              {int(k): int(widths[k]) for k in np.flatnonzero(widths)}, flush=True)
+    write(args.output / "panels.csv", rows)
+    write(args.output / "summary.csv", across_panels(rows))
     script = Path(__file__).read_bytes()
     (args.output / "source.py").write_bytes(script)
     manifest = {"purpose": "conditional known-covariance denominator illustration, not end-to-end GWAS validation",

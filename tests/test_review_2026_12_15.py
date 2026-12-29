@@ -321,13 +321,10 @@ def test_m1_tail_kernels_return_the_exact_log_edge_mass(both, newton):
     S, prob = enumerate_law(a, values, law)
     pooled = VALUES - VALUES @ FREQS
     S_pooled, prob_pooled = enumerate_law(a, VALUES, FREQS)
-    kernels = [((_spa._binomial_cgf, _spa._binomial_cgf12, _spa._binomial_support, _spa._binomial_endpoint),
-                af[None], called[None], S, prob),
-               ((_spa._cgf, _spa._cgf12, _spa._support, _spa._endpoint), values[None], law[None],
-                S, prob),
-               ((_spa._cgf_empirical4, _spa._cgf12_empirical4, _spa._support, _spa._endpoint),
-                pooled[None], FREQS[None], S_pooled, prob_pooled)]
-    for functions, v, f, S_k, prob_k in kernels:
+    kernels = [(_spa._rows_binomial, af[None], called[None], S, prob),
+               (_spa._rows_general, values[None], law[None], S, prob),
+               (_spa._rows_empirical4, pooled[None], FREQS[None], S_pooled, prob_pooled)]
+    for rows, v, f, S_k, prob_k in kernels:
         width = S_k.max() - S_k.min()
         for edge in (S_k.max(), S_k.min()):
             mass = prob_k[np.abs(S_k - edge) <= 1e-9 * width].sum()
@@ -335,8 +332,7 @@ def test_m1_tail_kernels_return_the_exact_log_edge_mass(both, newton):
             for x, want in ((edge, np.log(mass)), (edge + out * 1e-6 * width, -np.inf),
                             (edge - out * 1e-6 * width, np.nan)):
                 rstar, rlo, exact, elo = (np.full(1, 7.0) for _ in range(4))
-                _spa._rows(*functions, a, v, f, np.array([x]), np.array([prob_k @ S_k**2]),
-                           rstar, rlo, exact, elo, both, newton)
+                rows(a, v, f, np.array([x]), np.array([prob_k @ S_k**2]), rstar, rlo, exact, elo, both, newton)
                 if both and x < 0:  # the requested score's own tail is the lower one
                     rstar, exact = rlo, elo
                 if np.isnan(want):

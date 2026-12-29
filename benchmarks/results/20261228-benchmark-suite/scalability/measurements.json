@@ -1,0 +1,921 @@
+{
+ "package_version": "2.3.0.dev16",
+ "environment": {
+  "python": "3.14.6 | packaged by conda-forge | (main, Jul 24 2026, 16:05:26) [Clang 20.1.8 ]",
+  "python_executable": "python",
+  "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "numpy": "2.4.6",
+  "scipy": "1.18.0",
+  "threads": {
+   "OPENBLAS_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "MKL_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1",
+   "NUMBA_NUM_THREADS": "1"
+  },
+  "load_average": [
+   3.81396484375,
+   3.3408203125,
+   3.26318359375
+  ],
+  "numba": "0.66.0",
+  "numba_threads": 1,
+  "mixmogam": "2.3.0.dev16",
+  "mixmogam_path": "RUN/snapshot7/mixmogam/__init__.py",
+  "phensim": "1.2.0",
+  "phensim_path": "../phensim/phensim/__init__.py",
+  "phensim_git": null
+ },
+ "input_sha256": {
+  "dense-control.pgen": "374c113735f942a66d68ef1c7de1c371b51aa68700e484df72e940158c7ff4d3",
+  "dense-control.psam": "24dbbc57055273e3daf248de9119284657858ae0ed0b0c2eda150715a7a93221",
+  "dense-control.pvar": "a62820d0a68ee55f4863d6f596bc81bc0840d66f75ea196e4f68fd16918836b0",
+  "highn-step1.npz": "15bf1d9156f3f11ed50dacbab1e110c2579108c63027ff4af7809f47a6ca8c4c",
+  "highn.pgen": "5002a117b73056a5ec7227208b97b17fb461ae42aa0a7e1fa20f33ca83624077",
+  "highn.psam": "e70e3504be99fd4443710126ed44daba77c9eb152243c1a8119fc06b6cee2ce3",
+  "highn.pvar": "59c1466491f2289f7410cda3598fbe5b8b117ad5c0adac7d9731154fb4722beb",
+  "mixed-control.pgen": "4d6ddd8677d50b91aeebc4f87bf068d7f09eea3a5d224478bc971258d25ca136",
+  "mixed-control.psam": "24dbbc57055273e3daf248de9119284657858ae0ed0b0c2eda150715a7a93221",
+  "mixed-control.pvar": "a62820d0a68ee55f4863d6f596bc81bc0840d66f75ea196e4f68fd16918836b0",
+  "sparse-panel.pgen": "58e6143589f389547aeb930eb35c05726a189d8fd2bb898979d5d5ba74d4614e",
+  "sparse-panel.psam": "24dbbc57055273e3daf248de9119284657858ae0ed0b0c2eda150715a7a93221",
+  "sparse-panel.pvar": "a62820d0a68ee55f4863d6f596bc81bc0840d66f75ea196e4f68fd16918836b0",
+  "step1-0-0.npz": "5d1a32d5bc52cd68282b62b49477ba5d8549253acebad709d609b627695ebfe1",
+  "step1-0-1.npz": "467fba81f977dc154a038f323eb96fdb9f41e513140d77a37a4cc9c2632b7be4",
+  "step1-0-2.npz": "835ab0552dd09e8293e28224c8eea1b52c216046581ff343fb93e115b4d5bdd1",
+  "step1-0-3.npz": "05906d1e22eed612a256f5655100a68679638bf94612d2f16f99bc40f76c72a4",
+  "step1-1-0.npz": "ce923a284013d117d8cc411f2866e5a13ecab6d83f2effbcf621436f7fcbd8cd",
+  "step1-1-1.npz": "350b9be8daf48360e753d1144cc0d17fb24094dd47d9937317a1951f8d7f7e56",
+  "step1-1-2.npz": "86b82301e8fcabd762ce81194d1537d34c834004486ccba34b24931d269b9bc5",
+  "step1-1-3.npz": "4c32ab576549e0358b71a85823334a298ba24a54f03df70110ad121ac2aaddf3"
+ },
+ "pgen": [
+  {
+   "task": "sparse-panel",
+   "mode": "native",
+   "rep": 0,
+   "seconds": 0.04491108300862834,
+   "max_p": 8.43769498715119e-15
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "packed",
+   "rep": 0,
+   "seconds": 0.26864466699771583,
+   "max_p": 0.0
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "int8",
+   "rep": 0,
+   "seconds": 0.27752862498164177,
+   "max_p": 0.0
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "packed",
+   "rep": 1,
+   "seconds": 0.267375583993271,
+   "max_p": 0.0
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "int8",
+   "rep": 1,
+   "seconds": 0.2886167500400916,
+   "max_p": 0.0
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "native",
+   "rep": 1,
+   "seconds": 0.04699658299796283,
+   "max_p": 8.43769498715119e-15
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "int8",
+   "rep": 2,
+   "seconds": 0.28858187497826293,
+   "max_p": 0.0
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "native",
+   "rep": 2,
+   "seconds": 0.046080624975729734,
+   "max_p": 8.43769498715119e-15
+  },
+  {
+   "task": "sparse-panel",
+   "mode": "packed",
+   "rep": 2,
+   "seconds": 0.27742779097752646,
+   "max_p": 0.0
+  },
+  {
+   "task": "mixed-control",
+   "mode": "native",
+   "rep": 0,
+   "seconds": 0.16868758300552145,
+   "max_p": 7.216449660063518e-15
+  },
+  {
+   "task": "mixed-control",
+   "mode": "packed",
+   "rep": 0,
+   "seconds": 0.27799104200676084,
+   "max_p": 0.0
+  },
+  {
+   "task": "mixed-control",
+   "mode": "int8",
+   "rep": 0,
+   "seconds": 0.29550208302680403,
+   "max_p": 0.0
+  },
+  {
+   "task": "mixed-control",
+   "mode": "packed",
+   "rep": 1,
+   "seconds": 0.2820696249837056,
+   "max_p": 0.0
+  },
+  {
+   "task": "mixed-control",
+   "mode": "int8",
+   "rep": 1,
+   "seconds": 0.29870995797682554,
+   "max_p": 0.0
+  },
+  {
+   "task": "mixed-control",
+   "mode": "native",
+   "rep": 1,
+   "seconds": 0.18144937499891967,
+   "max_p": 7.216449660063518e-15
+  },
+  {
+   "task": "mixed-control",
+   "mode": "int8",
+   "rep": 2,
+   "seconds": 0.29829300002893433,
+   "max_p": 0.0
+  },
+  {
+   "task": "mixed-control",
+   "mode": "native",
+   "rep": 2,
+   "seconds": 0.16464366600848734,
+   "max_p": 7.216449660063518e-15
+  },
+  {
+   "task": "mixed-control",
+   "mode": "packed",
+   "rep": 2,
+   "seconds": 0.27949541702400893,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "native",
+   "rep": 0,
+   "seconds": 0.2580874579725787,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "packed",
+   "rep": 0,
+   "seconds": 0.2661395839531906,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "int8",
+   "rep": 0,
+   "seconds": 0.2908840000163764,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "packed",
+   "rep": 1,
+   "seconds": 0.26653516601072624,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "int8",
+   "rep": 1,
+   "seconds": 0.28007874998729676,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "native",
+   "rep": 1,
+   "seconds": 0.26548495900351554,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "int8",
+   "rep": 2,
+   "seconds": 0.27696995896985754,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "native",
+   "rep": 2,
+   "seconds": 0.2619262089719996,
+   "max_p": 0.0
+  },
+  {
+   "task": "dense-control",
+   "mode": "packed",
+   "rep": 2,
+   "seconds": 0.27113095903769135,
+   "max_p": 0.0
+  },
+  {
+   "task": "highn-file",
+   "mode": "native",
+   "rep": 0,
+   "seconds": 0.6402399590006098,
+   "max_p": 3.11972669919669e-14
+  },
+  {
+   "task": "highn-file",
+   "mode": "packed",
+   "rep": 0,
+   "seconds": 1.893487333029043,
+   "max_p": 0.0
+  },
+  {
+   "task": "highn-file",
+   "mode": "int8",
+   "rep": 0,
+   "seconds": 1.710341583006084,
+   "max_p": 0.0
+  },
+  {
+   "task": "highn-file",
+   "mode": "packed",
+   "rep": 1,
+   "seconds": 1.9244474999723025,
+   "max_p": 0.0
+  },
+  {
+   "task": "highn-file",
+   "mode": "int8",
+   "rep": 1,
+   "seconds": 1.7031200830242597,
+   "max_p": 0.0
+  },
+  {
+   "task": "highn-file",
+   "mode": "native",
+   "rep": 1,
+   "seconds": 0.6032062920276076,
+   "max_p": 3.11972669919669e-14
+  },
+  {
+   "task": "highn-file",
+   "mode": "int8",
+   "rep": 2,
+   "seconds": 1.7143587080063298,
+   "max_p": 0.0
+  },
+  {
+   "task": "highn-file",
+   "mode": "native",
+   "rep": 2,
+   "seconds": 0.5931883750017732,
+   "max_p": 3.11972669919669e-14
+  },
+  {
+   "task": "highn-file",
+   "mode": "packed",
+   "rep": 2,
+   "seconds": 1.8963531659683213,
+   "max_p": 0.0
+  }
+ ],
+ "load": {
+  "pgen": {
+   "before": [
+    2.9951171875,
+    3.302734375,
+    3.26416015625
+   ],
+   "after": [
+    3.74853515625,
+    3.431640625,
+    3.3095703125
+   ],
+   "waited_seconds": 130
+  },
+  "bolt": {
+   "before": [
+    2.8974609375,
+    3.25,
+    3.2470703125
+   ],
+   "after": [
+    3.51708984375,
+    3.35498046875,
+    3.28369140625
+   ],
+   "waited_seconds": 40
+  },
+  "gram": {
+   "before": [
+    2.93603515625,
+    3.23779296875,
+    3.24267578125
+   ],
+   "after": [
+    3.91259765625,
+    3.4287109375,
+    3.31005859375
+   ],
+   "waited_seconds": 30
+  }
+ },
+ "bolt": [
+  {
+   "task": "bolt",
+   "mode": "independent",
+   "rep": 0,
+   "seconds": 1.2722172500216402,
+   "full": 69,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "batch",
+   "rep": 0,
+   "seconds": 0.7315492919879034,
+   "full": 22,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "batch",
+   "rep": 1,
+   "seconds": 0.7506069999653846,
+   "full": 22,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "independent",
+   "rep": 1,
+   "seconds": 1.2976097500068136,
+   "full": 69,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "independent",
+   "rep": 2,
+   "seconds": 1.3201509580248967,
+   "full": 69,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "batch",
+   "rep": 2,
+   "seconds": 0.727529791998677,
+   "full": 22,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "batch",
+   "rep": 3,
+   "seconds": 0.754542208975181,
+   "full": 22,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  },
+  {
+   "task": "bolt",
+   "mode": "independent",
+   "rep": 3,
+   "seconds": 1.2651756250415929,
+   "full": 69,
+   "loco": 62,
+   "stops": [
+    8,
+    9,
+    12,
+    16
+   ],
+   "warnings": [
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.948 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values.",
+    "bolt-inf: the prospective/retrospective ratio varies over the calibration SNPs (calibration_cv 0.053 > 0.05), so one constant cannot calibrate every variant: in the simulated F_ST 0.3 null panel, low-loading variants read inflated and high-loading variants read deflated (null lambda_GC 1.34 -> 0.64 from lowest to highest loading quintile; direction depends on the covariance structure), and effects carry the same error. Include ancestry principal components among the covariates, or use denominator='spectral'",
+    "bolt-inf: the largest LOCO group contains 12.5% of markers. Treating omitted genetic variance as independent noise changes the infinitesimal calibration constant from 0.88 to 1.01. Concentrated signal can make this marker-share proxy conservative. Check null markers on simulated traits with effects elsewhere or compare with exact LOCO refits. This sensitivity check does not adjust p-values."
+   ],
+   "delta": {
+    "p": 0,
+    "f_stat": 0,
+    "beta": 0,
+    "se": 0,
+    "af": 0,
+    "calibration": 0,
+    "calibration_ratios": 0,
+    "calibration_cv": 0,
+    "delta": 0,
+    "pseudo_heritability": 0,
+    "vg": 0,
+    "ve": 0,
+    "log10p": 0
+   }
+  }
+ ],
+ "gram": [
+  {
+   "task": "gram",
+   "mode": "partial",
+   "rep": 0,
+   "seconds": 0.5214293749886565,
+   "cache": {
+    "cv": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 46,
+     "retained_bytes": 1990144,
+     "disk_bytes": 0,
+     "ram_bytes": 1990144,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 46,
+     "sweep_gram_builds": 10
+    },
+    "loco": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 10,
+     "retained_bytes": 1958400,
+     "disk_bytes": 0,
+     "ram_bytes": 1958400,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 10,
+     "sweep_gram_builds": 190
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "ram",
+   "rep": 0,
+   "seconds": 0.3170247080270201,
+   "cache": {
+    "cv": {
+     "budget_bytes": 100000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 2076672,
+     "disk_bytes": 0,
+     "ram_bytes": 2076672,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    },
+    "loco": {
+     "budget_bytes": 100000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 9400320,
+     "disk_bytes": 0,
+     "ram_bytes": 9400320,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "spill",
+   "rep": 0,
+   "seconds": 0.348206750000827,
+   "cache": {
+    "cv": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 2076672,
+     "disk_bytes": 86528,
+     "ram_bytes": 1990144,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    },
+    "loco": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 9400320,
+     "disk_bytes": 9400320,
+     "ram_bytes": 0,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "ram",
+   "rep": 1,
+   "seconds": 0.3202528749825433,
+   "cache": {
+    "cv": {
+     "budget_bytes": 100000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 2076672,
+     "disk_bytes": 0,
+     "ram_bytes": 2076672,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    },
+    "loco": {
+     "budget_bytes": 100000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 9400320,
+     "disk_bytes": 0,
+     "ram_bytes": 9400320,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "spill",
+   "rep": 1,
+   "seconds": 0.3362193750217557,
+   "cache": {
+    "cv": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 2076672,
+     "disk_bytes": 86528,
+     "ram_bytes": 1990144,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    },
+    "loco": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 9400320,
+     "disk_bytes": 9400320,
+     "ram_bytes": 0,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "partial",
+   "rep": 1,
+   "seconds": 0.531271249987185,
+   "cache": {
+    "cv": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 46,
+     "retained_bytes": 1990144,
+     "disk_bytes": 0,
+     "ram_bytes": 1990144,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 46,
+     "sweep_gram_builds": 10
+    },
+    "loco": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 10,
+     "retained_bytes": 1958400,
+     "disk_bytes": 0,
+     "ram_bytes": 1958400,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 10,
+     "sweep_gram_builds": 190
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "spill",
+   "rep": 2,
+   "seconds": 0.33214275003410876,
+   "cache": {
+    "cv": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 2076672,
+     "disk_bytes": 86528,
+     "ram_bytes": 1990144,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    },
+    "loco": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 9400320,
+     "disk_bytes": 9400320,
+     "ram_bytes": 0,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "partial",
+   "rep": 2,
+   "seconds": 0.5494009170215577,
+   "cache": {
+    "cv": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 46,
+     "retained_bytes": 1990144,
+     "disk_bytes": 0,
+     "ram_bytes": 1990144,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 46,
+     "sweep_gram_builds": 10
+    },
+    "loco": {
+     "budget_bytes": 2000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 10,
+     "retained_bytes": 1958400,
+     "disk_bytes": 0,
+     "ram_bytes": 1958400,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 10,
+     "sweep_gram_builds": 190
+    }
+   },
+   "iterations": 5
+  },
+  {
+   "task": "gram",
+   "mode": "ram",
+   "rep": 2,
+   "seconds": 0.32627016701735556,
+   "cache": {
+    "cv": {
+     "budget_bytes": 100000000.0,
+     "required_bytes": 2076672,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 2076672,
+     "disk_bytes": 0,
+     "ram_bytes": 2076672,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    },
+    "loco": {
+     "budget_bytes": 100000000.0,
+     "required_bytes": 9400320,
+     "total_blocks": 48,
+     "cached_blocks": 48,
+     "retained_bytes": 9400320,
+     "disk_bytes": 0,
+     "ram_bytes": 9400320,
+     "joint_required_bytes": 11476992,
+     "cached_blocks_before_sweeps": 48,
+     "sweep_gram_builds": 0
+    }
+   },
+   "iterations": 5
+  }
+ ]
+}

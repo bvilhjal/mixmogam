@@ -1,0 +1,438 @@
+{
+ "main/manifest-0000": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/main",
+   "--first",
+   "0",
+   "--panels",
+   "25",
+   "--jobs",
+   "4"
+  ],
+  "started_utc": "2026-12-28T22:27:29Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "sources": {
+   "programs.py": "496f113f702265a700fe30e3a493b203d9efec9a22bdc353618745de568403b6",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ },
+ "main/manifest-0005": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/main",
+   "--first",
+   "5",
+   "--panels",
+   "1",
+   "--designs",
+   "admixed",
+   "groups",
+   "neutral",
+   "--jobs",
+   "3"
+  ],
+  "started_utc": "2026-12-28T21:56:25Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "sources": {
+   "programs.py": "496f113f702265a700fe30e3a493b203d9efec9a22bdc353618745de568403b6",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ },
+ "main/manifest-0006": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/main",
+   "--first",
+   "6",
+   "--panels",
+   "9",
+   "--jobs",
+   "2"
+  ],
+  "started_utc": "2026-12-28T17:45:37Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "sources": {
+   "programs.py": "496f113f702265a700fe30e3a493b203d9efec9a22bdc353618745de568403b6",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ },
+ "main/manifest-0015": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/main",
+   "--first",
+   "15",
+   "--panels",
+   "5",
+   "--jobs",
+   "2"
+  ],
+  "started_utc": "2026-12-28T18:37:37Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "sources": {
+   "programs.py": "496f113f702265a700fe30e3a493b203d9efec9a22bdc353618745de568403b6",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ },
+ "main/manifest-0020": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/main",
+   "--first",
+   "20",
+   "--panels",
+   "5",
+   "--jobs",
+   "2"
+  ],
+  "started_utc": "2026-12-28T19:27:35Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "sources": {
+   "programs.py": "496f113f702265a700fe30e3a493b203d9efec9a22bdc353618745de568403b6",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ },
+ "main/manifest-0025": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/main",
+   "--first",
+   "25",
+   "--panels",
+   "25",
+   "--designs",
+   "unrelated",
+   "--jobs",
+   "6"
+  ],
+  "started_utc": "2026-12-28T22:28:47Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "sources": {
+   "programs.py": "496f113f702265a700fe30e3a493b203d9efec9a22bdc353618745de568403b6",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ },
+ "explore/manifest-0000": {
+  "command": [
+   "benchmarks/programs.py",
+   "--reference",
+   "RUN/reference",
+   "--tools",
+   "RUN/tools.json",
+   "--out",
+   "RUN/explore",
+   "--panels",
+   "25",
+   "--jobs",
+   "2",
+   "--designs",
+   "unrelated",
+   "siblings",
+   "admixed",
+   "--explore"
+  ],
+  "started_utc": "2026-12-28T16:59:19Z",
+  "mixmogam": "2.3.0.dev15",
+  "git": null,
+  "plan_sha256": "fd1d0b30f771a65374ba38bbe35d1afa486a699b90a7256bdf9bc7762bf9a4d4",
+  "sources": {
+   "programs.py": "e60650c7d274a8cc14e33dcb26f6a58c87d645a9c7bdedf2fa97489be30d6296",
+   "program_panels.py": "4298b721a44d22a28cfa7e90d9ce591c468e88ea913067c7e3becdf322468866"
+  },
+  "reference": {
+   "common.npz": "36e6f6e34ecd262da0c768bcd290ac25d6aeaf4d307a3500108572d5db67fc85",
+   "common_other.npy": "f08e6afc17a8495f4028795bf2a6a1adc0e132d2c7cb79b6cef0fd23cf5305da",
+   "low.npz": "04e9594c1924d0bb246088186722197c44fd347ef6b6576537f9113835b919dc",
+   "low_other.npy": "e85552163032e814d9959c6baf20f66fa764a6b6511d97819dd9b75139117663"
+  },
+  "tools": {
+   "ldak": {
+    "name": "ldak7.01.mac",
+    "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+   },
+   "bolt": {
+    "name": "bolt",
+    "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+   },
+   "regenie": {
+    "name": "regenie",
+    "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+   },
+   "gcta": {
+    "name": "gcta64",
+    "sha256": "b96c8c5fab7a99b71c73ffae779c15bfb6f81f6dba2d7108a22e83a53a7fbee8"
+   },
+   "saige_r": {
+    "name": "Rscript",
+    "sha256": "a205a90147a98f24d61ed147ab5af3e9293839bffb688959f9034da8cc95b601"
+   },
+   "saige_step1": {
+    "name": "step1_fitNULLGLMM.R",
+    "sha256": "0fa6135450aeb603625ef19cdb58ac8871ee22d1e9a8f40042b59165c301a6c7"
+   },
+   "saige_step2": {
+    "name": "step2_SPAtests.R",
+    "sha256": "82e2645308e07d10925655dc96e524067e3774350f297cef50b78ae65f0d056b"
+   }
+  }
+ }
+}

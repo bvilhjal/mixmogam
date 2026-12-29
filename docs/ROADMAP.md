@@ -127,6 +127,14 @@ packing the decoded block); nibble-table and comparison two-bit decoders.
 Measurements here come from development reviews outside the repository,
 except where an archive is linked.
 
+- **Speed lost since November.** On the 100,000 x 20,000 panel of the
+  [suite](../benchmarks/results/20261228-benchmark-suite/README.md), `bolt-inf` takes
+  133 s against 103 s with 2.3.0.dev5. The float64 recheck of the conjugate gradients
+  and the restarts it causes cost 17 s. Slower passes cost 13 s, most likely
+  through the 64 MiB cap on decoded slices above 65,536 samples. Exact LOCO takes
+  18 s against 9 s at 2,500 samples, because each group searches its own grid of 21 variance ratios. Starting every group from the
+  whole-genome optimum, or evaluating the grid in float32, would keep the
+  independence of the group order at a lower cost. Neither was tried.
 - **REML with more samples than variants.** The guarded Lanczos stop saves
   little there (50k x 20k: 14-15 of 24 passes) because short quadrature rules
   keep h2 on the grid end for many steps. A cheaper stopping rule, or a dense
@@ -174,10 +182,16 @@ the measurements are in its remediation section.
 - **GLS as the default correction for unweighted quantitative traits with
   relatives (decision).** With family folds and its new retrospective
   variance, `"gls"` gave 1.5-2 times kappa_g's QTL chi-square at the same
-  null calibration in simulated sibships, also under ascertainment. It is
+  null calibration in simulated sibships, also under ascertainment. In the
+  [suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md),
+  with half the sample in sib pairs and a heritability of 0.4, it gave 2-4%
+  more signal at the same calibration. It is
   kept opt-in because it needs one dense inverse per related cluster and
   the evidence comes from simulations. The quickstart also reports the
   separate simulation with both parents genotyped. [Quickstart](quickstart.md#relatives)
+- **Ten folds instead of five (decision).** In the same suite `loco_folds=10`
+  gave 0.7-1.7% more signal with the same effect slopes. It fits ten predictors
+  instead of five in step 1, and that cost was not measured.
 - **The GLS family covariance cannot reach sib correlations of 0.5.** s_e I +
   s_f R with R's 0.5 for sibs bounds the sib correlation below 0.5, so a
   strong household effect holds s_f at its clip. The retrospective variance

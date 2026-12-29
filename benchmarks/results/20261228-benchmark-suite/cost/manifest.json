@@ -1,0 +1,132 @@
+{
+  "command": [
+    "benchmarks/program_cost.py",
+    "--tools",
+    "RUN/tools.json",
+    "--out",
+    "RUN/cost2"
+  ],
+  "git": null,
+  "environment": {
+    "python": "3.14.6 | packaged by conda-forge | (main, Jul 24 2026, 16:05:26) [Clang 20.1.8 ]",
+    "python_executable": "python",
+    "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "scipy": "1.18.0",
+    "threads": {
+      "OPENBLAS_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "VECLIB_MAXIMUM_THREADS": "1",
+      "NUMBA_NUM_THREADS": "1"
+    },
+    "load_average": [
+      2.11962890625,
+      2.130859375,
+      2.2197265625
+    ],
+    "numba": "0.66.0",
+    "numba_threads": 1,
+    "mixmogam": "2.3.0.dev16",
+    "mixmogam_path": "RUN/snapshot7/mixmogam/__init__.py",
+    "phensim": "1.2.0",
+    "phensim_path": "../phensim/phensim/__init__.py",
+    "phensim_git": null
+  },
+  "max_load": 3.0,
+  "panel": {
+    "m": 20000,
+    "nchr": 20,
+    "kind": "blocks",
+    "block_size": 100,
+    "seed": 20261028
+  },
+  "trait": {
+    "h2": 0.5,
+    "n_qtl": 10,
+    "n_background": 1000,
+    "seed": 20261032
+  },
+  "inputs": {
+    "1000": {
+      "geno.bed": "e5a1a080eb1b41a0425d3f7138f64af4f77ad1931d1441f70bdb0360275af46e",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "c557583b76bbae77147af510bb13721014a3abadcf5dc988f707494cdc45858d",
+      "model.snps": "6076b1883566ce4f24995f371dd0340025367b795618d7d3fd92fdc93ec96ad7",
+      "phenotype.txt": "cb8dc16b9edc3966a61b2fa2e15b3ad85c0e5286187f05a660531f462093392a",
+      "trait.txt": "fb411c5f5fc9e7f51d6decf544b026de2f2d1816c9e5b1423d0335217d19d4e8",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    },
+    "2500": {
+      "geno.bed": "10b3bb356df66756f41921a0059a6a4514673f39a688931025a819b9fd693ba0",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "504bf01f1b2639101508c3b3f354809e38fcad05a2c8d664177097947a6a9418",
+      "model.snps": "9e5c570ba042b1c55d5387733c6b244fd893a5454aceadfcc33eda4d0d3bdc1c",
+      "phenotype.txt": "19e5d760d3dafadedd7b174da4c349ffa6450419239e4cd9dbc1ace6053d7440",
+      "trait.txt": "f2cf6969abed9d3192c16759d6b71375c4816c78869770aadb505308dcd376b2",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    },
+    "5000": {
+      "geno.bed": "af456fb7c84721dda345633b7098e2bc3350f7b003b3cf6c3837ddb98d163be0",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "b77e9e5e8ca2cfc8c04c913e67bbf0f2b8bfdd02712c7e9bd40e54d53d0a3e62",
+      "model.snps": "9e5c570ba042b1c55d5387733c6b244fd893a5454aceadfcc33eda4d0d3bdc1c",
+      "phenotype.txt": "adf1ea8ebe68c294efcdbd3a1f1d3fa5e7c323e57a6097f2739f29c44dd58b4b",
+      "trait.txt": "5b40e9f9d886f09e8bdf451c4a9071edbc24412620392fe0bb49d1e37a2acecc",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    },
+    "10000": {
+      "geno.bed": "abfa003e5537d96cdb7fa20e7bf832511a28ebfe02424486547051c180006eb7",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "cc7b8bf69f27fea2cb58f66aaeef61c6160bc608cd1bd7d3d3229897ed865318",
+      "model.snps": "9e5c570ba042b1c55d5387733c6b244fd893a5454aceadfcc33eda4d0d3bdc1c",
+      "phenotype.txt": "b23a23a6c97bb13322e6f05330324a4a0f36016666a6fb05cd627ac6cdd7c500",
+      "trait.txt": "e9f2f8ae9a89a54b00ef56cf7db6cd0931903bb3375251cbc9148cc30ca75276",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    },
+    "20000": {
+      "geno.bed": "d305aba01346bd772c997d6a61fc47df4a1a81770209c757b162c5c4480bec4e",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "7f55dcf36a81da8444df6cd1719f529283bb337002d9080520282a8b4941de10",
+      "model.snps": "9e5c570ba042b1c55d5387733c6b244fd893a5454aceadfcc33eda4d0d3bdc1c",
+      "phenotype.txt": "1f29a7a234cb14c9945a0e8639d6ab96bc41b3d5f11774f1bd59c15622493806",
+      "trait.txt": "1f53d866e634c45b8ad32fa4602b1dc2aac7a704ecce3c08f16e6830d447b32d",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    },
+    "50000": {
+      "geno.bed": "552b26dae86cb7a4b68cdc887cac0757306c388c8c48ad5e783536dc42b20616",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "cf810451991b0bbef2e8d82e49c241ec7b24ca5c42f6d4d9883da7210696735b",
+      "model.snps": "9e5c570ba042b1c55d5387733c6b244fd893a5454aceadfcc33eda4d0d3bdc1c",
+      "phenotype.txt": "37b4f4ad2cea6347ed25be42c8a770be2104f2e1bde40e163d1cf5db11b0a67d",
+      "trait.txt": "0b6a1cd6ae5ad84de81fe5fc0019bfd21a5b66b76151c9410b26093c67e5e1b0",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    },
+    "100000": {
+      "geno.bed": "4cb6d1a11f42ac9abcd2c7a7274b46cf44d0ea8d9675b11e9568720d23078bb1",
+      "geno.bim": "5213ad000ea0022e8e39448f6ae9a1052efe7da1421559945814a14e749c6404",
+      "geno.fam": "00bf570d6c8d47ec43c494594fc8bb620d638bed176630d3aebdbfb6ce337c75",
+      "model.snps": "9e5c570ba042b1c55d5387733c6b244fd893a5454aceadfcc33eda4d0d3bdc1c",
+      "phenotype.txt": "f2504941d7fadb2922da41c3945bfd082015d0303d0b56448470cc1c6c8c5001",
+      "trait.txt": "1bdb266766ddeca23211eaba1a9269516ab92fc6d018447fd228f371f9768ae5",
+      "truth.npz": "6fb44625daf943c20283e5459b8084934a960ed3b27846d4fbf6634a76998215"
+    }
+  },
+  "plan_sha256": "f972171d5d6ae504cd8420c128bff60ef2f67ae80ae9858c8f0f5c5a7d27d6be",
+  "driver_sha256": "ca25dd944a2672e25f751b7de27d48c5f9aa761b69afb6638558888d4dbca632",
+  "tools": {
+    "ldak": {
+      "name": "ldak7.01.mac",
+      "sha256": "5954a15c9400780ab571713aced8f114e43b9e42a1daacd6f6101cf01789be14"
+    },
+    "bolt": {
+      "name": "bolt",
+      "sha256": "0720f6508bff694366281b59ca69e3baf34904165a1304e824cbad584956036f"
+    },
+    "regenie": {
+      "name": "regenie",
+      "sha256": "03f22b3777f4d63bd2c82ab16fe0407e359ed4a9246e1d20098ad30ea2086acd"
+    }
+  }
+}

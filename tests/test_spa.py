@@ -2,6 +2,10 @@
 distributions."""
 
 import itertools
+import os
+from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -431,6 +435,47 @@ def test_parallel_rows_are_exact_on_the_requested_workers(monkeypatch):
     np.testing.assert_array_equal(parallel[1], serial[1])
 
 
+@pytest.mark.numba
+def test_cached_kernels_take_no_compiled_functions():
+    """Numba recognizes a compiled function in a cached signature in no other
+    process, so every run would compile the kernel again and grow the cache."""
+    numba = pytest.importorskip("numba")
+    from mixmogam import _spa
+    a, u = np.linspace(-1.0, 1.0, 40), np.array([2.0])
+    freqs = np.array([[0.5, 0.3, 0.1, 0.1]])
+    for n_threads in (1, 2):
+        spa_pvalue(u, a, CALLS[None], freqs, n_threads=n_threads)
+        spa_pvalue(u, a, CALLS[None, :3], freqs[:, :3] / 0.9, n_threads=n_threads)
+        _spa._binomial_spa(u, a, np.full((1, 40), 0.3), np.ones((1, 40), dtype=bool), np.zeros(1), n_threads=n_threads)
+    cached = {name: f for name, f in vars(_spa).items() if isinstance(f, numba.core.dispatcher.Dispatcher)
+              and isinstance(f._cache, numba.core.caching.FunctionCache)}
+    assert {"_rows_general", "_rows_empirical4", "_rows_binomial"} <= set(cached)
+    for name, f in cached.items():
+        assert not any(isinstance(t, numba.types.Dispatcher) for signature in f.signatures for t in signature), name
+
+
+@pytest.mark.numba
+@pytest.mark.slow
+def test_a_second_process_adds_nothing_to_the_compile_cache(tmp_path):
+    pytest.importorskip("numba")
+    script = """
+import numpy as np
+from mixmogam import gwas
+from tests._helpers import ld_panel
+G, gt = ld_panel(240, 80)
+rng = np.random.default_rng(1)
+y, X = rng.normal(size=240), rng.normal(size=(240, 1))
+gwas(y, gt, X, method="hratt", sample_weights=rng.uniform(0.5, 2.0, 240))
+gwas((y > 0.5).astype(float), gt, X, method="hratt", trait="binary")
+"""
+    files = []
+    for _ in range(2):
+        subprocess.run([sys.executable, "-c", script], check=True, cwd=Path(__file__).resolve().parents[1],
+                       env=dict(os.environ, NUMBA_CACHE_DIR=str(tmp_path)))
+        files.append(sorted(f.name for f in tmp_path.rglob("*.nbc")))
+    assert files[0] and files[1] == files[0]
+
+
 def test_empirical_four_point_cgf_matches_exact_enumeration_and_generic_oracle(monkeypatch, numpy_fallback):
     from mixmogam import _spa
 
@@ -481,8 +526,7 @@ def test_empirical_four_point_cgf_matches_exact_enumeration_and_generic_oracle(m
         for newton in (False, True):
             got = spa_pvalue(u, a_big, v_big, f_big, two_sided=mode, _newton=newton)
             with monkeypatch.context() as patch:
-                patch.setattr(_spa, "_cgf_empirical4", _spa._cgf)
-                patch.setattr(_spa, "_cgf12_empirical4", _spa._cgf12)
+                patch.setattr(_spa, "_rows_empirical4", _spa._rows_general)
                 want = spa_pvalue(u, a_big, v_big, f_big, two_sided=mode, _newton=newton)
             assert got[0].tobytes() == want[0].tobytes() and got[1].tobytes() == want[1].tobytes()
     fallback = numpy_fallback(_spa)

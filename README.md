@@ -48,12 +48,6 @@ ancestry groups or along an admixture axis. Include ancestry in the mean
 model. See the results for [`bolt-inf`](benchmarks/results/20261228-marker/README.md)
 and for [HRATT with the transform](benchmarks/results/20261228-rank-normal/README.md).
 
-In
-[paired simulations](benchmarks/results/20261220-dev13-checks/README.md)
-at a common target false-positive rate, the adaptive mixture detected more
-targets than HRATT-REML under independence. With linked markers the evidence
-favored neither method clearly.
-
 For several quantitative traits measured in the same people, pass a complete
 samples-by-traits matrix to `gwas(Y, gt, X, method="bolt-inf")`. Two or more
 columns return a list of results in column order. One column returns a single
@@ -61,6 +55,34 @@ result. Genotype preparation, the spectral basis and REML trace
 probes are shared. Each trait keeps its own convergence check, LOCO solves and
 calibration. `trait_batch_size` controls how many phenotype vectors enter a
 Lanczos pass together (default 8).
+
+## Compared with other programs
+
+The [benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md) ran LDAK-KVIK,
+BOLT-LMM, REGENIE, fastGWA and SAIGE on the same files as mixmogam: 6,144 people built from
+1000 Genomes haplotypes, 25 panels of each kind, four principal components as covariates.
+
+**Table 2. Null χ² and signal at causal variants, polygenic / sparse trait**
+
+| | Mean null χ² | | | Signal relative to LDAK-KVIK | | |
+|---|---|---|---|---|---|---|
+| | Unrelated | Siblings | Admixed | Unrelated | Siblings | Admixed |
+| LDAK-KVIK 7.01 | 1.01 / 1.01 | 1.03 / 1.02 | 0.96 / 0.97 | 1 / 1 | 1 / 1 | 1 / 1 |
+| BOLT-LMM 2.5 | 1.02 / 0.98 | 1.04 / 1.00 | 1.01 / 0.97 | 0.99 / 0.99 | 0.99 / 1.00 | 0.96 / 0.96 |
+| REGENIE 4.1 | 1.01 / 1.01 | 1.00 / 1.01 | 1.01 / 0.99 | 0.95 / 0.79 | 0.94 / 0.79 | 0.92 / 0.76 |
+| fastGWA | – | 1.00 / 1.00 | – | – | 0.89 / 0.74 | – |
+| Linear regression | 1.01 / 1.01 | 1.07 / 1.08 | 0.96 / 0.95 | 0.88 / 0.73 | 0.85 / 0.71 | 0.86 / 0.72 |
+| **HRATT** | 1.02 / 1.01 | 1.00 / 1.01 | 1.01 / 1.00 | 0.98 / 0.96 | 0.95 / 0.95 | 0.95 / 0.93 |
+| **BOLT-style mixture** | 1.03 / 1.04 | 1.05 / 1.05 | 1.01 / 1.03 | 0.99 / 0.99 | 0.98 / 0.99 | 0.95 / 0.96 |
+| **BOLT-style inf** | 1.03 / 1.02 | 1.04 / 1.06 | 1.01 / 1.01 | 0.99 / 0.81 | 0.98 / 0.81 | 0.95 / 0.77 |
+
+A calibrated test has a null χ² of 1. Half-widths of the 95% intervals are 0.01–0.03 for the null χ² and
+0.01–0.02 for the signal. HRATT stayed within 1.00–1.02 throughout and had 2–7% less signal than
+LDAK-KVIK, largely because it cross-fits its scores. `bolt-inf` reproduced BOLT-LMM's infinitesimal
+test (mean χ² within 1%), and `bolt` had the same signal as BOLT-LMM within 1%. When a trait's
+variance differed fourfold between ancestries, every program had too many hits at the rare variants
+of one group and too few at those of the other, and so did mixmogam's defaults.
+`denominator="marker"` corrected this.
 
 ## Install
 
@@ -176,26 +198,19 @@ The [binary test](docs/quickstart.md#sparse-binary-tests) can overreject when
 it relies on an approximation. With covariates, the saddlepoint tail uses
 sample-specific allele frequencies and assumes conditional Hardy-Weinberg equilibrium, so include
 ancestry covariates when weights or case fractions vary with ancestry. Binary
-effects are one-step approximations, not fitted logistic effects. The weighted
-and binary paths are experimental: the
-[first validation](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261005-hratt-weights-binary/README.md)
-passed two of its seven pre-registered criteria. The
-[follow-up](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261006-hratt-followups/README.md)
-re-scored the same panels, traits and samples (regenerated from the first run's seeds; the
-genotype hashes match), plus new Fst 0.05 and principal-component cells, with the revised
-2.0.0.dev6 code, and passed five of its own seven pre-registered criteria.
-With cross-fitted scores, unweighted quantitative effects in these unrelated samples were
-within about 2% of the target slopes when there was no selection on the outcome (-2.0% to
-+0.9%; in-sample scores were 28-34% low on the same cells and 36% low under selection on
-the outcome). Weighted effects were 5.4% low under selection on the outcome (Monte Carlo
-SE 2.1%; weighted least squares was 4.0% low on the same samples), the criterion's one
-failed cell, and 5.5% low at F_ST 0.05 without principal components (Monte Carlo SE
-2.6%, within-population slopes; not a prespecified cell). Binary one-step effects were within about 3% in
-those cells, with Monte Carlo SEs of 4-9%. A one-step log odds ratio approaches e^beta - 1
-for a rare risk allele and a rare outcome, so it overstates larger effects: for a 5% allele
-at 5% prevalence it was 18% above the fitted logistic effect at odds ratio 1.5 and 31% above
-at 2 (review simulations of 16 November, not archived in this repo). Weighted fits took 1.55 times as long as HRATT-HE, against
-a target of 1.3.
+effects are one-step approximations, not fitted logistic effects.
+
+The weighted and binary paths are experimental. In
+[simulations with selection](benchmarks/results/20261228-benchmark-suite/README.md) on covariates,
+outcome or case status they passed five of seven criteria set beforehand. Unweighted quantitative
+effects were within 2% of the target without selection on the outcome (in-sample scores were
+28–34% low). Weighted effects were 5.4% low (Monte Carlo SE 2.1%) under selection on the outcome,
+where weighted least squares was 4.0% low (SE 2.9%), and 7.4% low (SE 2.8%) at F_ST 0.05 without
+principal components. Binary one-step effects were within about 3% (SE 4–9%). A one-step log odds
+ratio approaches e^beta - 1 for a rare risk allele and a rare outcome, so it overstates larger
+effects: for a 5% allele at 5% prevalence it was 18% above the fitted logistic effect at odds
+ratio 1.5 and 31% above at 2 (review simulations of 16 November, not archived in this repo).
+Weighted fits took 1.7 times as long as HRATT-HE, against a target of 1.3.
 
 ### Stage-1 model SNPs (large panels)
 
@@ -266,7 +281,7 @@ for `--model-snps-cache` and `--model-snps-stream-threshold`.
 For relatives, the CLI accepts `--relatedness` with a KING `.kin0` table,
 a sparse GCTA GRM prefix or `auto` (KING-robust, n ≤ 50,000). Python also
 accepts `(i, j, 2 phi)` arrays or a [converted pedigree](docs/quickstart.md#relatives). `"auto"` is meant for
-samples without population structure; no archived benchmark tests it yet. Under structure the 4-SD MAD floor can sit
+samples without population structure; no archived benchmark tests it yet (the suite supplies the pairs). Under structure the 4-SD MAD floor can sit
 above 0.125, or even above full-sib kinship (0.25), and drop those relatives from Phi (the LOCO refit may
 still fire on pre-floor pairs). In that case supply a pedigree or pairs
 (e.g. KING run within ancestry groups) instead of `"auto"`.
@@ -283,10 +298,10 @@ expected null inflation kappa_g (times a covariate factor) instead of applying a
 lambda. Without `relatedness=`, `"auto"` means `"lambda"`: a single structure lambda when the
 structure test finds strong structure, otherwise none. For unweighted quantitative traits,
 `relatedness_correction="gls"` whitens the residual within families and tests it against its
-retrospective variance; in simulated sibships it gave 1.5-2 times kappa_g's QTL chi-square at
-the same null calibration, also when families were ascertained on the trait (review
-simulations, not archived). kappa_g estimates a factor for each LOCO group using
-MASTOR's retrospective variance. The correction has no archived benchmark yet.
+retrospective variance. kappa_g estimates a factor for each LOCO group using
+MASTOR's retrospective variance. In the [suite's](benchmarks/results/20261228-benchmark-suite/README.md)
+panels with full siblings, the mean null χ² was 1.05–1.07 without the pairs and 1.00–1.01 with either
+correction, and `"gls"` gave 2–4% more signal than kappa_g.
 Keep ancestry PCs for population structure and check null calibration on your data.
 Close relatives also make the structure test strong, and PCs
 do not correct them; HRATT's strong-structure warnings say so and point to `relatedness=`. Details and options are in the `hratt`
@@ -377,34 +392,28 @@ median process peak of 477 MiB. [Scan protocol and reader comparison](https://gi
 
 ## Performance
 
-In the December rerun with 2.3.0.dev11, three fits per method on the same
-100,000-sample, 20,000-variant panel gave median wall times of 48 s for
-HRATT-HE, 100 s for LDAK-KVIK and 428 s for BOLT-style inf. Median peak
-process memory was 2.28, 1.16 and 2.65 GiB, respectively. All three found
-the ten simulated causal variants. These timings come from one panel
-and a workstation under varying load.
-[December evidence](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261216-dev11-rerun/README.md)
+Whole scans of 20,000 variants and one trait on an Apple M2 Pro with 16 GiB of memory, one thread per
+program, medians over fresh processes ([archive](benchmarks/results/20261228-benchmark-suite/README.md)):
 
-The November rerun used 2.3.0.dev5 on an Apple M2 Pro. Table 2 summarizes
-three fresh-process fits per method on one simulated 100,000 × 20,000
-founder-block panel. The fits requested one thread. The Accelerate thread
-pool size was unavailable to the measurement tool.
+**Table 3. Wall time, and peak memory at 100,000 people**
 
-**Table 2. Wall time and process peak RSS at 100,000 samples.**
+| People | HRATT-HE | HRATT-REML | BOLT-style inf | Exact | LDAK-KVIK 7.01 |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 2.1 s | 2.2 s | 1.8 s | 2.6 s | 1.7 s |
+| 2,500 | 2.3 s | 2.6 s | 2.5 s | 18.5 s | 1.9 s |
+| 5,000 | 3.0 s | 3.6 s | 4.0 s | 291 s | 3.0 s |
+| 10,000 | 4.2 s | 5.6 s | 7.4 s | – | 5.2 s |
+| 20,000 | 5.8 s | 9.5 s | 16.4 s | – | 10.6 s |
+| 50,000 | 12.8 s | 23 s | 51 s | – | 25 s |
+| 100,000 | 25 s | 48 s | 132 s | – | 48 s |
+| Memory | 2.5 GiB | 3.1 GiB | 3.6 GiB | – | 1.2 GiB |
 
-| Method | Median wall time | Median peak RSS | Observed peaks |
-|---|---:|---:|---:|
-| HRATT-HE | 25.88 s | 2.52 GiB | 2.49–2.54 GiB |
-| BOLT-style inf (mixmogam) | 102.47 s | 3.68 GiB | 3.45–3.72 GiB |
+Equal runs differed by up to 3% at 100,000 people. Without a limit on threads HRATT-HE took 23 s and
+LDAK-KVIK 38 s there. LDAK's Linux build uses Intel's maths library, so its relative speed can differ on Linux.
+`method="auto"` runs the exact scan up to 5,000 samples. When that takes too long, choose `bolt-inf` or `hratt`.
 
-Each method reproduced its own p-values exactly across the repetitions.
-HRATT-REML took 46.92 s and peaked at 3.10 GiB in its single fit at that size.
-On the separate 5,000 × 400,000 panel, peak RSS across the mixed and pure-null
-traits was 2.91–3.05 GiB for HRATT-HE and 2.36–2.38 GiB for BOLT-style inf.
-The dense 2,000 × 100,000 benchmark peaked at 4.21 GiB with float64 input and
-3.86 GiB with float32, including simulation and setup.
-[Full rerun records](https://github.com/bvilhjal/mixmogam/blob/master/benchmarks/results/20261119-dev5-rerun/README.md) ·
-[Research report and memory curve](https://github.com/bvilhjal/mixmogam/blob/master/report/README.md)
+Step 2 alone, from a saved HRATT fit, tested 1,024 PGEN variants in 500,000 people in 0.6 s. Most of them were
+stored as sparse records, which it scores without decoding. With decoding it took 1.7 s.
 
 ## Interpretation and limitations
 
@@ -452,7 +461,7 @@ Cite the software with [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/
 methods you use. Each paper's PMID and lookup URL is in
 [report/references.json](https://github.com/bvilhjal/mixmogam/blob/master/report/references.json).
 
-**Table 3. Method references**
+**Table 4. Method references**
 
 | If you use | Cite |
 |---|---|

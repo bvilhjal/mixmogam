@@ -99,6 +99,14 @@ fits, while the exact path and BOLT-style inf (mixmogam) converged
 `principal_components(..., return_info=True)` reports the
 `explained_variance_ratio`, which shows where the spectrum drops off.
 
+The marker panel is thinned at random and not pruned for LD. In a sample with
+little structure, a component can then follow a haplotype block, such as an
+inversion or the HLA, and remove the signal of the variants in it. In a
+simulated European sample ten default components explained up to 90% of the
+variance of a common variant, and 5% after pruning to r² < 0.1. Prune first, for
+example with PLINK's `--indep-pairwise`, and pass the pruned variants with
+`n_markers=None, solver="randomized"`, or supply external PCs.
+
 Check `extra["cv_converged"]` and `extra["loco_converged"]` before reading any
 HRATT or BOLT-style mixture (mixmogam) statistic. `hratt` always reports both
 (with an LDpred3 stage 1 they are false when a lassosum2 fit stopped above 10x

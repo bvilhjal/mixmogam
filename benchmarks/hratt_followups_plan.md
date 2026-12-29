@@ -156,3 +156,12 @@ built-in exact PCs as in the December exact-PC comparison.
 [Status and uncertainty rules](hratt_weights_binary_plan.md#replay-amendment-28-december-2026)
 apply here too. The permitted in-sample binary control failures remain
 visible in the status table.
+
+## Amendment, 28 December 2026
+
+For the rerun with 2.3.0.dev16 every weighted and binary HRATT fit also gives
+the ablations of [the first protocol](hratt_weights_binary_plan.md) on its own
+residuals: normal tails (`p_normal`), the sandwich variance (`p_hc0`) and the
+model-based logistic variance (`p_model`). They are computed outside the timed
+section and enter no criterion. The first protocol is not rerun separately,
+since its panels are these.

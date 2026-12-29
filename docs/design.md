@@ -46,11 +46,11 @@ with the departures listed below; it is not LDAK-KVIK.
 A kinship models covariance. It does not remove a systematic environmental
 mean along an ancestry axis, which needs explicit covariates (`X`) such as the
 top principal components (`mixmogam.pca`, or `--pcs` on the command line). In
-the historical S2 stress test (two demes, F_ST 0.02, an environment on deme
-carrying 50% of the variance; Section S4.3 of the report's supplement), exact LOCO gave an all-variant
-lambda_GC of 1.27, and QTL-free SNPs in the top 1% of environmental loading had
-mean chi2 2.27; with PC1 these fell to 1.11 and 1.13. Non-LOCO's 0.98 there is the same offset hidden by proximal-contamination
-deflation.
+a [stress test](../benchmarks/results/20261003T122520Z-sim-study/NOTES.md) with two
+demes at F_ST 0.02 and an environment that carried 50% of the variance, exact LOCO gave an
+all-variant lambda_GC of 1.27, and QTL-free SNPs in the top 1% of environmental loading had
+mean chi2 2.27. With PC1 these fell to 1.11 and 1.13. Non-LOCO's 0.98 there is the same
+offset hidden by proximal-contamination deflation.
 
 ## Exact engine
 
@@ -387,10 +387,9 @@ individuals and can split families. Cross-fitting therefore reduces
 self-prediction without making scores independent of held-out outcomes. In the
 pilots, it reduced effect attenuation and extreme null offsets.
 
-The [paired comparison](../report/mixmogam_supplement.pdf) gives the effects
-with and without outcome selection in Table S18. Under outcome selection
-(S3) unweighted HRATT was 8.2% low and weighted HRATT was 5.4% low
-(MCSE 2.1), failing criterion F1.
+The [supplement](../report/mixmogam_supplement.pdf) gives the effects with and
+without outcome selection. Under outcome selection (S3) unweighted HRATT was
+8.2% low and weighted HRATT 5.4% low (MCSE 2.1), failing criterion F1.
 The REML median of 0.10 (up to 1.0) is archived in
 `20261005-hratt-weights-binary` (`null_binary0.01_S0`, `hratt-bin.extra.h2`,
 28 replicates, in-sample scores), as are the 2 separation failures.
@@ -535,30 +534,25 @@ Plausibly new:
   (dropping a group's share of a genome-wide fit) and refitting each group.
   LDAK-KVIK switches other parts of its procedure on the same test.
 
-Only the first has a committed ablation; it shows that, in unrelated samples,
-cross-fitting is an alternative to LDAK-KVIK's effect calibration (with
-relatives only when the folds keep families whole, above):
+The [suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md)
+compares HRATT with LDAK-KVIK on the same panels and has ablations of 1, 6 and 7:
 
-1. Done (`benchmarks/results/20261006-hratt-followups/`, replicated in
-   `20261008-hratt-followups-builtin-pcs/`): against in-sample scores
-   (`loco_folds=1`, which is HRATT without LDAK-KVIK's effect calibration,
-   not LDAK-KVIK) on identical samples, cross-fitting reduced the
-   attenuation of unweighted HRATT (in-sample -28% to -34%, cross-fitted
-   -2.0% to +0.9% without selection on the outcome; -36% and -8.2% with it;
-   -31.8% and -0.6% on 8 October). The mean paired QTL χ² ratio was
-   0.999–1.009 (1.003, MCSE 0.004 on 8 October). Some threshold decisions
-   changed. Cross-fitting took 1.08–1.11 times as long as in-sample fitting.
-   Weighted HRATT stayed 5.4% low under selection on the
-   outcome. No improvement over LDAK-KVIK, which adds its own effect
-   calibration, is claimed or tested here.
+1. Cross-fitting against in-sample scores (`loco_folds=1`). It removes the
+   attenuation of effects (own-chromosome slopes 0.99–1.00 against 0.81–0.85) and costs
+   0.02–0.04 of the signal where N·h²/M is 0.9, of which ten folds recover 0.01–0.02. Where
+   N·h²/M was 0.13 it cost nothing (paired QTL χ² ratio 0.999–1.009). LDAK-KVIK's effect
+   calibration reaches the same slopes (0.99–1.00) and keeps the signal, so in these
+   data cross-fitting is an alternative to that calibration and not an improvement on it.
+2. Per-group kappa against `"gls"` with known siblings: the same null
+   χ² (1.00 and 1.01), and 2–4% more signal for `"gls"`.
+3. The spectral against the constant denominator without PCs in admixed samples: null variants in the
+   fifth most correlated with ancestry had χ² 1.01 times those in the lowest fifth with
+   `bolt-inf` and the spectral denominator, and 0.87–0.88 with one constant.
 
 Ablations needed before any of the rest is claimed as an improvement (each
 with null-chromosome calibration, power at matched error rates, the
-effect-size slope and replicate seeds). None of 2, 5, 6 or 8 has committed
-results; 4 and 7 have partial evidence only (HE against REML h2 and lambda_GC
-on two fixed panels, one replicate each, `20261006-kvik-he-dev6`; the
-constant denominator's 1.11 to 0.93 chi2 gradient removed by the spectral
-one in one n = 1,500 sample, `20261003T120104Z-sim-study/NOTES.md`):
+effect-size slope and replicate seeds). HE and REML gave the same calibration and
+signal within 0.01 in the suite; the others have no committed results:
 
 2. fixed offset (coefficient one) against the fitted slope, with and without
    the [0, 1] clip;
@@ -714,14 +708,13 @@ value.
 Two departures from common practice follow from pilots
 (`benchmarks/hratt_weights_binary_plan.md`). The Huber-White sandwich sum
 a^2 Z^2 of weighted GWAS replaces each genotype's variance by its own square;
-under selection on the outcome a few samples carry the score. In the pilot it
-was inflated 17-fold at 1e-3 for MAF 1-5%; in the prespecified validation's S3
-cell it rejected 12 times too often at 1e-3 for MAF 1-5% (26 times at 1e-4 for
-MAF >= 1%; [archive](../benchmarks/results/20261005-hratt-weights-binary/README.md)).
+under selection on the outcome a few samples carry the score. There it
+rejected 17 times too often at 1e-3 for MAF 1-5% and 37 times at 1e-4 for
+MAF >= 1% ([suite](../benchmarks/results/20261228-benchmark-suite/README.md)).
 The model-based logistic
 variance sum mu (1 - mu) g~^2 trusts fitted probabilities that an in-sample
-LOCO offset overfits when cases are few (lambda_GC 0.55 with HRATT's offsets
-and 50 cases in 5,000).
+LOCO offset overfits when cases are few (lambda_GC 0.55 in the pilot with 50
+cases in 5,000). With cross-fitted offsets its lambda_GC was 1.00-1.02 in the suite.
 
 Quantitative effects are weighted least-squares slopes of the LOCO residual,
 multiplied by lambda under strong structure as LDAK-KVIK's step 2 reports
@@ -748,10 +741,10 @@ alpha/2 per tail, which discrete scores can undershoot. The
 (`benchmarks/hratt_weights_binary_plan.md`) found low-frequency tails
 5.75-fold at 1e-3 at Fst 0.05 when the weights depended on ancestry, and
 effects 32% attenuated by in-sample LOCO scores. The conditional-binomial
-tails, rho_j and cross-fitting were designed to fix those; the prespecified
-[follow-up](../benchmarks/results/20261006-hratt-followups/README.md) passed five
-of seven criteria, failing on weighted effects under selection on the outcome
-(5.4% low) and on weighted run time (1.55 times HRATT-HE against a 1.3 target).
+tails, rho_j and cross-fitting were designed to fix those. In the
+[suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md) they passed five
+of seven prespecified criteria, failing on weighted effects under selection on the outcome
+(5.4% low) and on weighted run time (1.7 times HRATT-HE against a 1.3 target).
 
 ### Step 2 apart from step 1
 
@@ -1136,7 +1129,7 @@ truncated scans warn and large-n association uses the two-step statistics:
 ## Measured resources
 
 Timings are in the
-[evidence bundle](../benchmarks/results/20261029-report-evidence/README.md)
+[benchmark suite](../benchmarks/results/20261228-benchmark-suite/README.md)
 and the report. From 50,000 samples the variational sweep threads its
 genotype products for any number of model columns; four threads then speed
 the five-fold cross-fit up 1.4-1.5-fold on the 50,000 x 20,000 HAPNEST panels

@@ -1,0 +1,101 @@
+panel,design,trait,program,value,ci_low,ci_high
+a,unrelated,polygenic,LDAK-KVIK,1.0089,0.99015,1.0277
+a,unrelated,sparse,LDAK-KVIK,1.0077,0.98472,1.0308
+a,unrelated,polygenic,BOLT-LMM,1.0207,1.0017,1.0396
+a,unrelated,sparse,BOLT-LMM,0.97637,0.95,1.0027
+a,unrelated,polygenic,BOLT-LMM inf,1.0213,1.0025,1.0401
+a,unrelated,sparse,BOLT-LMM inf,1.0133,0.9916,1.0349
+a,unrelated,polygenic,REGENIE,1.0099,0.99004,1.0298
+a,unrelated,sparse,REGENIE,1.0085,0.98832,1.0288
+a,unrelated,polygenic,Linear regression,1.0085,0.98657,1.0305
+a,unrelated,sparse,Linear regression,1.0073,0.99157,1.023
+a,unrelated,polygenic,HRATT,1.0163,0.99666,1.0359
+a,unrelated,sparse,HRATT,1.0061,0.98375,1.0285
+a,unrelated,polygenic,BOLT-style mixture,1.0251,1.0049,1.0453
+a,unrelated,sparse,BOLT-style mixture,1.0363,1.0078,1.0648
+a,unrelated,polygenic,BOLT-style inf,1.0261,1.0062,1.046
+a,unrelated,sparse,BOLT-style inf,1.023,1.0007,1.0453
+b,unrelated,polygenic,LDAK-KVIK,1,1,1
+b,unrelated,sparse,LDAK-KVIK,1,1,1
+b,unrelated,polygenic,BOLT-LMM,0.99472,0.98891,1.0006
+b,unrelated,sparse,BOLT-LMM,0.99376,0.98906,0.9985
+b,unrelated,polygenic,BOLT-LMM inf,0.99289,0.98644,0.99937
+b,unrelated,sparse,BOLT-LMM inf,0.81578,0.80121,0.83061
+b,unrelated,polygenic,REGENIE,0.95345,0.93783,0.96933
+b,unrelated,sparse,REGENIE,0.7871,0.77349,0.80095
+b,unrelated,polygenic,Linear regression,0.88336,0.86314,0.90405
+b,unrelated,sparse,Linear regression,0.72552,0.71158,0.73972
+b,unrelated,polygenic,HRATT,0.97982,0.97145,0.98827
+b,unrelated,sparse,HRATT,0.96105,0.95473,0.96742
+b,unrelated,polygenic,BOLT-style mixture,0.98881,0.98031,0.99738
+b,unrelated,sparse,BOLT-style mixture,0.99116,0.98606,0.99629
+b,unrelated,polygenic,BOLT-style inf,0.9872,0.97801,0.99648
+b,unrelated,sparse,BOLT-style inf,0.80815,0.7938,0.82276
+a,siblings,polygenic,LDAK-KVIK,1.0308,1.0108,1.0509
+a,siblings,sparse,LDAK-KVIK,1.0184,1.0038,1.0329
+a,siblings,polygenic,BOLT-LMM,1.0357,1.0154,1.056
+a,siblings,sparse,BOLT-LMM,1.0034,0.98721,1.0196
+a,siblings,polygenic,BOLT-LMM inf,1.039,1.0188,1.0592
+a,siblings,sparse,BOLT-LMM inf,1.0509,1.0322,1.0696
+a,siblings,polygenic,REGENIE,0.99732,0.97899,1.0156
+a,siblings,sparse,REGENIE,1.0065,0.99115,1.0218
+a,siblings,polygenic,fastGWA,0.99591,0.97944,1.0124
+a,siblings,sparse,fastGWA,1.0046,0.98662,1.0225
+a,siblings,polygenic,Linear regression,1.0717,1.0538,1.0897
+a,siblings,sparse,Linear regression,1.0843,1.064,1.1046
+a,siblings,polygenic,HRATT,1.0013,0.98239,1.0203
+a,siblings,sparse,HRATT,1.0065,0.99035,1.0226
+a,siblings,polygenic,BOLT-style mixture,1.0464,1.0252,1.0675
+a,siblings,sparse,BOLT-style mixture,1.0524,1.0282,1.0766
+a,siblings,polygenic,BOLT-style inf,1.0438,1.0233,1.0642
+a,siblings,sparse,BOLT-style inf,1.0553,1.0363,1.0743
+b,siblings,polygenic,LDAK-KVIK,1,1,1
+b,siblings,sparse,LDAK-KVIK,1,1,1
+b,siblings,polygenic,BOLT-LMM,0.98856,0.98364,0.9935
+b,siblings,sparse,BOLT-LMM,0.99627,0.99039,1.0022
+b,siblings,polygenic,BOLT-LMM inf,0.98701,0.98065,0.99342
+b,siblings,sparse,BOLT-LMM inf,0.81793,0.79912,0.83718
+b,siblings,polygenic,REGENIE,0.94025,0.92621,0.95451
+b,siblings,sparse,REGENIE,0.79308,0.77558,0.81097
+b,siblings,polygenic,fastGWA,0.88599,0.86354,0.90903
+b,siblings,sparse,fastGWA,0.73684,0.71755,0.75666
+b,siblings,polygenic,Linear regression,0.85246,0.83187,0.87357
+b,siblings,sparse,Linear regression,0.71229,0.69607,0.72889
+b,siblings,polygenic,HRATT,0.95338,0.94433,0.96252
+b,siblings,sparse,HRATT,0.95265,0.94271,0.9627
+b,siblings,polygenic,BOLT-style mixture,0.98121,0.97323,0.98925
+b,siblings,sparse,BOLT-style mixture,0.99306,0.98711,0.99905
+b,siblings,polygenic,BOLT-style inf,0.98065,0.97237,0.98901
+b,siblings,sparse,BOLT-style inf,0.8142,0.79483,0.83403
+a,admixed,polygenic,LDAK-KVIK,0.96095,0.94936,0.97253
+a,admixed,sparse,LDAK-KVIK,0.97327,0.95355,0.99299
+a,admixed,polygenic,BOLT-LMM,1.0063,0.99299,1.0196
+a,admixed,sparse,BOLT-LMM,0.96512,0.94524,0.985
+a,admixed,polygenic,BOLT-LMM inf,1.0076,0.99389,1.0213
+a,admixed,sparse,BOLT-LMM inf,0.99991,0.98145,1.0184
+a,admixed,polygenic,REGENIE,1.0051,0.99361,1.0165
+a,admixed,sparse,REGENIE,0.99321,0.97354,1.0129
+a,admixed,polygenic,Linear regression,0.96457,0.95132,0.97782
+a,admixed,sparse,Linear regression,0.95214,0.93483,0.96945
+a,admixed,polygenic,HRATT,1.0064,0.99397,1.0188
+a,admixed,sparse,HRATT,1.0031,0.98399,1.0223
+a,admixed,polygenic,BOLT-style mixture,1.0148,1.0012,1.0284
+a,admixed,sparse,BOLT-style mixture,1.034,1.0105,1.0574
+a,admixed,polygenic,BOLT-style inf,1.0136,0.99968,1.0275
+a,admixed,sparse,BOLT-style inf,1.0051,0.98574,1.0244
+b,admixed,polygenic,LDAK-KVIK,1,1,1
+b,admixed,sparse,LDAK-KVIK,1,1,1
+b,admixed,polygenic,BOLT-LMM,0.96376,0.95766,0.9699
+b,admixed,sparse,BOLT-LMM,0.96223,0.95828,0.9662
+b,admixed,polygenic,BOLT-LMM inf,0.95834,0.9526,0.96412
+b,admixed,sparse,BOLT-LMM inf,0.78557,0.77354,0.7978
+b,admixed,polygenic,REGENIE,0.92232,0.90638,0.93854
+b,admixed,sparse,REGENIE,0.76256,0.75044,0.77487
+b,admixed,polygenic,Linear regression,0.8629,0.84292,0.88335
+b,admixed,sparse,Linear regression,0.71829,0.70347,0.73342
+b,admixed,polygenic,HRATT,0.9486,0.94108,0.95618
+b,admixed,sparse,HRATT,0.93036,0.92488,0.93588
+b,admixed,polygenic,BOLT-style mixture,0.94892,0.93844,0.95952
+b,admixed,sparse,BOLT-style mixture,0.9573,0.95284,0.96177
+b,admixed,polygenic,BOLT-style inf,0.94557,0.93495,0.9563
+b,admixed,sparse,BOLT-style inf,0.77358,0.76169,0.78565

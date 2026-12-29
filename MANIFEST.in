@@ -2,12 +2,10 @@ include CHANGELOG.md
 include CITATION.cff
 # The source distribution includes tests that import the benchmark drivers.
 include benchmarks/*.py
-include benchmarks/results/20261119-scalability/README.md
-include benchmarks/results/20261119-scalability/measurements.json
-include benchmarks/results/20261119-scalability/timing_sources.zip
-recursive-include benchmarks/results/20261119-dev5-rerun *.md *.json *.csv *.tsv *.txt *.py
-recursive-include benchmarks/results/20261216-dev11-rerun *.md *.json *.csv *.log
+# The archives behind the numbers in the paper.
 recursive-include benchmarks/results/20261220-dev13-checks *.md *.json *.csv *.py
+recursive-include benchmarks/results/20261228-benchmark-suite *.md *.json *.csv *.gz *.py
+recursive-include benchmarks/results/20261228-rank-normal *.md *.json *.csv *.gz *.py
 include benchmarks/efficiency_followup_plan.md
 recursive-include tests *.py
 include tests/data/hm3_fixture.tsv

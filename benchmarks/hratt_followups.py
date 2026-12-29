@@ -2,6 +2,8 @@
 """HRATT follow-ups: cross-fitted LOCO scores, covariate-specific genotype
 variances, binary null fits with fitted score coefficients, and doubled
 saddlepoint tails; see the frozen plan (hratt_followups_plan.md).
+Since 28 December 2026 each case also has the tail and variance ablations of
+hratt_weights_binary.py. Finished cases are kept, so an interrupted run resumes.
 
     python benchmarks/hratt_followups.py --out RUN [--pilot] [--max-load 6]
     python benchmarks/hratt_followups.py --out RUN --scenarios S4
@@ -20,8 +22,10 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import shutil
 import sys
 import time
+from unittest.mock import patch
 
 import numpy as np
 from scipy import stats
@@ -125,9 +129,9 @@ def write_case(case, pop, tr, cell, rep, index, weights, args, log_or=None, with
 
 def worker(case, methods):
     """All local methods of a case in one process, each call timed (with
-    its saddlepoint time separately); the doubled-tail ablation is computed
+    its saddlepoint time separately); the ablations are computed
     outside the timings. A method that fails is recorded, not fatal."""
-    from mixmogam import gwas, twostep
+    from mixmogam import _binary, gwas, twostep
     from mixmogam.io.plink import read_plink
     config = json.loads((case / "case.json").read_text())
     gt = read_plink(str(case / "geno"))
@@ -139,7 +143,17 @@ def worker(case, methods):
     clock = {"spa": 0.0, "ablation": 0.0, "paused": False}
     kept = {}
     spa, tails = twostep._genotype_spa, twostep._genotype_tails
-    probabilities, ratio = twostep._allele_probabilities, twostep._ancestry_ratio
+    score_pass, retro_stats = _binary.score_pass, twostep._retro_stats
+
+    def kept_pass(*a, **k):
+        kept["scores"] = score_pass(*a, **k)
+        return kept["scores"]
+
+    def kept_stats(st, W, retrospective=False, **k):
+        out = retro_stats(st, W, retrospective=retrospective, **k)
+        if retrospective:
+            kept["stats"] = (st, W, out)
+        return out
 
     def pooled(cu, zz, Q, mean, sd):
         # Every sample at the pooled allele frequency: rho_j = 1 and pooled
@@ -170,16 +184,14 @@ def worker(case, methods):
             clock["ablation"] += time.perf_counter() - t
         return out
 
-    twostep._genotype_spa = timed_spa
-    twostep._genotype_tails = with_doubled
-    record = {}
-    for method in methods:
+    def run(method):
         clock.update(spa=0.0, ablation=0.0)
         kept.clear()
-        twostep._allele_probabilities = pooled if method.endswith("-pooled") else probabilities
-        twostep._ancestry_ratio = pooled_ratio if method.endswith("-pooled") else ratio
-        t = time.perf_counter()
-        try:
+        replaced = dict(_genotype_spa=timed_spa, _genotype_tails=with_doubled, _retro_stats=kept_stats)
+        if method.endswith("-pooled"):
+            replaced.update(_allele_probabilities=pooled, _ancestry_ratio=pooled_ratio)
+        with patch.multiple(twostep, **replaced), patch.object(_binary, "score_pass", kept_pass):
+            t = time.perf_counter()
             if method in ("logistic", "logistic-w"):
                 st = twostep._setup(y, gt, X, 25, 4096, trait="binary",
                                     sample_weights=w if method == "logistic-w" else None)
@@ -198,20 +210,25 @@ def worker(case, methods):
                 if method.startswith(("hratt-w", "hratt-bin-w")):
                     options["sample_weights"] = w
                 res = gwas(y, gt, X=X, method="hratt", **options)
-        except Exception as exc:  # recorded per method
-            record[method] = {"error": f"{type(exc).__name__}: {exc}"}
-            continue
-        seconds = time.perf_counter() - t - clock["ablation"]
+            seconds = time.perf_counter() - t - clock["ablation"]
         arrays = {"p": res.p, "beta": res.beta, "variant_ids": res.variant_ids.astype(str)}
         if "p_doubled" in kept and not method.endswith("-pooled"):
             arrays["p_doubled"] = kept["p_doubled"]
+        if method == "hratt-w":
+            arrays |= hb.weighted_variants(*kept["stats"], res.extra["lambda"])
+        elif method in ("hratt-bin", "hratt-bin-w"):
+            arrays |= hb.binary_variants(res, kept["scores"], weighted=method == "hratt-bin-w")
         np.savez_compressed(case / f"{method}.npz", **arrays)
-        record[method] = {"seconds": seconds, "spa_seconds": clock["spa"],
-                          "extra": {k: v for k, v in res.extra.items()
-                                    if k not in ("alpha_scores", "cv_grid", "cv_mse",
-                                                 "calibration_ratios", "loco_groups")}}
-    twostep._allele_probabilities, twostep._ancestry_ratio = probabilities, ratio
-    twostep._genotype_spa, twostep._genotype_tails = spa, tails
+        return {"seconds": seconds, "spa_seconds": clock["spa"],
+                "extra": {k: v for k, v in res.extra.items()
+                          if k not in ("alpha_scores", "cv_grid", "cv_mse", "calibration_ratios", "loco_groups")}}
+
+    record = {}
+    for method in methods:
+        try:
+            record[method] = run(method)
+        except Exception as exc:  # recorded per method
+            record[method] = {"error": f"{type(exc).__name__}: {exc}"}
     save_json(case / "local.diagnostics.json", record)
 
 
@@ -225,9 +242,10 @@ def run_case(case, cell, args):
     try:
         status["local"] = hb.measured([sys.executable, str(Path(__file__).resolve()), "--worker",
                                        str(case), "--methods", *local], case, "local", args)
-        status["ok"] = True
+        summary = summarize_case(case)
+        status.update(ok=True, failed_methods=sorted(summary["failed_methods"]))
+        save_json(case / "summary.json", summary)
         save_json(case / "status.json", status)
-        save_json(case / "summary.json", summarize_case(case))
     except Exception as exc:  # retained as a failed case, never as p = 1
         status.update(ok=False, error=f"{type(exc).__name__}: {exc}")
         save_json(case / "status.json", status)
@@ -265,7 +283,7 @@ def summarize_case(case):
         data = np.load(case / f"{method}.npz")
         entry = {"rep": config["rep"], "variants": {}, "seconds": rec["seconds"],
                  "spa_seconds": rec["spa_seconds"], "extra": rec["extra"]}
-        for name in ("p", "p_doubled"):
+        for name in ("p", "p_doubled", "p_normal", "p_hc0", "p_model"):
             if name not in data.files:
                 continue
             p = data[name]
@@ -446,10 +464,11 @@ def evaluate(cells, rows):
 def run_panel(rep, fst, args):
     """One population and its cells: every case is written while the
     population is in memory, which is then released before the methods run.
-    Returns the number of failed cases."""
-    out = Path(args.out)
+    Returns the number of cases with a failed method."""
+    panel = Path(args.out) / f"fst{fst:g}_rep{rep:02d}"
     cells = [c for c in CELLS if c[0] == fst and (c[1] == "null" or rep <= args.mixed_reps)
-             and (not args.scenarios or c[4] in args.scenarios)]
+             and (not args.scenarios or c[4] in args.scenarios)
+             and not (panel / hb.case_name(c) / "status.json").exists()]
     if not cells:
         return 0
     t = time.perf_counter()
@@ -468,12 +487,12 @@ def run_panel(rep, fst, args):
               if any(c[1:3] == ("mixed", "binary") for c in cells) else None)
     within = (within_population_slopes(pop, tr)
               if any(c[1:3] == ("mixed", "quantitative") for c in cells) else None)
-    panel = out / f"fst{fst:g}_rep{rep:02d}"
-    panel.mkdir()
+    panel.mkdir(exist_ok=True)
     cases = []
     for cell in cells:
         index, weights = samples[cell[:5]]
         case = panel / hb.case_name(cell)
+        shutil.rmtree(case, ignore_errors=True)  # an interrupted case
         write_case(case, pop, tr, cell, rep, index, weights, args,
                    log_or=log_or if cell[1:3] == ("mixed", "binary") else None,
                    within=within if cell[1:3] == ("mixed", "quantitative") else None)
@@ -487,8 +506,9 @@ def run_panel(rep, fst, args):
     failures = 0
     for case, cell in cases:
         status = run_case(case, cell, args)
-        failures += not status["ok"]
-        print(f"{panel.name}/{case.name}: {'ok' if status['ok'] else 'FAILED ' + status['error']}"
+        failed = [status["error"]] if not status["ok"] else status["failed_methods"]
+        failures += bool(failed)
+        print(f"{panel.name}/{case.name}: {'FAILED ' + ', '.join(failed) if failed else 'ok'}"
               f" ({status.get('local', {}).get('wall_seconds', float('nan')):.1f}s local)", flush=True)
     return failures
 
@@ -530,8 +550,9 @@ def main():
         args.null_reps = args.mixed_reps = 1
     out = args.out.resolve()
     args.out = str(out)
-    out.mkdir(parents=True, exist_ok=False)
-    hb.archive_sources(out, args, followups=True)
+    if not (out / "environment.json").exists():
+        out.mkdir(parents=True, exist_ok=False)
+        hb.archive_sources(out, args, followups=True)
     panels = [(rep, fst) for rep in range(1, args.null_reps + 1)
               for fst in sorted({c[0] for c in CELLS if not args.scenarios or c[4] in args.scenarios})]
     if args.jobs > 1:

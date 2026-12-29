@@ -47,7 +47,7 @@
 \large Mixed-model association under population structure:\\
 per-variant calibration and a cross-fitted two-step test in mixmogam}
 \author{mixmogam contributors}
-\date{28 December 2026}
+\date{29 December 2026}
 
 % After the macros: the other document's captions use them.
 \externaldocument[M-]{mixmogam_report}[mixmogam_report.pdf]
@@ -140,7 +140,7 @@ as a variance estimate.
 LOCO matrices can be formed by subtracting group-specific cross-products
 from the genome-wide sum. The dense implementation refits variance
 components for each group by Cholesky factorization
-(Section~\ref{sec:dev5-methods}). The current solver searches 21 grid
+(Section~\ref{sec:dev5-methods}). The solver searches 21 grid
 points over $\log\delta\in[-10,10]$ and refines candidate peaks by
 Brent's method. A narrow peak can fall between grid points. The
 streaming infinitesimal path uses one global fit and group-specific solves. These are distinct
@@ -247,11 +247,11 @@ without variance after covariates has no LD score and adds nothing to its
 neighbours'. The jackknife blocks keep each position whole. The current
 implementation warns and returns the infinitesimal test if calibration
 fails. Both branches report infinitesimal effects and standard errors.
-In 2.3.0.dev13 each training fold fits the covariate effects on the
+Each training fold fits the covariate effects on the
 phenotype and genotypes and checks convergence separately. The folds
 share genotype standardization and the full-sample REML fit. The
 prediction criterion thus serves internal tuning. Unweighted LD scores
-now use the residual dimension $n-\operatorname{rank}(\X)$.
+use the residual dimension $n-\operatorname{rank}(\X)$.
 
 \subsection{Numerical implementation and ancillary inference}
 \label{sec:numerical}
@@ -268,13 +268,10 @@ byte, or a quarter byte, per genotype.
 Conjugate gradients supplies covariance solves, and stochastic Lanczos
 quadrature \citep{ubaru2017} estimates likelihood terms for large samples. Both introduce
 numerical approximations beyond the statistical model. Association
-solves now reject nonconvergence, judged on a residual recomputed in
+solves reject nonconvergence, judged on a residual recomputed in
 float64 at the end: a float32 operator lets the recurrence drift from it,
 and columns that miss the tolerance restart from their iterate. Variational fits expose incomplete
 convergence, and fit caches respect their options and model ownership.
-The review also removed an unnecessary LOCO-group axis from temporary
-products; Section~\ref{sec:computation} reports the measured allocation
-change with its scope.
 
 Several adjacent routines need equally explicit contracts. In the genetic
 BLUP (Equation~\eqref{eq:blup}) the genetic scale cancels and must not be
@@ -327,8 +324,7 @@ memory.
 Coordinate sweeps parallelize independent candidate models and LOCO
 fits while preserving the Gauss--Seidel marker order within each model.
 In multi-model fits from 50,000 samples, residual matrix products also
-use an output-row partition and a pool capped at four workers; 2.0.0.dev6
-also required six models (Section~\ref{sec:20k-results}). Each output
+use an output-row partition and a pool capped at four workers. Each output
 entry retains its complete marker reduction; there is no shared writable
 sum across workers. Detected BLAS pools are temporarily limited to one,
 and thread settings and workers are restored on exit. Apple Accelerate
@@ -339,12 +335,9 @@ still change floating-point rounding.
 \subsection{Computing the same estimators with less work}
 \label{sec:dev5-methods}
 
-The changes below, introduced in 2.0.0.dev5, compute the quantities of the
-preceding subsections with less work and leave the models and estimators
-unchanged. Three of them do change results. Two-step fits draw different trace probes and calibration
-markers for a given seed. The Lanczos defaults trade quadrature steps for
-probes. MLMM forward scans default to float32.
-Section~\ref{sec:dev5-results} reports the measured effects.
+This section describes how the quantities of the preceding subsections are
+computed with little work. Table~\ref{tab:slq} checks the Lanczos defaults
+against dense REML.
 
 \paragraph{Exact LOCO REML by Cholesky factorization.}
 Equation~\eqref{eq:reml} needs $\log|\Hm|$, $\log|\X^\top\Hm^{-1}\X|$
@@ -353,9 +346,8 @@ $\Hm=\mathbf L\mathbf L^\top$, $\log|\Hm|=2\sum_i\log L_{ii}$, and a
 least-squares fit of $\mathbf L^{-1}\y$ on $\mathbf L^{-1}\X$ supplies
 the other two terms. A likelihood evaluation is therefore one
 factorization, about $n^3/3$ operations in a parallel BLAS-3 kernel.
-The eigendecomposition it replaces used about 1.2 cores of the test
-machine: at $n=4{,}000$ it took 6.4 seconds against 0.12 seconds for
-a factorization. The search over $\log\delta$ keeps the EMMA grid
+On the test machine an eigendecomposition at $n=4{,}000$ took 6.4 seconds and
+a factorization 0.12 seconds. The search over $\log\delta$ keeps the EMMA grid
 limits $[-10,10]$. Every group runs the same 21-point grid, and bounded
 Brent refinement resolves each detected peak, including competing
 boundaries, to an absolute $10^{-5}$ in $\log\delta$, so a group's fit does
@@ -376,8 +368,7 @@ is computed anyway, as in non-LOCO scans and MLMM,
 $\mathbf W=(\Lambda+\delta\I)^{-1/2}\U^\top$ takes one matrix product per
 block, against two for the symmetric root
 $\U(\Lambda+\delta\I)^{-1/2}\U^\top$. Permutation routines permute sample
-entries and keep the symmetric root, so a seed reproduces its earlier
-results. MLMM refits $\delta$ as cofactors enter, but $\U$ stays fixed.
+entries and keep the symmetric root. MLMM refits $\delta$ as cofactors enter, but $\U$ stays fixed.
 The rotated genotypes $\U^\top\mathbf Z$ are therefore formed once,
 within a memory budget. Each forward scan then rescales them and removes
 the cofactor directions: $O(nMq)$ operations for $q$ cofactors rather
@@ -394,8 +385,7 @@ Quadrature error falls quickly with $s$ for these smooth functions of a
 positive definite operator, whereas probe error falls only as $N^{-1/2}$.
 On the test machine, a pass cost nearly the same for 1 and 64 columns,
 because decoding and memory traffic dominate. The defaults are therefore
-$s=24$ and $N=48$ (96 and 12 before 2.0.0.dev5): a quarter of the
-passes and four times the probes. Here 24 is the
+$s=24$ and $N=48$. Here 24 is the
 cap of an adaptive stop controlled by \code{slq\_tol}, so fewer steps may
 be used. A probe reduced to rounding noise by covariate projection
 contributes zero and still counts in the average.
@@ -407,23 +397,15 @@ $\mathbf S\K\mathbf S$, with $\mathbf S=\I-\mathbf Q\mathbf Q^\top$ for an
 orthonormal covariate basis $\mathbf Q$. In the BOLT-style paths, and in
 HRATT under strong structure, one randomized subspace iteration of width
 128 supplies both the REML deflation and the 64-pair conjugate-gradient
-preconditioner; previously each ran its own passes. The infinitesimal
+preconditioner. The infinitesimal
 calibration of Section~\ref{M-sec:spectral} uses random markers whose
 retrospective statistic is below 5. That statistic depends on residuals
 that do not yet exist when their solves start. Polymorphic candidates are
 therefore drawn in random order beforehand, with 25\% oversampling, and
 solved in the residuals' batched conjugate-gradient run. The first
 $n_{\mathrm{cal}}$ that qualify are kept, and a short second solve covers
-any shortfall. This rejection sampling still selects a uniformly random
-subset of the qualifying markers, but a given seed selects different
-markers than before.
-
-\paragraph{Streamed genotypes.}
-With its float cache disabled, 2.0.0.dev5 rebuilt standardized, projected
-blocks from int8 calls through per-variant value tables, matching the
-cached blocks bit for bit; Section~\ref{sec:streaming-methods} describes
-the current streaming. With Numba, dense relationship
-matrices also standardize each genotype block in one compiled pass.
+any shortfall. This rejection sampling selects a uniformly random
+subset of the qualifying markers.
 
 \subsection{Genotype streaming without per-marker projection}
 \label{sec:streaming-methods}
@@ -458,18 +440,15 @@ rank-$q$ correction,
  \label{eq:rank-q}
 \end{equation}
 Calls are stored two bits each, as PLINK BED rows, in memory or
-memory-mapped, and decoded directly (commit e4089d8, which also removed an
-optional float cache that in commit 12aa504 held the same unprojected
-values, with bit-identical cached and streamed fits); preparation takes each marker's mean and variance from exact
+memory-mapped, and decoded directly. Preparation takes each marker's mean and variance from exact
 call counts, so int8 and two-bit storage, every layout and every thread
 count prepare identical values. Decoding follows the storage order: on
 one core of the test machine it costs about 0.2 ns per genotype from
 two-bit calls, 0.26 ns from marker-major int8 calls and 0.7 ns from
 sample-major arrays.
-At commit e4089d8, one-pass consumers targeted 16~MiB slices, which fit
-in cache at 10,000 samples. A 256-marker minimum subject to a 512~MiB
-ceiling amortized the per-slice $n\times c$ accumulation. The current
-code caps that minimum at 64~MiB, allowing at least one marker.
+One-pass consumers target 16~MiB slices, which fit in cache at 10,000
+samples. A minimum of 256 markers, capped at 64~MiB, amortizes the per-slice
+$n\times c$ accumulation.
 Slices and the 128-marker variational subblocks reuse their
 buffers: a fresh allocation per block faulted in every page and doubled
 the decoding time.
@@ -608,29 +587,21 @@ trait, against 1.01--1.04 for Equation~\eqref{eq:retro-variance}.
 \subsection{Cross-fitted scores and covariate-specific genotype distributions}
 \label{sec:crossfit}
 
-The validation of Section~\ref{sec:weights-binary-results} found three
-faults. HRATT's effects were attenuated, rare binary outcomes broke the
-per-group null fits, and weights that depend on ancestry inflated
-low-frequency tails. The changes below address them.
-Section~\ref{sec:followup-results} reports the prespecified validation of
-these changes; the figures quoted here come from prototypes.
+LOCO scores fitted in sample attenuate effects and can break the null fits of
+rare outcomes, and pooled allele frequencies inflate low-frequency tails when
+weights depend on ancestry. This section says why and what HRATT does instead.
+Section~\ref{sec:weights-binary-results} has the validation. Numbers quoted here
+without a reference come from prototypes outside the archives.
 
 \paragraph{In-sample absorption.}
 A LOCO score fitted on all samples carries part of each sample's own
-phenotype. For a linear smoother $S_g$ of the other chromosomes, the
-residual $\mathbf r_g=(\I-S_g)\y$ of a variant with effect $\beta_j$ on
-chromosome group $g$ has
-\[
- \E(\z_j^\top\mathbf r_g)=\z_j^\top(\I-S_g)\z_j\,\beta_j
- \approx(1-\tr S_g/n)\,\z_j^\top\z_j\,\beta_j ,
-\]
-so the slope $\z_j^\top\mathbf r_g/\z_j^\top\z_j$ is attenuated by about
-$\tr S_g/n$ (the bias GRAMMAR-Gamma corrects; \citealp{svishcheva2012}).
+phenotype, and by Equation~\eqref{M-eq:absorb} effects shrink by about the effective
+number of parameters of the score per sample.
 Rescaling a residual cancels in the standardized statistic. A fitted
 smoother can also change the residual's direction and hence the p-value. For a
 binary trait the working response of a case is about $1/\mu_0$, and the
 same absorption gives the cases offsets of tens of logit units at 1\%
-prevalence, where 2 of 30 null replicates stopped with a separation error.
+prevalence, where in-sample scores can stop the fit with a separation error.
 Heritability on the Pearson scale was overestimated there
 (REML median 0.10 on null traits at 1\% prevalence, up to 1.0), which
 made it worse.
@@ -681,14 +652,11 @@ measured.
 With relatives, folds that split families let a sample's score read its
 relatives' phenotypes, which carry the tested variant through the alleles
 they share. Subtracting the score then shrinks effects toward zero, the
-bias of GRAMMAR \citep{aulchenko2007}. In the 16 November review's
-sibship simulations, the relatedness correction kept p-values calibrated
-while random folds attenuated effects. In follow-up simulations with both
-parents genotyped ($h^2=0.6$, household $c^2=0.2$), random-fold effects
-were 28--36\% smaller than the exact LMM's. The mean slope against the
-exact LMM was 0.976 (Monte Carlo standard error 0.016 over eight seeds)
-with whole families in each fold, now the default. The follow-up
-simulation outputs are outside the repository.
+bias of GRAMMAR \citep{aulchenko2007}. By default whole families stay in one
+fold. In the sibling panels of Section~\ref{sec:program-results} the slope of HRATT's effects was then 1.004
+(95\% interval 0.997 to 1.011). With both parents genotyped as well, a heritability of 0.6
+and a household variance of 0.2, a prototype with random folds gave effects 28--36\% smaller
+than the exact mixed model.
 
 \paragraph{Covariate-specific genotype distributions.}
 Equation~\eqref{eq:retro-variance} treats the genotypes as exchangeable
@@ -865,1712 +833,646 @@ itself yield a multi-variant fine-mapping posterior. The corrected API
 therefore no longer presents an RSS-based pseudo-score as a posterior
 probability.
 
-\section{Evaluation design and provenance}
+\section{Evaluation design}
 \label{sec:evaluation}
 
-\subsection{New conditional experiment with known covariance}
+\subsection{Known covariance}
 \label{sec:newdesign}
 
-The new experiment isolates Equation~\eqref{M-eq:tail}; it does not call
-an end-to-end GWAS scan. We generate 256 diploid samples in four equal
-populations, with 2,000 background and 1,000 candidate markers. For each
-marker, the ancestral frequency $f_j$ is uniform on $[0.1,0.9]$.
-Population-specific frequencies are independent draws from
-$\operatorname{Beta}(f_j(1/\theta-1),(1-f_j)(1/\theta-1))$ for
-$\theta>0$; at $\theta=0$ they all equal $f_j$.
-Hard calls are binomial with two trials. The values
-$\theta\in\{0,0.05,0.20\}$ control frequency dispersion. We do not
-report them as measured $F_{ST}$, whose estimation and interpretation
-require a separate definition \citep{bhatia2013}.
+This experiment isolates Equation~\eqref{M-eq:tail} and does not call a
+complete scan. Each panel has 256 diploid samples in four equal populations,
+2,000 background and 1,000 candidate markers. For every marker the ancestral
+frequency $f_j$ is uniform on $[0.1,0.9]$, and the population frequencies are
+independent draws from
+$\operatorname{Beta}(f_j(1/\theta-1),(1-f_j)(1/\theta-1))$ for $\theta>0$. At
+$\theta=0$ they all equal $f_j$. Genotypes are binomial with two trials. We
+drew 100 independent panels for each $\theta\in\{0,0.05,0.20\}$. The parameter
+$\theta$ controls frequency dispersion, and we do not report it as a measured
+$F_{ST}$, which needs a separate definition \citep{bhatia2013}.
 
-Markers are independent conditional on population frequencies and sample
-membership. Population structure nevertheless correlates their
-sample-level patterns. Monomorphic markers are removed: one background
-marker is dropped in the $\theta=0.20$ panel; all 1,000 candidates
-remain in every panel. The package's raw relationship matrix is checked
-against a direct standardized cross-product. We remove an intercept in
-orthonormal residual coordinates, set $\delta=1$ and genetic scale one,
-and use a full eigendecomposition to obtain the known covariance.
-Direct linear solves and spectral denominators agree to numerical
-precision.
+We remove an intercept, set $\delta=1$ and the genetic scale to one, and use a
+full eigendecomposition, so the covariance is known. Direct linear solves and
+spectral denominators agree to numerical precision. Thirty randomly selected
+candidates calibrate each approximation. The other 970 are held out and divided into
+quintiles by the share of their squared norm on the three leading background
+eigenvectors. The scalar denominator is the variant's squared norm times the mean of
+$q_j/\|\z_j\|^2$ over the calibration markers. For the spectral method we take
+the first width $k\in\{4,8,16,32,64,128\}$ whose calibration ratios have a
+coefficient of variation of at most 3\%, which was $k=4$ in all 300 panels.
+Exact eigenvectors favour the spectral method, because the production scan
+approximates them.
 
-Thirty randomly selected candidates calibrate each approximation;
-the other 970 are held out for audit. Selection is independent of
-phenotype. The scalar denominator is the variant norm times the mean
-$q_j/\|\z_j\|^2$ among calibration markers. For the spectral method,
-we try $k\in\{4,8,16,32,64,128\}$ and select the first width whose
-calibration-ratio coefficient of variation is at most 3\%. All three
-panels select $k=4$. Exact leading eigenvectors make this a favourable
-test of spectral geometry; the production randomized eigensolver is not
-exercised.
-
-Audit variants are divided into quintiles by the share of their squared
-norm explained by the top three background eigenvectors. For each method
-and quintile we calculate the analytic mean rejection probability at
-$\alpha=0.01$ and $5\times10^{-8}$. We also simulate 2,000 independent
-Gaussian phenotype replicates per fixed panel and compare the empirical
-rejection fraction at 1\% with its analytic value. Methods use the same
-phenotypes. Monte Carlo standard errors are calculated from the
-replicate-level fractions, retaining correlation among variants within
-each replicate. We do not estimate the extreme-tail probability by
-counting a handful of simulated exceedances.
-
-The three genotype panels use seeds 20261003--20261005. Consequently,
-differences across $\theta$ also include differences among three realized
-panels; there are no genotype-replicate confidence intervals. The
-analytic result is exact conditional on each realized panel and its
-fixed approximation. Table~\ref{tab:geometry} gives the probabilities behind
+The rejection probabilities at $\alpha=0.01$ and $5\times10^{-8}$ are analytic
+given the panel. We also simulated 2,000 Gaussian phenotypes per panel. With
+the exact denominator they rejected 1.00\% at a nominal 1\% at all three
+levels. Table~\ref{tab:geometry} gives the values behind
 Figure~\ref{M-fig:geometry}.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Known-covariance experiment. Rejection probabilities at a nominal
-1\%, in per cent. ``Simulated'' is the overall mean $\pm$ one Monte Carlo
-standard error across 2,000 independent phenotype replicates. q1 and q5
-are analytic probabilities in the extreme loading quintiles among 970
-held-out audit variants.}
+\caption{Known-covariance experiment, 100 panels per level of dispersion. Mean
+rejection probability in per cent at a nominal 1\%, and relative to nominal at
+$5\times10^{-8}$, with 95\% intervals for the mean over panels. q1 and q5 are
+the quintiles of held-out variants with the lowest and the highest loading.
+The exact denominator is nominal by construction.}
 \label{tab:geometry}
-\begin{tabular}{@{}clcccc@{}}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llccccc@{}}
 \toprule
- & & \multicolumn{2}{c}{All audit variants} & \multicolumn{2}{c}{Analytic} \\
-\cmidrule(lr){3-4}\cmidrule(l){5-6}
-$\theta$ & Denominator & Analytic & Simulated & q1 & q5 \\
+ & & \multicolumn{3}{c}{Rejection at 1\% (\%)} & \multicolumn{2}{c}{At $5\times10^{-8}$, over nominal} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-7}
+$\theta$ & Denominator & All & q1 & q5 & q1 & q5 \\
 \midrule
 \tabinput{tables/geometry.tex}
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Matched phensim benchmark}
-\label{sec:phensim-design}
+\subsection{Comparison with official programs}
+\label{sec:program-design}
 
-``Matched'' means that every method reads the same exported genotype files,
-phenotypes, covariates and seeds, so differences between methods are not
-differences in input. We froze a factorial protocol before examining association outcomes and
-used an excluded pilot to check interoperability and resource demands.
-Each cell has six independent genotype and phenotype replicates,
-$n=800$ diploid samples, and $m=6{,}000$ markers on six equal chromosomes.
-All genotypes and phenotypes are generated by phensim. Its
-\code{simulate\_population\_structure} function uses three populations
-with uniformly sampled membership and Balding--Nichols frequency drift.
-The software's \code{fst} parameter is zero or 0.05; it controls frequency
-dispersion and is not an empirical estimate of $F_{ST}$.
-Shared ancestral frequencies are $0.3+N(0,0.05^2)$, clipped to
-$[0.05,0.95]$; population frequencies are clipped to $[0.01,0.99]$.
+The protocol, its criteria and the programs' settings were frozen before the
+main runs (\code{benchmarks/}\allowbreak\code{programs\_plan.md}). Pilot panels had their own seeds and
+enter no result.
 
-Two LD settings isolate local linkage from ancestry correlation.
-Markers are either independent conditional on population or generated
-in 50-marker blocks using two latent Gaussian AR(1) haplotypes per person
-with correlation parameter 0.8. Population-specific thresholds convert
-each haplotype to allele indicators. Blocks are independent conditional
-on population, but pooled genotypes share ancestry correlations across
-blocks and chromosomes. We added the optional block generator within
-phensim, preserving its existing independent-marker seeded draws.
-Markers with pooled minor-allele frequency below 0.01 are removed
-before analysis; calls are complete.
+\paragraph{People and genotypes.}
+Each panel has 6,144 people and about 19,700 variants on 22
+pseudochromosomes. The haplotypes are those of 503 European and 207 Yoruba and
+Esan donors of the 1000 Genomes Project in 96 windows of 384~kb. A window
+enters four times with independently drawn donors, which gives 384 unlinked
+windows and about 2,650 independent segments. One copy of each window carries
+no effects. It holds all 64 common sites and the low-frequency sites. The
+other three hold every second common site. With a heritability of 0.4 the ratio $nh^2/M$ of
+information to independent segments is 0.9, against about 3 for the same trait in
+400,000 people. We used 25 panels of each of five designs.
+\begin{itemize}
+ \item \emph{Unrelated:} European haplotypes.
+ \item \emph{Siblings:} European haplotypes, with half of the people in full-sib
+ pairs that share a further 10\% of the trait variance. Siblings inherit from
+ four simulated parental haplotypes, with recombination between windows.
+ \item \emph{Admixed:} each person's West African proportion is uniform on
+ $[0,1]$, and the trait mean increases with it by 0.8 standard deviations.
+ \item \emph{Neutral:} the admixed panels and polygenic trait without that
+ effect of ancestry on the mean.
+ \item \emph{Two groups:} half of the people European and half West African.
+\end{itemize}
 
-The base global-null trait has no genetic effects and Gaussian residuals.
-The mixed trait has target genetic variance 0.5, divided equally between
-an infinitesimal background and ten normally distributed QTL effects.
-Both components use chromosomes 1--5 only, with QTLs in distinct blocks;
-chromosome 6 has no generating effects. Shared effects across populations
-are assumed. Phensim records every component, causal index and effect.
-For environmental confounding we pass population labels $-1,0,1$ as an
-explicit exposure $E$, standardized within the sample, and form
+\paragraph{Traits.}
+The polygenic trait has an effect at every common site outside the null
+windows. Its per-allele variance is proportional to $\{f(1-f)\}^{-0.25}$, the
+model behind LDAK's defaults. The sparse trait has one causal site in each of
+the 288 other windows, with equal expected contributions, which suits a
+mixture prior. Both have a covariate that explains part of the trait. The case-control
+traits are the upper 10\% and 2\% of the polygenic trait. In the two groups
+the residual of the polygenic trait is replaced by one whose variance differs
+fourfold between them, or by $t_5$ noise, and each trait is also analysed as
+rank-based normal scores.
+
+\paragraph{Programs.}
+Table~\ref{tab:programs} lists versions and settings. All read the same PLINK
+files and received the covariate and four genotype PCs from
+\code{mixmogam.principal\_components}. In the admixed and neutral designs we also left
+the PCs out. Programs with a separate first step got the variants with sample
+minor allele frequency of at least 1\% for it.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Programs of the comparison. BOLT-LMM and REGENIE have no Apple silicon
+build here and ran as x86-64 programs under emulation, which changes their speed and not
+their results.}
+\label{tab:programs}
+\begin{tabularx}{\textwidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Program & Version & Settings \\
+\midrule
+LDAK-KVIK \citep{hof2025} & 7.01 & Defaults \\
+BOLT-LMM \citep{loh2015} & 2.5 & \code{--lmmForceNonInf}, so both the infinitesimal and
+the mixture test are reported. LD scores from the sample, because the simulated
+variants are not in its table \\
+REGENIE \citep{mbatchou2021} & 4.1.3.1 & First-step blocks of 1,000 variants. Approximate Firth and saddlepoint tests
+for case-control traits \\
+fastGWA \citep{jiang2019,jiang2021} & GCTA 1.95.4 & Siblings only, with the known pairs as sparse relationship matrix \\
+SAIGE \citep{zhou2018} & 1.3.1 & Case-control traits on the first ten panels, one chromosome left out at a time \\
+Linear regression & GCTA 1.95.4 & \code{--fastGWA-lr}, the reference without a polygenic model \\
+mixmogam & 2.3.0.dev15 & HRATT with REML and with HE, BOLT-style inf and mixture. HRATT gets the known sibling pairs \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Measures.}
+Null variants lie in the windows without effects, common ones have a sample
+minor allele frequency of at least 5\%, and low-count classes start at five
+minor alleles, REGENIE's default. For each panel we averaged $\chi^2$ and the
+rejection indicators over null variants, and intervals are Student-$t$ over
+panels. The \emph{calibrated signal} of a test is
 \begin{equation}
- y=\operatorname{standardize}\left\{\sqrt{s}E+
-       \sqrt{1-s}(u+q+e)\right\},\qquad s\in\{0,0.2\}.
- \label{eq:phensim-environment}
+ \frac{\text{mean }\chi^2\text{ at sites with effects}}
+      {\text{mean }\chi^2\text{ at common null sites}}-1,
+ \label{eq:signal}
 \end{equation}
-The component targets need not equal realized variance
-fractions: population structure can correlate $E$, $u$ and $q$.
-The archive therefore includes their covariance matrix.
+so that inflation of all statistics by one factor cancels. The ratio of two programs' signals has
+an interval from a jackknife over panels. Detection is the share of the
+sparse sites below $5\times10^{-8}$, and below each program's own cutoff that
+rejects 0.1\% of the null sites in the other panels. Effects are compared with
+the marginal effects that the true genetic values imply, by regression through
+the origin. Counts below $5\times10^{-8}$ have exact Poisson intervals.
 
-Four analysis cells comprise unstructured data, structured data without
-environmental effects, structured data with the exposure, and the same
-confounded phenotype adjusted for the two leading genotype PCs. PCs are
-computed without phenotypes and supplied identically to all methods.
-Every analysis includes an intercept. Exact LOCO EMMAX, BOLT-style inf and
-HRATT use their default fitting and calibration settings with explicit
-seeds and one thread; their priors and tuning searches differ. Versions
-up to commit e4089d8 called HRATT KVIK, and archived runs keep that name.
-The primary panels are small-sample stress tests.
+\paragraph{Changes after the protocol was frozen.}
+The protocol file dates each of them. We restarted the runs after 12 panels, because the genotype PCs had followed windows of strong
+LD, and computed them from pruned variants instead. The exact scan ran on five panels of the neutral design and not ten. We
+looked at the results once, after 97 panels, without changing runs or criteria. After that look we added the slopes against the variant's own
+chromosome. A pilot panel with deliberate faults showed that the comparison notices them. A permuted
+trait left no signal in any program. HRATT's signal fell from 0.97 to 0.86 of LDAK-KVIK's when its first step got every 20th variant
+only, and its mean null $\chi^2$ fell to 0.70 when we shuffled the chromosome labels.
 
-Phensim writes PLINK calls counting BIM allele A2. An independent decoder
-checks every BED call against the simulated matrix; mixmogam must read
-the complementary A1 counts. Every method reads the same BED/BIM/FAM files
-and serialized phenotypes and covariates.
+\subsection{Time and memory}
+\label{sec:cost-design}
 
-Calibration is measured on all markers under the global genetic null,
-and separately on chromosome 6 under the mixed trait. The latter shares
-ancestry with causal chromosomes, so rejection assesses control of
-ancestry associations as well as statistical approximation. Other markers
-are not automatically labelled null simply because they are not large
-QTLs. We report rejection at 0.05, 0.01 and 0.001, genomic inflation from
-p-equivalent chi-square statistics, and population-loading, frequency and
-local-LD quintiles. Loading is the fraction of genotype sum of squares
-explained by population membership, chosen without phenotype outcomes.
-Power is direct causal-marker detection at $0.05/m$ and $5\times10^{-8}$.
-Monte Carlo standard errors use independent replicate panels, not the
-number of correlated markers.
+The sample ladder has 1,000 to 100,000 simulated people with 20,000 variants
+on 20 chromosomes, in blocks of 100 variants with a limited number of founder
+haplotypes. The trait has a heritability of 0.5, half from ten large effects
+and half from 1,000 small ones. Every fit was a fresh process with one
+requested thread that started when the one-minute load average was below 3. Times
+include start-up, input, fitting, testing and output, and for LDAK-KVIK and
+REGENIE both steps. We ran five repeats at 100,000 people and three at the other sizes in
+rotating order. HRATT-HE ran twice in each repeat, which shows the noise between
+equal runs. LDAK-KVIK and mixmogam both used Apple's maths library. BOLT-LMM and REGENIE ran once per
+size, and their emulated times are not ranked against the others. In a first run of the ladder LDAK-KVIK had
+loaded another library by our mistake and took twice as long. We discarded that run and repeated the ladder.
 
-Each method runs in a separate process. Wall time includes startup, input
-loading, fitting, scanning and result writing. Kernel \code{wait4} counters
-provide peak resident memory. Common simulation,
-export validation and PC construction are recorded separately. Method
-order rotates across replicates, code caches may be warm, and the macOS
-power guard requires AC power with Low Power Mode disabled.
+\subsection{Other experiments}
+\label{sec:other-design}
 
-\subsection{Larger workloads and reference-based simulation}
-\label{sec:hapnest-design}
-
-After inspecting the primary study we fixed a descriptive runtime extension
-at n=2,000 with m=12,000 and n=4,000 with m=24,000, using two independent
-replicates for the unstructured and PC-adjusted confounded mixed traits.
-All three methods retain their fitting defaults. These
-panels are not pooled into the six-replicate calibration experiment.
-
-For larger n, we implemented the genotype-copying model of HAPNEST
-\citep{wharrie2023} in phensim. A phased reference is expanded by copying
-segments whose ages and lengths satisfy
-\begin{equation}
- T\sim\operatorname{Gamma}(2,\mathrm{scale}=N_e/N_{\rm ref}),
- \qquad L\mid T\sim\operatorname{Exp}(\mathrm{rate}=2T\rho).
- \label{eq:hapnest}
-\end{equation}
-Here $N_{\rm ref}$ counts reference diploids, L is in centimorgans, and
-T is in generations. Donors are uniform within the assigned population;
-an allele is retained only if its mutation age exceeds T. Chromosome
-boundaries restart copying. The independently written implementation
-follows upstream phase and endpoint conventions, with a fused Numba
-kernel and a NumPy oracle. It does not implement HAPNEST's ABC parameter
-tuning, demographic admixture, or upstream phenotype model.
-
-The simulator resource experiment uses 600 phensim reference diploids,
-12,000 markers, three frequency-drift populations, latent AR(1) correlation
-0.8, map spacing 0.001 cM, mutation ages 1,000 generations, $N_e=10,000$
-and $\rho=0.7$, chosen as controlled inputs. Three seeded repeats compare backends at 2,000 samples and assess Numba
-through 100,000 samples. At 50,000 samples, output is streamed, retained
-in RAM, or memory-mapped. Matched modes must give identical output hashes.
-First-call compilation or cache loading is timed separately. Warm generation
-includes batch checksums; both OS process peak RSS and a 2 ms sampled peak
-are recorded. Memory-mapped file pages can become resident: only streaming
-avoids materializing the entire result.
-
-The association extension uses n=10,000 and 50,000, m=12,000, and one
-mixed-trait realization per unstructured or PC-adjusted confounded cell.
-The unstructured control pools reference donors; the structured cell
-restricts donors by population. Setting $N_e=50N_{\rm ref}$ matches their
-segment-age law. We retain the primary chromosome-6 genetic null.
-Tiled phenotype generation preserves the dense GRM factor and Gaussian
-innovations up to summation roundoff. Genotype PCs use an iterative
-eigensolver with audited residuals, never an $n\times n$ matrix. Separate
-preparation processes keep simulation arrays outside association RSS.
-With one realization per cell, these runs measure feasibility and cost.
-
-\subsection{Separating estimator validation from the 20,000-marker workload}
-\label{sec:20k-design}
-
-We evaluated projected HE before using it for the larger workload.
-Four independent phensim genotype panels contain $n=800$, $M=600$:
-two unstructured panels and two with frequency-drift parameter 0.08 and
-two genotype PCs. For each covariance-coefficient target
-$h^2\in\{0,0.3,0.6\}$, 24 Gaussian phenotypes per panel give 288 draws.
-The primary comparison fixes $a=-1$ to match the generating covariance
-and compares 32-probe HE with an independent dense solution of
-Equation~\eqref{eq:he-moments}. Components are not rescaled to force their
-realized sample variances. A separate 64-fit experiment compares complete
-HE and REML scans on the first eight global-null phenotypes per panel.
-
-The 20,000-marker extension uses two new HAPNEST-model panels at
-$n=50{,}000$: unstructured, and structured with the environmental exposure
-in Equation~\eqref{eq:phensim-environment} plus two genotype PCs.
-It retains the six-chromosome, ten-QTL and polygenic-background design
-of Section~\ref{sec:hapnest-design}, with 600 simulated reference diploids,
-AR(1) parameter 0.8, pooled or population-restricted copying, and
-$N_e=50N_{\rm ref}$. From 20,400 candidates, a deterministic genotype-only
-rule retains the first MAF-passing markers up to chromosome quotas
-$(3350,3350,3350,3350,3300,3300)$. Selection precedes PCs, QTL selection
-and phenotype generation; original candidate indices are retained.
-Both panels have zero MAF exclusions and 400 quota removals. Chromosome 6
-therefore contains 3,300 genetic-null markers. Six groups preserve the
-earlier LOCO workload structure, although these are new draws rather than
-nested subsets of the 12,000-marker panels.
-
-An independent export audit checks every call, allele orientation and
-sample/marker order.
-PCA uses bounded-memory products and audited eigenpair residuals.
-All component covariances are retained, since the nominal trait-component
-targets need not equal realized variance fractions. Common preparation
-and validation run separately from association processes.
-
-The primary design contains 12 complete HRATT-HE fits: two requested
-thread counts (one and four), three timing repetitions and two fixed
-panels. A separate 12-fit experiment with four mixmogam
-workers, prespecified to compare cache budgets of $4\times10^9$ and zero
-bytes, now compares calls stored as int8 and two bits each. Every local fit
-explicitly selects HE; the model grid and convergence settings are held
-fixed. Thread positions are balanced; storage order is balanced across
-the six pairs. Each fit starts in a fresh process, with tiny
-compilation/cache warm-ups excluded. Time includes startup, imports,
-input, fitting and output.
-
-All runs use the 16-GB Apple M2 Pro, AC power and Low Power Mode disabled.
-Local BLAS/OpenMP environment limits are one with a Numba pool ceiling
-of eight; \code{n\_threads} requests one or four workers. The fitted
-data and drivers are frozen. The reported cross-fitted mixmogam fits were rerun on 7 October
-with the revision that threads their fold fits' genotype products. The
-in-sample fits, which that change does not affect, and the storage fits
-are 2.0.0.dev6 reruns of 6 October.
-Repeated timings on two phenotypes measure computational
-variability only.
-
-\subsection{Historical structure and environmental experiments}
-\label{sec:historicaldesign}
-
-The archived structure experiment used 1,300 samples, 20,000 markers,
-and five chromosomes, with both unstructured genotypes and a
-four-population generator labelled $F_{ST}=0.3$ in the archive. We
-keep that label as a generator setting. Six phenotype replicates shared each genotype
-panel. Genetic signal was generated outside the last chromosome from
-a polygenic component of variance share 0.4 and ten large QTLs of
-variance share 0.1. The last chromosome has no generating marker
-effects, making it useful for a null-chromosome diagnostic. Sparse QTLs,
-realized cross-chromosome correlations, and variance estimation mean
-that this is not the known-Gaussian-covariance experiment above.
-Loading quintiles use the leading ten kinship eigenvectors.
-
-The archived coalescent experiments used mutation and recombination
-rates $10^{-8}$ per base pair per generation, effective population size
-$10^4$, and minor allele frequency above 1\%
-\citep{kelleher2016,baumdicker2022}. Scenario S2 contains two demes
-separated 400 generations earlier, 400 diploids per deme, and 100
-independently simulated blocks of 200 markers. Its environmental
-exposure is the standardized deme indicator, which is strongly correlated
-with genotype.
-The raw trait and standardized exposure are each multiplied by
-$\sqrt{1/2}$, added, and then standardized together. The original genetic
-variance target of 0.25 becomes 0.125 before final standardization; the
-environmental variance target is 0.5. Realized component variances and
-cross-covariances can change their shares of the final phenotype variance.
-This is a strong quantitative-trait stress test.
-
-We report S2 statistics in blocks without a designated large QTL. Those
-blocks still contain infinitesimal effects. We therefore call them
-\emph{QTL-free blocks}, not strict-null blocks, and do not interpret
-their detection count as a formal false-positive rate. The same
-qualification applies to S1 and S3, which have $n=800$ and $4,000$,
-$m=20,000$ and $50,000$, and 20 and 30 large QTLs, respectively.
-Their target genetic variance share is 0.5, divided equally between a
-polygenic background and large QTLs. Each scenario has only three
-independent simulation seeds.
-
-\subsection{Summaries, exclusions, and reproducibility}
-\label{sec:summaries}
-
-Genomic inflation is summarized as the median chi-square statistic
-divided by the median of $\chi^2_1$, approximately 0.455. This statistic
-mixes model error, true signal, and sampling variation. Loading-stratified rejection fractions
-are more informative about the denominator hypothesis. For the six
-historical phenotype replicates, Figure~\ref{fig:historical} uses
-Student-$t$ intervals for the mean with five degrees of freedom; they
-describe variation among phenotypes on a fixed genotype panel. S2 displays all
-three seeds as well as their means.
-
-Archived real-data scans of the RegMap panel \citep{horton2012} predate
-the corrected PLINK encoding path and are not used in this revision; the
-resource remains suitable for a future controlled benchmark.
-Section~\ref{M-sec:atwell-results} uses the panel
-only for a prespecified positive-control check.
-
-New numerical results record the generating script, seeds, software
-versions, requested BLAS thread limits, genotype hashes, and package
-baseline commit. Figure generation records hashes of its actual inputs
-and outputs. Historical archives keep their original source snapshots and
-version labels.
-
-The matched phensim, HAPNEST, HE-versus-REML and 20,000-marker results
-(Sections~\ref{sec:phensim-results}, \ref{sec:phensim-resources},
-\ref{sec:he-results} and~\ref{sec:20k-results}) are reruns with
-2.0.0.dev6, except the 20,000-marker cross-fitted fits, rerun once more on
-7 October (Section~\ref{sec:20k-design}). Each repeated the mixmogam methods on the
-archived inputs, after checking the genotype files against their export
-hashes. The reruns ran one after another on 6 October 2026, each timed
-fit waiting for a one-minute load average below 5.
-Host conditions matter: the original 20,000-marker runs' frozen source,
-labelled 2.0.0.dev3, equals 2.0.0.dev4 (commit 0fa3da8) apart from its version
-string, and that identical code took 33.22 seconds on 3 October and 24.1
-seconds on 4 October for the same fit. On 6 October exact LOCO and
-BOLT-style inf, whose results did not change, took 1.07--1.16 times as long as in
-the reruns with commit e4089d8 of 5 October. On one host and day, alternating
-the versions on one 800-sample case, 2.0.0.dev6 took 1.07 (exact LOCO) and
-1.03 (HRATT) times as long as e4089d8 (archive
-\code{20261006-}\allowbreak\code{same-day-}\allowbreak\code{e4089d8-dev6}).
-Time ratios across days therefore include day-to-day and load differences,
-and Section~\ref{sec:20k-results} compares dev5 and e4089d8 on one day.
-The earlier reruns and the original archives remain as provenance.
+The design of the weighted and case-control validation is in
+Section~\ref{sec:weights-binary-results}, of the
+checks on chromosome exclusion in Section~\ref{sec:dev13-checks} and of the
+rare-variant study in Section~\ref{sec:rank-normal}. Genomic inflation $\lgc$
+is the median $\chi^2$ statistic divided by 0.455, the median of $\chi^2_1$.
+It mixes model error, true signal and sampling variation, and we report it
+beside rejection rates and not instead of them.
 
 \section{Supplementary results}
 \label{sec:supp-results}
 
-\subsection{Matched simulations: provenance and the LD panels}
-\label{sec:phensim-results}
+\subsection{Comparison with official programs}
+\label{sec:program-results}
 
-All 288 method runs, repeated with 2.0.0.dev6, returned valid p-values for
-every retained variant. HRATT reported incomplete cross-validation in six unadjusted confounded mixed-trait runs,
-one of which also had incomplete LOCO fits (two in the original runs).
-These remain in the summaries. In the original archive, an independently
-regenerated structured/PC-adjusted case reproduced the serialized inputs
-and all methods' p-values exactly using frozen source snapshots.
-Exact LOCO and BOLT-style inf reproduce every rejection rate of the earlier
-reruns with commit e4089d8: BOLT-style inf's p-values are identical, and exact
-LOCO's moved by at most $1.3\times10^{-6}$ in $\log_{10}p$, from the
-refined REML search of 2.0.0.dev6. HRATT's cross-fitted scores
-(Section~\ref{sec:crossfit}) changed 0.26\% of its decisions at 1\%, its
-rejection rates by at most 0.10 percentage points and its detections by at
-most three of a cell's 60 causal markers.
-
-Figure~\ref{fig:phensim} separates genetic-null rejection, mixed-trait
-rejection on chromosome 6, and causal-marker detection. In unstructured
-global-null cells, mean rejection at 1\% is approximately 1.00--1.03\%
-across methods and LD settings. Under structure and the mixed trait,
-null-chromosome rejection is 0.98--1.27\% without local LD and
-1.00--1.20\% with LD.
-
-Section~\ref{M-sec:res-matched} of the main paper reports the cells with an
-environmental effect and with principal components. Its
-Figure~\ref{M-fig:matched} shows the LD panels of Figure~\ref{fig:phensim},
-and Table~\ref{tab:phensim} gives their values.
-
-\begin{figure}[htbp]
- \centering
- \includegraphics{figures/phensim.pdf}
- \caption{Matched phensim simulations at 800 samples and 6,000 markers
- with 2.0.0.dev6. Left, independent markers. Right, linked markers.
- (a, b) Global genetic null. (c, d) Chromosome without generating effects
- in a mixed trait. (e, f) Detection of ten causal markers at $0.05/m$.
- Points show means and bars one Monte Carlo standard error across six
- independent panels. Dashed lines indicate nominal 1\% rejection. Omitted environmental effects create
- associations under the genetic null. Detection in inflated cells is
- not calibrated power. Columns share scales within each row.}
- \label{fig:phensim}
-\end{figure}
+Section~\ref{sec:program-design} gives the design. All 2,550 planned runs on 125 panels finished. HRATT did not
+converge in 20 of them, all without PCs in the admixed and neutral designs, and the tables include them.
+LDAK-KVIK warned in 16 of its 425 runs about a heritability that was very high, very low or imprecise.
+Table~\ref{tab:programs-claims} lists the claims we had fixed. An undecided check counts as failed, so
+three of the eight hold in full.
 
 \begin{table}[htbp]
- \centering\small
- \caption{LD panels in the matched simulations. Rates are percentages;
- $\pm$ is one Monte Carlo standard error across six panels. Inflation
- uses the global genetic null. Rejection columns use that null and the
- mixed trait's null chromosome. Detection uses $0.05/m$.}
- \label{tab:phensim}
- \begin{tabular}{@{}lrrrr@{}}
- \toprule
- Method & $\lgc$ & Global null & Null chromosome & Detection \\
- \midrule
- \tabinput{tables/phensim.tex}
- \bottomrule
- \end{tabular}
+\centering\footnotesize
+\caption{The claims fixed before the runs. Estimates give the range over the checks of a claim.
+A check passes if its 95\% interval lies inside the criterion, fails if the interval lies outside and is undecided otherwise.}
+\label{tab:programs-claims}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{.27\textwidth}>{\raggedright\arraybackslash}p{.13\textwidth}>{\raggedright\arraybackslash}p{.12\textwidth}@{}}
+\toprule
+ & Claim & Criterion & Estimate & Checks \\
+\midrule
+\tabinput{tables/programs_claims.tex}
+\bottomrule
+\end{tabularx}
 \end{table}
 
-\subsection{Historical scans show a related pattern, with weaker identification}
-
-The archived strong-structure scan exhibits the same qualitative
-gradient (Table~\ref{tab:historical}, Figure~\ref{fig:historical}).
-For the scalar infinitesimal implementation, overall $\lgc$ is 0.97,
-but the lowest and highest loading quintiles have $\lgc=1.34$ and
-0.64, and rejection fractions of 2.45\% and 0.11\% at 1\%. The
-historical spectral correction gives 1.14\% and 1.06\% in those
-quintiles, close to the dense LOCO results of 1.12\% and 1.11\%.
-The historical HRATT implementation retains a pronounced gradient.
+\paragraph{Calibration.}
+Table~\ref{tab:programs-calibration} gives the null calibration. Siblings inflated the programs
+that do not know them, except REGENIE. In the admixed design LDAK-KVIK and linear regression were
+3--5\% too small, because they remove the PCs from the trait only. BOLT-LMM's mixture test was
+2--4\% too small for the sparse trait in unrelated and admixed people, although its infinitesimal
+test was not.
 
 \begin{table}[htbp]
-\centering\small
-\caption{Historical simulated strong-structure panel, six phenotype
-replicates. q1 and q5 denote loading quintiles. Rejection fractions are
-for the chromosome without generating effects, under the qualifications
-in Section~\ref{sec:historicaldesign}. Archived implementation results.}
-\label{tab:historical}
-\begin{tabular}{@{}lccccc@{}}
+\centering\footnotesize
+\caption{Null calibration of official programs and mixmogam on the same files: mean $\chi^2$
+of common variants in windows without effects, with 95\% Student-$t$ half-widths over 25
+panels. All tests include four genotype PCs except in the last column. fastGWA
+and HRATT without the known pairs ran on the siblings only.}
+\label{tab:programs-calibration}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lccccccc@{}}
 \toprule
- & & \multicolumn{2}{c}{$\lgc$} & \multicolumn{2}{c}{Rejection (\%)} \\
-\cmidrule(lr){3-4}\cmidrule(l){5-6}
-Method & $\lgc$, all & q1 & q5 & q1 & q5 \\
+ & \multicolumn{2}{c}{Unrelated} & \multicolumn{2}{c}{Siblings} & \multicolumn{3}{c}{Admixed} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-8}
+Program & Polygenic & Sparse & Polygenic & Sparse & Polygenic & Sparse & Polygenic, no PCs \\
 \midrule
-\tabinput{tables/calibration.tex}
+\tabinput{tables/programs_calibration.tex}
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics{figures/calibration.pdf}
-\caption{Historical strong-structure diagnostics. Points are means over
-six phenotype replicates on one fixed genotype panel with 95\%
-Student-$t$ intervals for those means. (a) Genomic inflation factor.
-(b) Rejection at the nominal 1\% level. The two summaries show why reporting only a genome-wide
-summary can obscure differences among variant groups. No external
-program results are included.}
-\label{fig:historical}
-\end{figure}
-
-These results support the mechanism but do not prove it a second time:
-variance fitting, sparse generating effects, calibration-marker selection
-and the earlier implementation all contribute to the final statistics.
-The new experiment identifies denominator error because it removes those
-features, and for the same reason says less about the complete scan.
-
-\subsection{Covariance adjustment and environmental adjustment are different}
-
-In the historical S2 stress test, the leading PC predicts deme membership
-with squared correlation approximately 0.97. Without kinship adjustment,
-QTL-free blocks have $\lgc=11.90$; the mean statistic among variants
-with the highest environmental loading is 63.24. Dense LOCO reduces
-these summaries to 1.24 and 2.27, but substantial residual structure
-remains (Table~\ref{tab:s2}, Figure~\ref{fig:s2}). Including PC1 reduces
-them further to 1.09 and 1.13. The corresponding all-variant $\lgc$
-falls from 1.27 to 1.11.
+\paragraph{Signal, detection and effects.}
+Table~\ref{tab:programs-signal} gives the calibrated signal. For the sparse trait REGENIE and the
+infinitesimal tests had a fifth less than LDAK-KVIK. HRATT with HE stayed within 0.02 of
+HRATT with REML. Table~\ref{tab:programs-sparse} gives effects and detection. The slopes there use the effects that
+the genetic values of the variant's own chromosome imply, a target we added after an interim look at 97
+panels. Against the values of the whole genome, the target of claim C4, HRATT's slopes were 0.970, 0.968
+and 0.969 in the three designs. REGENIE's effects were 4\% too small in siblings. Linear
+regression's were 5\% too small in the admixed design, where GCTA removes the PCs from the trait only.
+Below $5\times10^{-8}$ HRATT found 12.3, 10.9 and 11.3\% of the causal sites and LDAK-KVIK 12.9, 11.9 and
+12.0\%.
 
 \begin{table}[htbp]
-\centering\small
-\caption{Historical S2 environmental stress test, means over three seeds.
-Loading refers to squared correlation with the deme exposure. Detection
-counts are significant QTL-free blocks, not false positives under a
-strict null; these blocks also contain polygenic background effects.
-Power is the fraction of designated QTL-containing loci detected under
-the archived Bonferroni rule.}
-\label{tab:s2}
-\begin{tabular}{@{}lccccc@{}}
+\centering\footnotesize
+\caption{Calibrated signal (Equation~\eqref{eq:signal}) relative to LDAK-KVIK,
+with the half-widths of 95\% jackknife intervals over 25 panels.}
+\label{tab:programs-signal}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccc@{}}
 \toprule
- & & \multicolumn{2}{c}{Mean $\chi^2$} & QTL-free & Locus \\
-\cmidrule(lr){3-4}
-Method & $\lgc$, QTL-free & Bottom half & Top 1\% & detections & power \\
+ & \multicolumn{2}{c}{Unrelated} & \multicolumn{2}{c}{Siblings} & \multicolumn{2}{c}{Admixed} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Program & Polygenic & Sparse & Polygenic & Sparse & Polygenic & Sparse \\
 \midrule
-\tabinput{tables/s2.tex}
+\tabinput{tables/programs_signal.tex}
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[htbp]
-\centering
-\includegraphics{figures/s2_loading.pdf}
-\caption{Historical S2 statistics by environmental loading in QTL-free
-blocks. Large points and lines show means; small points show the three
-simulation seeds. A logarithmic vertical axis accommodates the large
-unadjusted mean. PC adjustment reduces the observed gradient.}
-\label{fig:s2}
-\end{figure}
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Sparse trait: slope of the estimates on the effects implied by the genetic values of the variant's
+chromosome, and percentage of causal sites detected at a cutoff that rejects 0.1\% of null
+sites in the other panels. Half-widths are 95\% Student-$t$ over 25 panels.}
+\label{tab:programs-sparse}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Slope of effects} & \multicolumn{3}{c}{Detection (\%)} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Program & Unrelated & Siblings & Admixed & Unrelated & Siblings & Admixed \\
+\midrule
+\tabinput{tables/programs_sparse.tex}
+\bottomrule
+\end{tabular}
+\end{table}
 
-The non-LOCO scan has all-variant $\lgc=0.98$ and QTL-free $\lgc=0.96$,
-yet its upper-loading mean remains 1.77 and its locus power is lower
-than LOCO's (0.13 versus 0.20). Apparent aggregate calibration is
-therefore compatible with both residual environmental structure and
-signal attenuation. Separating the two needs a factorial simulation that
-varies the mean and covariance mechanisms independently
-(Section~\ref{sec:future}).
+\paragraph{What cross-fitting costs.}
+A score trained on four fifths of the sample predicts less than one trained on all of it.
+Table~\ref{tab:programs-folds} compares HRATT's five folds with ten folds and with in-sample scores on the same
+panels. In-sample scores recovered most of the gap to LDAK-KVIK and shrank effects by 15--19\%. Ten folds lay
+between in signal and matched five folds in effects. In siblings the generalized least squares option had the
+calibration of the default (mean null $\chi^2$ 1.00 and 1.01) and more signal. These arms were not in the
+protocol.
 
-A related interpretation problem appears in S1 and S3. Replacing fixed
-200-marker intervals with LD-aware boundaries reduces the number of
-QTL-free detections. In the recorded paired checks, dense LOCO's mean
-count changes from 1.33 to zero across three S1 seeds; the single paired
-S3 check changes from 17 to 11, consistent with large-QTL signal
-crossing arbitrary boundaries. With a polygenic background the remaining
-detections need not be errors, and other block definitions change the
-unit of discovery.
-Methods for constructing approximately independent LD blocks are useful
-here \citep{berisa2016,prive2021}, but evaluation must still define which
-biological or statistical null a ``false locus'' is meant to represent.
+\paragraph{Extension.}
+The protocol adds 25 panels to a design in which claim C1, C2 or C3 is undecided. That happened once, for C2 with
+the polygenic trait in unrelated people. Over all 50 panels HRATT had 0.979 (0.973 to 0.985) times the signal of
+LDAK-KVIK, still undecided at 0.98, and 0.958 (0.954 to 0.962) times for the sparse trait. Its mean null
+$\chi^2$ was 1.01 for both. For case-control traits at 2\% prevalence in unrelated people, undecided after 25 panels,
+the signal was 1.04 (1.01 to 1.08) times that of REGENIE with Firth's correction. The tables keep the planned 25 panels.
 
-\subsection{Correctness and computational evidence}
-\label{sec:computation}
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{HRATT with other scores. Signal relative to LDAK-KVIK with half-widths of 95\% jackknife intervals, and the slope of
+the effects as in Table~\ref{tab:programs-sparse}. Polygenic (P) and sparse (S) trait in unrelated
+people, siblings and admixed people, 25 panels each.}
+\label{tab:programs-folds}
+\setlength{\tabcolsep}{1.4pt}
+\scriptsize
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+ & \multicolumn{6}{c}{Signal} & \multicolumn{3}{c}{Slope of effects} \\
+\cmidrule(lr){2-7}\cmidrule(l){8-10}
+ & \multicolumn{2}{c}{Unrelated} & \multicolumn{2}{c}{Siblings} & \multicolumn{2}{c}{Admixed} & Unrel. & Siblings & Admixed \\
+Scores & P & S & P & S & P & S & S & S & S \\
+\midrule
+\tabinput{tables/programs_folds.tex}
+\bottomrule
+\end{tabular}
+\end{table}
 
-The initial correctness review recorded 117 passing local tests. Its installed
-wheel check on Python 3.10 with NumPy 1.26.4 and SciPy 1.11.4 passed
-71 tests, with five skips for unavailable optional HDF5/plotting
-components. These checks include independent numerical references and
-reproductions of specific defects. The corrected contracts cover PLINK
-coding, sample alignment and allele counts, BLUP scaling, variance
-fitting, weighted kinships, window complements, permutation geometry,
-and effect/standard-error export.
+\paragraph{Variants that load on ancestry.}
+Table~\ref{tab:programs-loading} splits the common null variants of the neutral design into fifths by their squared
+correlation with ancestry. Without PCs the tests with one constant had too large a $\chi^2$ in the lowest fifth
+and too small a one in the highest. BOLT-LMM's infinitesimal test rejected 1.24\% (95\% interval 1.04 to 1.44) of the one
+and 0.69\% (0.58 to 0.81) of the other at a nominal 1\%. The spectral denominator removed the difference.
+With PCs only the two programs that remove covariates from the trait alone kept one.
 
-One allocation change has a directly recorded before/after comparison.
-For 800 samples, 1,000 markers, ten LOCO groups, and 80 right-hand sides,
-five warm matrix-product repetitions gave identical output arrays.
-The measured peak allocation fell from 7,235,824 to 2,625,120 bytes,
-a 64\% reduction. Python allocation tracing excludes the pre-existing
-genotype cache and native BLAS allocations, so this is not whole-process
-peak memory.
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Mean $\chi^2$ of common null variants in the lowest and the highest fifth
+of squared correlation with ancestry, and the ratio of the two with a 95\%
+jackknife interval. Admixed people, polygenic trait without an environmental
+effect of ancestry, 25 panels. Exact LOCO ran on the first five.}
+\label{tab:programs-loading}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{No PCs} & \multicolumn{3}{c}{Four PCs} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Program & Lowest & Highest & Ratio & Lowest & Highest & Ratio \\
+\midrule
+\tabinput{tables/programs_loading.tex}
+\bottomrule
+\end{tabular}
+\end{table}
 
-Older timing archives show why batching and streaming help. One internal comparison
-recorded 0.27 seconds for a batched EMMAX scan versus 33.7 seconds for
-a per-variant least-squares reference at $n=2,000$, $m=10,000$ (about
-123-fold). Historical S3 times were 221 seconds for 25-group dense
-LOCO and 18 seconds for the infinitesimal two-step path; a 2.7-second
-non-LOCO scan excluded its preceding fit. These workloads differ in
-both statistical procedure and accounted work, and were measured on
-a development laptop under concurrent activity.
+\paragraph{Rare variants.}
+In samples of two ancestry groups (Table~\ref{tab:programs-tails}) every program rejected too many variants of the
+group with the larger residual variance and too few of the other. Ranking the raw trait narrowed this
+to 2.3--2.5\% and 0.2--0.3\%. With $t_5$ residuals the few hits below $5\times10^{-8}$ are the
+extreme end of a broader excess: 22--27 tests fell below $10^{-4}$ where 6 are expected, and 5--8 after ranking.
 
-At $n=10,000$, a historical stochastic-Lanczos fit obtained
-$\delta=0.91724$ versus 0.91639 for a full fit, a 0.09\% difference in
-one case. A historical scan based on a truncated spectrum still produced
-$\lgc=1.30$, versus 0.85 for the full non-LOCO scan. Accurate likelihood
-approximation, accurate association denominators, and calibrated tests
-are separate requirements.
+\begin{table}[htbp]
+\centering\small
+\caption{Rare null variants in samples of two ancestry groups. False hits are
+tests below $5\times10^{-8}$ of variants with 5 to 40 minor alleles, for the
+trait with $t_5$ residuals on its own scale and as rank-based normal scores (60,112
+tests each, 0.003 expected). Rejection at a nominal 1\% is for the trait whose residual
+variance is four times larger in Europeans, in variants below a frequency of
+1\% seen in one group only. ``Both options'' are the rank transform and the
+marker-specific variance.}
+\label{tab:programs-tails}
+\begin{tabular}{@{}lrrcc@{}}
+\toprule
+ & \multicolumn{2}{c}{False hits, $t_5$} & \multicolumn{2}{c}{Rejection (\%), unequal variance} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Program & Raw & Ranks & European only & West African only \\
+\midrule
+\tabinput{tables/programs_tails.tex}
+\bottomrule
+\end{tabular}
+\end{table}
 
-\subsection{Measured time, resident memory, and simulation scale}
-\label{sec:phensim-resources}
+\paragraph{Case-control traits.}
+Table~\ref{tab:programs-binary} covers the case-control traits. All programs were calibrated to within 3\%. HRATT had
+0.99--1.03 times the signal of REGENIE with Firth's correction and 0.98--1.02 times that of LDAK-KVIK. At 2\%
+prevalence there are 123 cases, and the intervals for signal are wide.
 
-New timings use an Apple M2 Pro with 16 GB RAM, Python 3.14.6,
-NumPy 2.4.6 and Numba 0.66.0, with one thread per method. HRATT
-uses its compiled kernels. Across the 96 primary inputs its median time
-is 2.27 seconds, with median RSS 260.8 MiB
-(Table~\ref{tab:phensim-resources}); the original
-2.0.0.dev2 runs took 2.57 seconds and 319.5 MiB, and the reruns with commit
-e4089d8 1.89 seconds and 199.1 MiB on a faster day. Startup and loading
-matter at this size.
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Case-control traits: mean $\chi^2$ of common null variants, and calibrated
+signal relative to REGENIE with approximate Firth correction. Columns give the design
+and the prevalence. Half-widths of 95\% intervals over 25 panels, ten for SAIGE.}
+\label{tab:programs-binary}
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{Mean null $\chi^2$} & \multicolumn{4}{c}{Signal relative to REGENIE Firth} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+ & \multicolumn{2}{c}{Unrelated} & \multicolumn{2}{c}{Siblings} & \multicolumn{2}{c}{Unrelated} & \multicolumn{2}{c}{Siblings} \\
+Program & 10\% & 2\% & 10\% & 2\% & 10\% & 2\% & 10\% & 2\% \\
+\midrule
+\tabinput{tables/programs_binary.tex}
+\bottomrule
+\end{tabular}
+\end{table}
 
-Figure~\ref{fig:phensim-scaling} and Table~\ref{tab:phensim-scaling} extend the
-controlled LD workloads to 4,000 samples and 24,000 markers. Dense exact
-scans become substantially more expensive, although at 4,000 samples they
-now take about 31 seconds instead of 91; BOLT-style inf and HRATT take 5.3--8.4
-seconds. Because n and m both increase, the slopes
-do not identify a sample-size complexity exponent.
+\FloatBarrier
+\subsection{The exact scan against GCTA}
+\label{sec:anchor}
+
+We compared \code{exact} with GCTA's \code{--mlma-loco} \citep{yang2011} on
+one panel of 2,048 people per design, about 15,700 variants and two traits. Both
+fit REML once per left-out chromosome and compute each variant's exact
+denominator. GCTA by default takes the covariates out of the trait only. With
+\code{--mlma-no-adj-covar} it takes them out of the variants too, as
+\code{exact} does. The two then agreed. Over 132 pairs of trait and
+chromosome the correlation of $\chi^2$ was at least 0.99996, the ratio of mean $\chi^2$ lay
+between 0.9987 and 1.0020, and no variant differed by more than 5\%. The
+heritabilities differed by at most 0.006. GCTA scales genotypes by their expected
+variance $2f(1-f)$ and mixmogam by the sample variance.
+
+\subsection{Checks of the variance estimators}
+\label{sec:estimator-checks}
+
+\paragraph{Haseman--Elston regression.}
+We compared projected HE with an independent dense solution of
+Equation~\eqref{eq:he-moments} on four panels of 800 people and 600 variants,
+two without structure and two with a frequency drift of 0.08 and two genotype
+PCs. For targets of 0, 0.3 and 0.6 for the covariance ratio we drew 24
+phenotypes per panel. At 0.3 and 0.6 the HE means were 0.303 and 0.593 without
+structure and 0.297 and 0.597 with PCs, with root-mean-square errors of 0.051
+to 0.070. At zero the means were 0.015 and 0.017, the bias of any estimator
+that cannot be negative, which the dense solution shares.
+
+\paragraph{Lanczos accuracy.}
+Table~\ref{tab:slq} supports the defaults of 24 Lanczos steps and 48 probes.
+Each panel compares two-step REML with exact REML on a dense kinship from the
+same projected genotypes over independent probe seeds. With 48 probes the
+mean over seeds was within 0.0025 of exact REML in every panel, and single seeds
+strayed by up to 0.029. Going from 24 to 96 steps changed no estimate by more than
+$10^{-7}$.
 
 \begin{table}[htbp]
  \centering\small
- \caption{Primary end-to-end resources at n=800 and m=6,000. Each row
- covers the same 96 inputs; rows are 2.0.0.dev6 reruns. Common data
- preparation is excluded.}
- \label{tab:phensim-resources}
- \begin{tabular}{@{}lrrrrr@{}}
- \toprule
- Method & Runs & Median s & Range s & Median MiB & Max MiB \\
- \midrule
- \tabinput{tables/phensim_resources.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-\begin{figure}[htbp]
- \centering
- \includegraphics{figures/phensim_scaling.pdf}
- \caption{End-to-end time and process peak RSS across three controlled
- workloads. (a, b) Wall time. (c, d) Peak resident memory. Left, no
- structure. Right, structure and environment with adjustment for two PCs.
- Points are medians and bars span the observed range across six
- replicates at n=800 and two at n=2,000 or 4,000. Cost axes are logarithmic.
- Sample and marker counts increase together. Points are 2.0.0.dev6
- reruns.}
- \label{fig:phensim-scaling}
-\end{figure}
-
-\begin{table}[htbp]
- \centering\small
- \caption{Median seconds for the workload extension and maximum peak
- RSS at the largest workload. Mixed traits have latent LD correlation
- 0.8. Column labels show samples/markers; preparation is excluded.}
- \label{tab:phensim-scaling}
- \begin{tabular}{@{}lrrrr@{}}
- \toprule
- Method & 800/6,000 & 2,000/12,000 & 4,000/24,000 & Max MiB \\
- \midrule
- \tabinput{tables/phensim_scaling.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-The HAPNEST-model kernel supplies larger cohorts without generating a
-full ancestral graph. At 2,000 samples and 12,000 variants, median warm
-generation time falls from 22.28 seconds for NumPy to 0.48 seconds for
-Numba, a 46.8-fold ratio; all paired output hashes agree. Streaming
-100,000 samples takes 25.73--28.40 seconds and at most 198.6 MiB process
-RSS across three repeats (Table~\ref{tab:hapnest-simulator}). These times
-include checksums but exclude loading the small reference and first-call
-setup; we did not run the upstream Julia program. At 50,000
-samples a full int8 matrix requires 600 million bytes; RAM and memory-mapped
-modes retain much more resident memory than streaming.
-
-At n=10,000 and m=12,000, tiling the phenotype factor reduces median
-process peak RSS from 1,607.5 to 320.2 MiB across three matched seeds;
-median time changes from 1.20 to 0.89 seconds. All returned components
-agree with the dense formula within $2\times10^{-12}$. Tiled PLINK
-export reduces median peak RSS from 811.2 to 308.3 MiB and yields identical
-BED hashes. Its median time is 0.81 versus 0.88 seconds, with substantial
-variation across repetitions; the clearest benefit is memory. The dense
-encoding baseline omits small metadata-writing costs, whereas the tiled
-writer includes them. These preparation measurements include the resident
-genotype and interpreter.
-
-Table~\ref{tab:hapnest-association} holds m=12,000 fixed and extends the
-matched association simulations to n=50,000, with HRATT at its default REML.
-At 50,000 samples the 2.0.0.dev6 reruns took 45.27 and 48.38 seconds,
-against 38.19 and 40.20 with commit e4089d8 on a faster day and 137.59 and
-318.02 seconds in the original 2.0.0.dev2 runs. Peak RSS fell from 2.93 and 3.16 GiB in the original
-runs to 1.86 and 1.83 GiB. Fitted heritabilities are unchanged; with
-cross-fitted scores, inflation moved by at most 0.07 and rejection by at
-most 0.2 percentage points. These are single-panel observations
-(Table~\ref{tab:evidence}). All four rerun HRATT fits at these larger sizes report completed
-cross-validation and LOCO convergence and return valid p-values for all
-markers.
-
-\begin{table}[htbp]
- \centering\small
- \caption{HAPNEST-model generation at 12,000 variants: three independent
- seeds, one thread, warm kernels, with output checksums. Peak RSS includes
- interpreter and loaded reference. Modes use identical draws for a fixed
- seed; memory-mapped pages can become resident.}
- \label{tab:hapnest-simulator}
- \begin{tabular}{@{}rlrrr@{}}
- \toprule
- Samples & Backend / output & Median s & Range s & Max MiB \\
- \midrule
- \tabinput{tables/hapnest_simulator.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-\begin{table}[htbp]
- \centering\small
- \caption{HAPNEST-model workloads, m=12,000, one realization per cell.
- HRATT (2.0.0.dev6 rerun) uses REML.
- Time is end-to-end seconds; RSS is peak MiB. Inflation and 1\%
- rejection use the chromosome with no generating genetic effects.
- Structured cells include an environmental effect and two genotype PCs.
- These descriptive values have no replicate-based uncertainty estimate.}
- \label{tab:hapnest-association}
- \begin{tabular}{@{}rlrrrr@{}}
- \toprule
- Samples & Cell & Seconds & MiB & $\lgc$ & Rejection (\%) \\
- \midrule
- \tabinput{tables/hapnest_association.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-\subsection{Estimator choice and implementation improvements have different effects}
-\label{sec:he-results}
-
-The implementation-only comparison, between two 2.0.0.dev3 sources on
-3 October (archive \code{20261003-kvik-efficiency}), held REML, model
-selection and convergence settings fixed. At 50,000 samples and 12,000 markers,
-three paired repetitions reduced median complete-fit time from 105.21
-to 90.33 seconds without structure, and from 106.29 to 90.31 seconds
-with structure, environment and PCs: reductions of 14.1\% and 15.0\%.
-Across all 12 paired comparisons, including the 10,000-sample panels,
-saved variational coefficients and fit diagnostics were exact; the
-maximum absolute p-value difference was $1.44\times10^{-15}$.
-Removing redundant products and allocations helped, but repeated kinship
-products for variance fitting remained a major cost.
-
-In a separate one-thread comparison on the two 50,000-sample,
-12,000-marker panels, rerun with 2.0.0.dev6, choosing HE reduced median
-complete-fit time from 43.29 to 21.21 seconds and from 48.79 to 24.83
-seconds, respectively. These are within-experiment comparisons; the REML
-times should not be substituted for the baseline of the preceding
-experiment. The original runs on 3 October, with older code, took 76.13
-and 26.28 seconds, and 73.57 and 27.20; Section~\ref{sec:dev5-results}
-separates the code effect from the host. HE changed the fitted
-covariance ratio from 0.49543 to 0.51260 and from 0.50125 to 0.52087,
-so the time saving comes with a different estimate. REML also needs more memory: 1.68 and
-1.53 against 1.08 and 1.01 GiB peak RSS.
-
-The independent known-covariance study supports the narrower claim that
-the projected moment equations target their stated coefficients.
-Expected unconstrained moments recover $v_g$ and $v_e$ within
-$1.2\times10^{-9}$ and $1.2\times10^{-10}$ over 12 analytic checks.
-Across phenotype draws, HE mean ratios at targets 0.3 and 0.6 are
-0.3026 and 0.5930 without structure, and 0.2972 and 0.5968 with PCs;
-corresponding RMSE values range from 0.0508 to 0.0698. At the zero
-boundary, means are positive (0.0148 and 0.0165), as for the constrained
-dense comparator, a finite-sample boundary bias. No estimator failures occurred.
-In the separate global-null scans, both HE and REML reject 0.938\% and
-0.948\% of markers at the 1\% threshold in the two cells, respectively,
-with all 64 fits converged, on four fixed genotype panels.
-
-\subsection{Twenty thousand markers: speed, memory and numerical stability}
-\label{sec:20k-results}
-
-All mixmogam fits are complete, and every cross-validation and LOCO fit
-converged. The fits use the default cross-fitted LOCO scores and are
-repeated with in-sample scores
-(\code{loco\_folds=1}), which reproduce the summaries of the reruns with
-commit e4089d8 exactly. With cross-fitted scores $h^2$ is unchanged, and
-the null chromosome's $\lgc$ moved from 0.951 to 0.946 and from 0.978 to
-0.984 (Table~\ref{tab:20k-science}).
-
-Four requested workers sped the cross-fitted fits up 1.40 and 1.48 times
-on the unstructured and PC-adjusted confounded panels, to 33.15 and 29.21
-seconds, and the in-sample fits 1.57 and 1.47 times, to 21.74 and 20.70
-seconds (Table~\ref{tab:20k-resources}). In 2.0.0.dev6 the variational
-sweep threaded its genotype products only from six model columns on, and
-the cross-fit fits five, one per fold: four workers then gained only 1.27
-and 1.33-fold, to 34.63 and 31.64 seconds, at a CPU-to-wall ratio of 1.2
-against 1.4 with in-sample scores. Six was the smallest shape probed when
-that threshold was set, not a break-even: at 50,000 samples, threaded
-products sped fitted sweeps up 1.31--1.40-fold for two to eight columns
-alike, so the column threshold was dropped. In same-day pairs, four-worker
-cross-fitted fits took 0.90--0.94 times as long as with 2.0.0.dev6. On one
-thread, whose code and results are unchanged, cross-fitting cost 1.28 and
-1.38 times the in-sample time on 6 October; on four, 1.52 and 1.41 times
-across the two days. Host conditions moved the one-thread cross-fitted
-fits by 1.05 and 1.02 between those days, and the in-sample fits by
-1.04--1.09 between 5 and 6 October.
-A same-day check on 5 October ran the first
-panel's four-worker fit with both versions: 24.6 seconds and 4.4--5.1~GiB
-peak RSS with dev5's cache, 20.5 seconds and 1.44~GiB with e4089d8. On a
-12,000-marker panel, one-thread REML took 31.8 and 38.2 seconds; exact
-LOCO, unchanged, took the same time and memory under both versions, with
-identical p-values. Median peak RSS is about 1.4~GiB. Optional
-parallelism helps, now also for the cross-fitted default.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Complete fits at 50,000 samples and 20,000 markers on identical
- inputs: mixmogam with its default cross-fitted LOCO scores (the revision
- after 2.0.0.dev6, 7 October) and with in-sample scores (2.0.0.dev6,
- 6 October; unaffected by the later change). Wall time and peak RSS are median [minimum, maximum]
- of three fresh-process repetitions on each fixed panel. Speedup is
- relative to the same method's one-thread median. Timing boundaries
- are defined in Section~\ref{sec:20k-design}; ratios across rows span
- days with different host conditions. The two largest four-worker
- cross-fitted times (47.49 and 39.23 seconds) coincided with high system
- time, which points to memory compression.}
- \label{tab:20k-resources}
- \begin{tabular}{@{}lrrrr@{}}
- \toprule
- Method & Threads & Wall seconds & Speedup & Peak RSS (GiB) \\
- \midrule
- \tabinput{tables/20k_resources.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-The numerical audit preserves its original elementwise tolerances,
-$\mathrm{rtol}=10^{-6}$ and $\mathrm{atol}=10^{-8}$. All 16 repeated-run
-comparisons within a method and worker count are exact: eight cross-fitted
-and eight in-sample. Selected exponents and priors, integer
-iteration counts and convergence flags agree across counts. With
-cross-fitted scores, one and four workers differ by about the in-sample
-amounts below: on the PC-adjusted panel by at most $1.2846\times10^{-7}$ in
-effects, $3.0606\times10^{-10}$ in standard errors, $1.3189\times10^{-5}$
-in p-values and $6.45\times10^{-5}$ in log-base-ten p-values. One-thread
-results equal those of 2.0.0.dev6 bit for bit. In 2.0.0.dev6, whose fold
-fits' products were not threaded, one and four workers gave identical
-association arrays; only the cross-validation fit's coefficients, which
-select the prior, differed beyond the strict tolerance.
-With in-sample scores the differences equal those of the reruns with commit
-e4089d8. On the unstructured panel they are of the original run's size. On
-the PC-adjusted panel they are about tenfold: the largest are
-$1.3446\times10^{-7}$ for association effects, $2.1913\times10^{-10}$ for
-standard errors and $1.9618\times10^{-5}$ for p-values, and
-$1.06\times10^{-4}$ in log-base-ten p-values, against
-$9.7892\times10^{-9}$, $3.0826\times10^{-11}$, $1.4312\times10^{-6}$ and
-$1.15\times10^{-5}$ in the original run. Covariates are now removed by subtracting
-rank-$q$ corrections from products of unprojected genotypes
-(Equation~\eqref{eq:rank-q}), which probably amplifies summation-order
-differences when PCs explain genotype variance. All-variant significance
-masks agree at 0.05, 0.01, 0.001, $0.05/20{,}000$ and $5\times10^{-8}$
-in all 60 checks, 30 cross-fitted and 30 in-sample. The four-versus-one
-tolerance failures, six per set of fits, still count as failures, and other
-data could cross a threshold.
-
-Table~\ref{tab:20k-science} reports descriptive chromosome-6 diagnostics
-from four-worker cross-fitted fits. Fitted HE ratios are approximately
-0.52 and 0.50. The fits detect all ten designated QTLs at both tested
-stringent thresholds, a saturated result.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Descriptive diagnostics on the 3,300-marker genetic-null
- chromosome of each 20,000-marker panel, using four requested workers.
- Rejections are percentages. Each entry is unchanged across three timing
- repetitions of one phenotype. Reported $h^2$ follows the package's
- covariance-coefficient convention.}
- \label{tab:20k-science}
- \begin{tabular}{@{}lrrrrr@{}}
- \toprule
- Method & Reported $h^2$ & $\lgc$ & $p<0.05$ & $p<0.01$ & $p<0.001$ \\
- \midrule
- \tabinput{tables/20k_science.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-The separate storage experiment replaces the cache experiment, since no
-cache remains (Table~\ref{tab:20k-storage}). With dev5, disabling the
-cache had cut peak RSS by 63\% at 13\% and 25\% longer wall time. Calls
-stored two bits each about halve the remaining peak, to 0.77 and 0.79~GiB
-(0.73~GiB with in-sample scores on 5 October), at the same wall time.
-All six storage pairs have exactly equal saved association arrays,
-variational coefficients and nested fit diagnostics. The calls, prepared
-per-marker values, Gram matrices and fitting workspaces stay in memory,
-so the analysis is not out-of-core.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Separate storage experiment at 50,000 samples and 20,000 markers,
- explicit HE, cross-fitted scores and four workers, 2.0.0.dev6. Entries are median [minimum, maximum]
- over three matched repetitions. The only change is how the calls are
- stored: one byte or two bits each.}
- \label{tab:20k-storage}
- \begin{tabular}{@{}lrr@{}}
- \toprule
- Calls & Wall seconds & Peak RSS (GiB) \\
- \midrule
- \tabinput{tables/20k_storage.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-Resource interpretation has one additional limit. In the original
-run, system-wide VM observations spanning the period after primary run
-nine through the end of all fits record 32,093 additional swap-in pages
-and 111,568 swap-out pages. They cannot identify which fit caused
-swapping. The dev5 reruns recorded 7,682 swap-in pages and no
-swap-outs; the later reruns kept no VM counters.
-
-\subsection{Work reduction: paired fits and Lanczos accuracy}
-\label{sec:dev5-results}
-
-Table~\ref{tab:dev5-paired} compares frozen 2.0.0.dev4 and 2.0.0.dev5
-sources on five seeded synthetic workloads, one per association path. Each
-source first warmed its own Numba cache on a small panel. Measured fits
-then ran in fresh processes, two per source, alternating which source ran
-first. An unrelated session's jobs kept the host at a load average of
-about 2.4 throughout, so the timings are paired under shared load. Both repetitions of every fit returned
-identical arrays.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Paired fits of frozen 2.0.0.dev4 and 2.0.0.dev5 sources on
- simulated panels (samples/markers). Fit seconds are median [minimum,
- maximum] over two fresh-process repetitions; the ratio compares medians.
- Peak RSS is the median whole-process value in GiB. Agreement is the
- largest absolute difference in $\log_{10}p$ between versions. MLMM's
- default forward-scan precision changed from float64 to float32.}
- \label{tab:dev5-paired}
- \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xrrrrrl@{}}
- \toprule
- Workload & dev4 s & dev5 s & Ratio & dev4 GiB & dev5 GiB & Agreement \\
- \midrule
- \tabinput{tables/dev5_paired.tex}
- \bottomrule
- \end{tabularx}
-\end{table}
-
-The exact LOCO scan took 13.3 instead of 79.6 seconds. Its CPU time fell
-less, from 89 to 60 seconds, because the factorizations use several cores
-where the eigensolver used about one. The first group took 31
-factorizations and the other 21 took 11 to 18 (median 13). Variance ratios
-agreed to a relative $6.1\times10^{-7}$, and $\log_{10}p$ to
-$3\times10^{-5}$; the remaining difference is float32 rounding under a
-different whitening. Peak RSS fell from 1.14 to 0.80 GiB. MLMM ran five
-times faster and selected the same cofactors under all three criteria;
-its new float32 default accounts for part of that gain.
-
-The two-step paths gained less, 1.8-fold for BOLT-style inf and 1.5-fold for
-HRATT with REML, because their genotype passes were already batched. Their
-heritability estimate moved from 0.4440 to 0.4369 with the new Lanczos
-probes. With new calibration markers, $\log_{10}p$ moved by up to 0.07 at
-$p\approx4\times10^{-31}$. These are Monte Carlo changes, not errors of
-either version. Uncached HRATT-HE used 32 HE probes but no Lanczos probes
-or calibration markers here. Its p-values were identical. Its peak RSS fell from
-1.14 to 0.93 GiB at similar speed. A same-day check at 50,000 samples
-gives the same picture. With 12,000 markers, REML fits took 31.7 seconds
-with 2.0.0.dev5 against 49.8 with 2.0.0.dev4. Cached four-worker HE fits
-with 20,000 markers took 24.0 and 24.2 seconds. Peak RSS was
-5.1 GiB for HE in both versions, and 4.1 against 4.2 GiB for REML.
-
-Table~\ref{tab:dev5-slq} supports the new Lanczos defaults. Each panel
-compares two-step REML with exact REML on a dense kinship formed from the
-same projected genotype blocks, over independent probe seeds. The table
-comes from a rerun with commit e4089d8, which reproduced the dev5 study to
-within $5\times10^{-7}$ in every summary.
-Twenty-four steps reproduced 96 to within $1.1\times10^{-7}$ in $h^2$ on
-every panel. Sixteen steps missed by $1.1\times10^{-4}$ when markers were
-fewer than samples. The remaining error came from the probes. With six
-populations at $n=500$, 12 probes gave a standard deviation of 0.116 over
-seeds and one error of 0.38; 48 probes reduced these to 0.018 and 0.028.
-On the other panels the gain was smaller. These six panels, each with one
-phenotype, test the trace estimator, not the sampling distribution of
-$h^2$.
-
-\medskip\noindent
-\begin{minipage}{\textwidth}
- \centering\small
- \captionof{table}{Two-step REML heritability at 24 Lanczos steps against
- exact REML on the same projected genotypes (samples/markers), commit
- e4089d8. Entries are
- mean $\pm$ standard deviation over six probe seeds (twelve at $n=500$),
- with the largest absolute error in parentheses. The last column is the
- largest change from 24 to 96 steps. In the first simulated $h^2=0.95$
- panel both solvers reach the lower variance-ratio boundary
+ \caption{Two-step REML heritability at 24 Lanczos steps against exact REML on
+ the same projected genotypes (samples/markers). Entries are mean $\pm$
+ standard deviation over six probe seeds (twelve at $n=500$), with the
+ largest absolute error in parentheses. The last column is the largest change
+ from 24 to 96 steps. In the first panel with a simulated $h^2$ of 0.95 both
+ solvers reach the lower boundary of the variance ratio
  ($\log\delta=-10$, the upper limit for $h^2$).}
- \label{tab:dev5-slq}
+ \label{tab:slq}
  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xrrrr@{}}
  \toprule
  Panel & Exact $h^2$ & 12 probes & 48 probes & 24 vs 96 steps \\
  \midrule
- \tabinput{tables/dev5_slq.tex}
- \bottomrule
- \end{tabularx}
-\end{minipage}
-\medskip
-
-\subsection{Genotype streaming: paired fits and memory growth}
-\label{sec:streaming-results}
-
-Table~\ref{tab:streaming-paired} compares frozen 2.0.0.dev5 with commit
-d51b4c3, which is e4089d8 with HRATT renamed (Section~\ref{sec:streaming-methods}),
-on every association path. Each source runs with its defaults: dev5 caches
-standardized genotypes wherever they fit its $4\times10^9$-byte budget, as on
-every panel here, and d51b4c3 decodes int8 or two-bit calls on
-every pass. Each fit ran three times per source in fresh processes, the source
-order rotating, and every measurement waited until the host's one-minute load
-average was below 5.
-
-The two-step paths need 2.4 to 2.8 times less memory with int8 calls and 3.1
-to 4.2 times less with two-bit calls. HRATT-HE ran 4\% faster than dev5 on one
-thread and 14\% faster on four. BOLT-style inf, BOLT-style mixture and HRATT with REML took
-1.19 to 1.23 times as long, since every pass now decodes the calls, and 1.14 to
-1.18 times with two-bit calls. Exact LOCO and MLMM, whose code did not change,
-took the same time. Every repetition returned identical arrays, two-bit and int8
-calls gave identical arrays in every workload, exact LOCO and MLMM matched dev5
-exactly, and the two-step paths moved by at most $4.2\times10^{-5}$ in
-$\log_{10}p$. Table~\ref{tab:streaming-scaling} varies the number of markers
-for HRATT-HE at 10{,}000 samples. Peak RSS grows by 0.36 bytes per genotype
-with two-bit calls and 1.14 with int8 calls, against 4.06 with dev5's cache and
-1.26 without it. d51b4c3 runs slightly faster than dev5 with its
-cache, 16.3 against 17.9 seconds at 80{,}000 markers, and needs 39\% less time
-than dev5 without it.
-
-The steps between the two versions are archived separately:
-\code{20261004-}\allowbreak\code{genotype-streaming} (12aa504, covariates no
-longer projected per marker), \code{20261004-}\allowbreak\code{gram-cache}
-(Gram matrices stored in float32 and cached in part, which made
-cross-validation 1.5 and 2.5 times faster for BOLT-style mixture and HRATT where float64
-Grams had exceeded the budget) and \code{20261004-}\allowbreak\code{packed-calls}
-(two-bit calls, no float cache).
-
-\begin{table}[htbp]
- \centering\small
- \caption{Paired fits of frozen 2.0.0.dev5 and commit d51b4c3 on simulated
- panels (samples/markers), each with its defaults: dev5 with its float
- genotype cache, d51b4c3 with int8 calls or, on the two-step
- paths, two-bit calls. Fit seconds and whole-process peak RSS (GiB) are
- medians over three fresh-process repetitions per source, each started below
- a one-minute load average of 5; repetitions were within 8\% of their median,
- 14\% for four-thread fits. Agreement is the largest absolute difference in
- $\log_{10}p$ between versions; two-bit and int8 results were identical.}
- \label{tab:streaming-paired}
- \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xrrrrrrl@{}}
- \toprule
- Workload & dev5 s & int8 s & Two-bit s & dev5 GiB & int8 GiB & Two-bit GiB & Agreement \\
- \midrule
- \tabinput{tables/streaming_paired.tex}
+ \tabinput{tables/slq.tex}
  \bottomrule
  \end{tabularx}
 \end{table}
 
-\begin{table}[htbp]
- \centering\small
- \caption{HRATT-HE at 10{,}000 samples: median fit seconds / peak RSS (GiB)
- over three repetitions, for dev5 with its default float genotype cache,
- which held every panel, and with the cache disabled, and for the current
- source with int8 and two-bit calls. The last row is the least-squares growth
- of peak RSS per genotype. Agreement compares dev5's default with the current
- source; two-bit and int8 results were identical.}
- \label{tab:streaming-scaling}
- \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xrrrrl@{}}
- \toprule
- Markers & dev5 cache & dev5 no cache & int8 & Two-bit & Agreement \\
- \midrule
- \tabinput{tables/streaming_scaling.tex}
- \bottomrule
- \end{tabularx}
-\end{table}
-
-\subsection{Case-control outcomes and sampling weights: prespecified validation}
+\subsection{Weighted and case-control tests under selection}
 \label{sec:weights-binary-results}
 
-A prespecified simulation (archive \code{20261005-}\allowbreak\code{hratt-weights-binary},
-protocol frozen before the main run) drew samples from fresh
-Balding--Nichols populations of 40,000. The target was 5,000 participants
-under six selection scenarios with inverse-probability weights.
-The design used 20,000 independent markers with half at base
-minor allele frequency 1--5\%, null and mixed traits, and binary traits at
-1, 5 and 20\% prevalence: 30 replicates per null cell and 10 per mixed cell.
-Two of its seven criteria passed.
+\paragraph{Design.}
+We drew samples of about 5,000 people from fresh Balding--Nichols populations of 40,000,
+with 20,000 independent markers, half of them at a base minor allele frequency of 1--5\%.
+S0 is a random sample. S1 adds weights unrelated to anything, S2 selects on the
+covariate, S3 on the outcome and S4 on ancestry, each with inverse-probability weights.
+S5 takes cases and controls at 1:1 or 1:4. Null cells have 30 replicates. Mixed cells have ten, with ten QTL each and
+a polygenic background on nine chromosomes. The protocol, with seven criteria, was frozen
+on 5 October 2026 (\code{benchmarks/hratt\_followups\_plan.md}). All 660 cases ran, and 2,314 of 2,320 fits
+converged. The six others are left out: three at 1\% prevalence, and three with $F_{ST}=0.05$ and no principal components.
+On the rest, five of the seven criteria passed.
 
-Weighted quantitative tests were calibrated without structure
-(Table~\ref{tab:weights-quantitative}): $\lgc$ 0.995--1.003 and 0.94--1.00
-times the nominal rate at $\alpha=10^{-3}$ for minor allele frequency
-$\ge5\%$ (0.90--1.05 for 1--5\%), including selection on the
-outcome (S3), where the Huber--White sandwich rejected 12 times too often
-for minor allele frequency 1--5\%.
-Mean QTL $\chi^2$ for weighted HRATT was 1.39 to 2.63 times that of
-the same test without a polygenic offset. With structure and weights
-that depend on ancestry (S4), exchangeability failed. $\lgc$ was 0.93, and
-variants with minor allele frequency 1--5\% were rejected 5.75 times too often
-at $10^{-3}$ and 17 times at $10^{-4}$, where the sandwich was calibrated.
-Ancestry covariates alone did not fix this; with covariate-specific
-genotype distributions they did (Section~\ref{sec:followup-results}).
+\paragraph{Effects and signal.}
+Cross-fitting removed the attenuation of in-sample scores (Table~\ref{tab:followup-effects}). Two estimates stayed low.
+Under selection on the outcome (S3) weighted HRATT was 5.4\% low (Monte Carlo SE 2.1), which fails the criterion of
+5\%, and weighted least squares 4.0\%. The paired difference was $-1.4$ percentage points (SE 1.3).
+At $F_{ST}=0.05$ without principal components, weighted HRATT was 7.4\% low (SE 2.8, eight converged replicates).
+This cell had no criterion, and with principal components the bias was 1.0\%.
 
-Binary tests had lopsided tails at 1\% and 5\% prevalence
-(Table~\ref{tab:weights-binary}). The saddlepoint p-value adds both tails at
-$\pm|u|$, as SAIGE's does, so a skewed null does not put $\alpha/2$ in each
-tail, which the per-tail criterion required. Two-sided rates were 0.94--1.03
-times nominal at $10^{-3}$ and 0.85--1.22 at $10^{-4}$ in the prespecified
-cells at $F_{ST}=0$, and 0.86--1.04 and 0.82--1.22 across every cell but
-S4 (lowest in the weighted $F_{ST}=0.05$ cell).
-Without the saddlepoint the heavier tail reached 46 times nominal at
-$10^{-4}$, and the model-based logistic variance gave $\lgc=0.36$ at 1\%
-prevalence. Two of 30 replicates at 1\% prevalence stopped with a
-separation error from the per-group null fit with its in-sample offset;
-with cross-fitted scores none did (Section~\ref{sec:followup-results}).
+The mean paired ratio of QTL $\chi^2$ with cross-fitted and in-sample scores was 0.999--1.009 for quantitative and
+0.995--0.999 for binary traits, so the criterion of 0.95 passed. Weighted HRATT gave 1.20--1.29 times the mean
+$\chi^2$ of weighted least squares in S1--S3, and unweighted binary HRATT 1.04 times that of logistic regression.
 
-HRATT's effect estimates were attenuated in every cell: by 32\% without
-selection and by 33--46\% in S1--S3, with correlation 0.991--0.999
-(mean 0.997) to the population slopes across replicates. The in-sample
-LOCO prediction absorbs part of each QTL's effect. Cross-fitting reduced
-this attenuation (Section~\ref{sec:followup-results}).
-Excluding the saddlepoint, the weighted paths took 1.32 and 1.28 times as
-long as HRATT-HE, against prespecified limits of 1.3 and 1.6; the saddlepoint
-took a median 1.2--1.7 seconds per fit, about as long as an HRATT-HE fit.
+\paragraph{Calibration.}
+The criteria for quantitative and binary calibration passed
+(Tables~\ref{tab:weights-quantitative} and~\ref{tab:weights-binary}). Three comparisons say why the test has the form it has.
+\begin{itemize}
+ \item \emph{Tails.} With normal tails the error grows as the threshold tightens. Under selection on the outcome,
+ weighted tests of variants at 1--5\% rejected 4.8 times too often at $10^{-3}$ and 16 times at $10^{-4}$, against 0.97 and 0.76
+ with the saddlepoint.
+ \item \emph{Variance.} The sandwich rejected the same variants 17 and 72 times too often. The model-based logistic variance was
+ calibrated in the bulk ($\lgc$ 1.00--1.02). With the in-sample scores of the pilots it was not
+ (Section~\ref{sec:weights-binary}).
+ \item \emph{Ancestry.} When selection follows ancestry (S4), one allele frequency for everybody gave 6.6 (quantitative) and 4.0
+ (binary) times the nominal rate at $10^{-3}$ for variants at 1--5\%, with principal components among the covariates.
+ Ancestry-specific frequencies gave 0.82 and 0.98, but 5.9 and 3.2 without the principal components.
+\end{itemize}
+At 1\% prevalence the two tails of the default test were 0.23 and 1.79 times $\alpha/2$ at $10^{-3}$. Doubling the smaller tail
+evened them to 0.52 and 0.98. On the null chromosome of the mixed traits $\lgc$ was 0.974--1.024.
 
-\paragraph{Uncertainty in Figure~\ref{M-fig:extensions}b,c.}
-For each of 30 independent panels let $k_i$ count rejections among $n_i$
-eligible null variants. We pooled counts to estimate the rejection rate
-$\hat p=\sum_i k_i/\sum_i n_i$. Its linearized standard error is the
-sample standard deviation of $k_i-\hat p n_i$ divided by
-$\sqrt{30}\,\bar n$. We used the 97.5th percentile of Student's $t$
-distribution with 29 degrees of freedom for the interval on each side,
-then divided both limits by the nominal rate. This calculation allows
-tests from the same panel to be dependent.
+\paragraph{Time.}
+The main run shared the machine with other work, so we timed four replicates of every cell again on a quiet
+machine. Each of these fits takes one or two seconds. Cross-fitted scores took a median of 0.98 times as long as
+in-sample ones for quantitative traits (interquartile range 0.95 to 1.01 over 28 pairs) and 1.03 times for case-control
+traits (0.85 to 1.10 over 8 pairs), within the limit of 1.25. Weighted HRATT, without the time for its saddlepoint, took 1.69 times as
+long as unweighted HRATT with HE (1.45 to 2.55 over 24 pairs), above the limit of 1.3.
+
+\paragraph{Intervals in Figure~\ref{M-fig:extensions}b,c.}
+In replicate $i$ let $k_i$ of $n_i$ eligible null variants be rejected. The rate is
+$\hat p=\sum_i k_i/\sum_i n_i$, and its linearized standard error is the standard
+deviation of $k_i-\hat p n_i$ divided by $\sqrt{30}\,\bar n$, which allows for dependence
+between tests of one panel. Intervals use Student's $t$ with 29 degrees of freedom.
 
 \begin{table}[htbp]
  \centering\small
- \caption{Weighted quantitative tests: rejection rates of null variants over
- nominal, pooled over 30 replicates, with $\lgc$ on minor allele frequency
- $\ge5\%$. HRATT is the retrospective test with saddlepoint tails; ``normal
- tails'' and ``sandwich (HC0)'' replace its tails or its variance on the same
- residuals.}
- \label{tab:weights-quantitative}
- \begin{tabular}{@{}llrrrr@{}}
+ \caption{Effects at the QTL of mixed traits. Relative bias (\%) of the
+ per-allele estimates against the population slopes (within populations at
+ $F_{ST}=0.05$, and marginal log odds ratios for binary traits), as a mean over 10
+ replicates with its Monte Carlo SE, and the mean QTL $\chi^2$.}
+ \label{tab:followup-effects}
+ \begin{tabular}{@{}llrr@{}}
  \toprule
- & & & \multicolumn{2}{c}{$\alpha=10^{-3}$, MAF} & $10^{-4}$ \\
- Scenario & Method & $\lgc$ & 1--5\% & $\ge5\%$ & all \\
+ Cell & Method & Bias (SE) & QTL $\chi^2$ \\
  \midrule
- \tabinput{tables/weights_binary_quantitative.tex}
+ \tabinput{tables/weights_effects.tex}
  \bottomrule
  \end{tabular}
 \end{table}
 
 \begin{table}[htbp]
  \centering\small
- \caption{Binary tests: rejection rates of null variants with minor allele
- frequency $\ge1\%$ in each tail, over $\alpha/2$, by the sign of the effect,
- pooled over 30 replicates (28 for S0 at 1\% prevalence). We report
- $\lgc$ for minor allele frequency $\ge5\%$. Cells give prevalence and
- scenario. The model-based variance replaces the
- retrospective variance by $\sum_i\mu_i(1-\mu_i)\tilde g_{ij}^2$ with normal
- tails.}
+ \caption{Weighted tests of quantitative traits: null rejection rates over
+ nominal, pooled over 30 replicates. $\lgc$ uses variants with a minor allele frequency
+ (MAF) of at least 5\%. The indented rows replace one part of the test above
+ them: its saddlepoint tails, its variance, its weights or its ancestry-specific
+ allele frequencies.}
+ \label{tab:weights-quantitative}
+ \begin{tabular}{@{}llrrrr@{}}
+ \toprule
+ & & & \multicolumn{2}{c}{$\alpha=10^{-3}$, MAF} & $10^{-4}$ \\
+ Cell & Method & $\lgc$ & 1--5\% & $\ge5\%$ & all \\
+ \midrule
+ \tabinput{tables/weights_quantitative.tex}
+ \bottomrule
+ \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+ \centering\footnotesize
+ \caption{Case-control tests: null rejection rates in each tail over $\alpha/2$, by the
+ sign of the effect, for variants with a minor allele frequency of at least 1\%, pooled over 30
+ replicates. $\lgc$ uses variants above 5\%. Cells give prevalence and scenario. HRATT adds
+ the tails beyond $\pm|u|$, as SAIGE does, and doubled tails use twice the smaller one. The model-based
+ variance is $\sum_i\mu_i(1-\mu_i)\tilde g_{ij}^2$ with normal tails.}
  \label{tab:weights-binary}
  \begin{tabular}{@{}llrrrrr@{}}
  \toprule
  & & & \multicolumn{2}{c}{$\alpha=10^{-3}$} & \multicolumn{2}{c}{$\alpha=10^{-4}$} \\
  Cell & Method & $\lgc$ & Upper & Lower & Upper & Lower \\
  \midrule
- \tabinput{tables/weights_binary_binary.tex}
+ \tabinput{tables/weights_binary.tex}
  \bottomrule
  \end{tabular}
 \end{table}
 
 \FloatBarrier
-\subsection{Cross-fitted scores and covariate-specific genotype distributions: prespecified validation}
-\label{sec:followup-results}
-
-The follow-ups of Section~\ref{sec:crossfit} were validated on the samples
-of Section~\ref{sec:weights-binary-results}, regenerated from their seeds
-(archive \code{20261006-}\allowbreak\code{hratt-followups}, protocol frozen
-before the main run). The new cells were mixed traits at $F_{ST}=0.05$ and
-variants of the structured cells with 10 principal components among the
-covariates, which the driver computed from 2,000 thinned markers by four
-iterations of a randomized subspace method. All 660 cases completed, and
-five of seven criteria passed.
-
-\paragraph{Effects.}
-Cross-fitting reduced attenuation (Table~\ref{tab:followup-effects}).
-\begin{itemize}
- \item Without structure or selection on the outcome (S0--S2), HRATT's
-  effects were within 1\% of the population slopes. Unweighted, it was 8\%
-  low under selection on the outcome, as the design expects.
- \item At $F_{ST}=0.05$ without principal components they were 2.0\% below the
-  within-population slopes.
- \item Weighted HRATT at $F_{ST}=0.05$ without principal components was 5.5\%
-  below the within-population slopes (Monte Carlo SE 2.6; not a prespecified
-  cell), and 1.0\% low with them.
- \item In-sample scores gave $-28$ to $-36$\%.
- \item Under outcome selection (S3), weighted HRATT was 5.42\% low
-  (Monte Carlo SE 2.12), failing criterion F1. Weighted least squares
-  was 4.04\% low on the same samples. The paired difference was $-1.39$
-  percentage points (Monte Carlo SE 1.30). This comparison cannot
-  isolate the cause of the shared bias.
- \item Binary one-step effects were within about 3\% of the population marginal log
-  odds ratios, with Monte Carlo SEs of 4--9\%; in-sample scores gave
-  $-16$\% and $-18$\%.
-\end{itemize}
-
-\paragraph{Signal and detection.}
-The mean paired ratio of QTL $\chi^2$ with cross-fitted versus in-sample
-scores was 0.999--1.009 for quantitative traits and 0.995--0.999 for
-binary traits. The quantitative ratios passed the prespecified F2 floor
-of 0.95. Weighted HRATT gave 1.20--1.29 times the mean QTL $\chi^2$ of
-weighted least squares in S1--S3 (1.11--1.29 across cells). In S0,
-unweighted binary HRATT gave 1.04 times that of logistic regression.
-
-Similar mean statistics do not establish equal power. In an exploratory
-comparison across nine cells, all 900 paired QTL p-values changed.
-At $0.05/20{,}000$ there were 11 discordant calls (five only with
-cross-fitting, six only in sample). At $5\times10^{-8}$ there were five
-(three and two, respectively). Cells can share samples.
-
-\paragraph{Calibration.}
-At $F_{ST}=0$, the prespecified F3 and F4 checks passed. The rejection
-rates below pool variants with minor allele frequency (MAF)
-$\ge1\%$. Table~\ref{tab:followup-calibration} splits the two-sided
-rates at $10^{-3}$ by MAF.
-\begin{itemize}
- \item Quantitative $\lgc$ was 0.993--1.008, with 0.92--1.04 times the nominal
-  rate at $10^{-3}$.
- \item Binary two-sided rates were 0.94--1.08 at $10^{-3}$ and 0.84--1.14 at
-  $10^{-4}$. At 1\% prevalence no replicate failed (2 of 30 on 5 October).
- \item At 1\% prevalence in S0, unweighted binary HRATT with doubled
-  tails gave 153 positive rejections in 597,056 tests at $\alpha=10^{-3}$. The upper
-  tail was 0.513 times $\alpha/2$, just above the F4 lower limit of 0.5.
- \item On chromosome 10 of the mixed traits $\lgc$ was 0.971--1.024. This
-  includes the refitted scores with $\lambda$ at $F_{ST}=0.05$.
-\end{itemize}
-
-An exploratory split of that upper tail gave 0.096 times nominal
-(14 of 291,130 tests) at $1\%\le\mathrm{MAF}<5\%$ and 0.909
-(139 of 305,926) at $\mathrm{MAF}\ge5\%$. The low-frequency value
-of 0.52 in Table~\ref{tab:followup-calibration} combines both tails.
-The default distance rule gave 295 low-frequency rejections, all negative,
-or 1.013 times the two-sided target.
-
-With weights that depend on ancestry (S4) and principal components among
-the covariates, weighted tests rejected low-frequency variants at 0.85
-(quantitative) and 0.96 (binary) times the nominal rate at $10^{-3}$. The
-pooled-frequency model gave 6.54 and 3.96 with the same covariates, and
-the new model without principal components 5.86 and 3.16.
-
-A rerun of the five S4 cells on 8 October (archive
-\code{20261008-}\allowbreak\code{hratt-followups-}\allowbreak\code{builtin-pcs},
-130 cases, protocol frozen before the run) replaced those components by the
-built-in exact SVD of the same thinned panels; cells without components
-matched the 6 October results to three decimals. The rates became 0.82 and 0.98
-times nominal, with $\lgc$ 0.989 and 0.984, against 6.64 and 3.95 with pooled
-frequencies; in the 10-replicate mixed cell the rate was 0.77 against 0.92.
-The effect, mean QTL $\chi^2$ and chromosome-10 criteria still passed on these cells.
-One binary case crashed in Apple Accelerate's \code{dgemm} on a loaded host
-and completed cleanly when regenerated; its cell uses the other 29
-replicates.
-
-\paragraph{Time.}
-Cross-fitting took 1.11 (quantitative) and 1.08 (binary) times as long as
-in-sample scores on the same cases. Weighted HRATT took 1.55 times as long as
-HRATT-HE, excluding the saddlepoint, failing the limit of 1.3; it was 1.32
-on 5 October, before the covariate-specific frequencies.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Effects at the QTL of mixed traits: relative bias (\%) of the
- per-allele estimates against the population slopes (within-population at
- $F_{ST}=0.05$; marginal log odds ratios for binary traits), mean over 10
- replicates with its Monte Carlo SE, and mean QTL $\chi^2$.}
- \label{tab:followup-effects}
- \begin{tabular}{@{}llrr@{}}
- \toprule
- Cell & Method & Bias (SE) & QTL $\chi^2$ \\
- \midrule
- \tabinput{tables/followup_effects.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-\begin{table}[htbp]
- \centering\small
- \caption{Two-sided null rejection rates relative to nominal over 30
- replicates. The last column pools MAF $\ge1\%$. The low-frequency bin
- excludes 5\%, and $\lgc$ uses MAF $\ge5\%$. Both tail rules count
- rejections of either sign. Pooled frequencies assign the same allele
- frequency to every sample.}
- \label{tab:followup-calibration}
- \begin{tabular}{@{}llrrrr@{}}
- \toprule
- & & & \multicolumn{2}{c}{$\alpha=10^{-3}$, MAF} & $10^{-4}$ \\
- Cell & Method & $\lgc$ & 1--5\% & $\ge5\%$ & all \\
- \midrule
- \tabinput{tables/followup_calibration.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-\subsection{RegMap check: convergence of the HRATT fits}
-\label{sec:atwell-convergence}
-
-Section~\ref{M-sec:atwell-results} reports the prespecified check on the
-RegMap panel.
-In the exploratory 17 October convergence check, five of eight HRATT
-scans reached 100 iterations without converging. These were the four
-hypersensitive responses and FLC expression, all with estimated
-$h^2\ge0.992$. They took 101--143 seconds, against 12--30 seconds for
-converged fits and under two seconds for the other methods. HRATT recovered
-all four hypersensitive response controls. FLC expression was exploratory.
-These samples hold 84 to 166 accessions, where \code{auto} uses exact LOCO.
-The check covers data handling and power at large effects.
-
-\subsection{Sample-size scaling, cache budgets and convergence}
-\label{sec:dev8-reruns}
-
-On 29 October we reran the package benchmarks with 2.0.0.dev8 at commit
-\code{d550c412}, on an Apple M2 Pro with 16~GiB RAM. Selected measurements,
-manifests and diagnostics are retained in the compact
-\code{20261029-report-evidence} bundle; full inputs and worker output
-remain in the original local archives. The requested worker and
-native-library limits were one except where stated; the active Apple
-Accelerate thread pool could not be independently observed. Whole-process
-time includes startup and input handling. The sample-size and 400,000-variant
-drivers observed load but did not forward their load limit to fit workers.
-
-Table~\ref{tab:dev8-ladder} fixes the marker count at 20,000 and varies
-the number of samples. Each entry is one run on a synthetic mixed trait.
-The panels share a 100-marker founder-block design but are distinct
-realizations, and the number of founders changes with sample size. In single
-runs, HRATT-HE took 3.27 seconds at 5,000 samples against 4.00--4.13 for the
-other two methods run there (exact stops at 2,500), and 25.75 against
-47.07--102.20 at 100,000; at 1,000 and 2,500 samples BOLT-style inf took
-less time. External programs are not compared. At 100,000,
-three further balanced-order repetitions on the same input gave median
-[minimum, maximum] seconds of 25.836 [25.565, 26.307] for HRATT-HE
-and 101.770 [101.540, 102.395] for BOLT-style inf. Median peak RSS was 2.491
-and 3.598~GiB, respectively. Each method's p-values exactly matched its own first run.
-These repetitions measure timing variability on one input.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Whole-process wall seconds in the 20,000-marker sample-size
- ladder, one run per cell. The panels are different realizations.}
- \label{tab:dev8-ladder}
- \begin{tabular}{@{}rrrrr@{}}
- \toprule
- Samples & HRATT-HE & HRATT-REML & BOLT-style inf (mixmogam) & Exact \\
- \midrule
- \tabinput{tables/dev8_sample_ladder.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-On a separate 50,000-sample HAPNEST panel with longer-range LD, single
-runs took 17.48 seconds for HRATT-HE and 76.25 for BOLT-style inf.
-
-Table~\ref{tab:dev8-paired} compares the previous and current HRATT-HE
-implementations on two 50,000-sample HAPNEST panels. Each entry uses three
-warmed, alternating-order pairs. At the default cache budget, the small
-timing differences do not establish a speedup. With a deliberately
-restricted 28,000,000-byte budget, median paired baseline/current ratios
-were 1.093 and 1.129. All saved arrays matched exactly within each pair;
-shared diagnostics passed their tolerance and both variational stages
-converged with matching iteration counts. Initial cross-fit allocations
-were partial, but the new implementation can expand the cache after the
-hold-out fit releases its allocation; final occupancy was not measured.
-The restricted-cache run used a corrected archived benchmark driver,
-because the driver at the time passed the cache option under the wrong
-keyword. It used the default cross-fitting configuration.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Three paired runs per panel at 50,000 samples and 20,000
- markers. Default-budget entries are median wall seconds. The restricted
- column is the median paired baseline/current wall-time ratio.}
- \label{tab:dev8-paired}
- \begin{tabular}{@{}lrrr@{}}
- \toprule
- Panel & Baseline, s & dev8, s & Restricted ratio \\
- \midrule
- \tabinput{tables/dev8_paired.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-At 5,000 samples and 800,000 variants, one HRATT-HE fit per cache budget
-took 48.7 seconds with 1~GB and 47.1 with 2~GB; p-values matched exactly
-and both stages converged. The 1~GB budget initially retained 4,570 of
-6,260 cross-fit blocks. Final occupancy was not measured, and two single
-timings cannot show a cache-budget speedup.
-
-The 308-fit scale study includes ten independent replicates for each of
-five methods in each of five calibration cells. In the unstructured pure
-null, mean fractions below $p=0.05$ were 0.0509--0.0512 across methods;
-in the structured null they were 0.0417--0.0483. BOLT-style inf's structured-null
-fractions ranged from 0.0279 to 0.0703 across replicates. Variant-level
-binomial intervals in the original summary assume independence despite LD
-and do not describe uncertainty in the overall rate.
-
-In the 2.0.0.dev8 rerun, \code{bolt} used the mixture in 31 of 50 fits.
-It selected the mixture in one of ten unstructured null fits, none of
-the ten structured null fits and all ten fits in each of the other three
-cells. Of the 31, 11 used median matching and 20 used LD-score intercepts.
-Thus the two null cells mainly assess the infinitesimal test. These runs
-predate the current block-jackknife check on mixture calibration.
-In the confounded cell, BOLT-style mixture, HRATT-HE and HRATT-REML each had at
-least one non-converged stage in 10/10 replicates; with two PCs the counts
-were 7/10, 8/10 and 7/10. The aggregate summaries include those fits.
-
-All finite masks matched in the configuration study. At 5,000 samples and
-400,000 variants, unpinned-BLAS BOLT-style mixture exceeded the $10^{-6}$
-absolute log-p tolerance at 8 of 400,000 variants, with maximum $8.39\times
-10^{-6}$; other configurations met it. A paused worker's original parent
-wall time includes the pause and is not a runtime measurement; an isolated
-repeat matched its stored arrays exactly.
-
-The Atwell control rerun again recovered six of seven controls with every
-method: A1 failed on Mo98/MOT1 and A2 passed because HRATT and BOLT-style inf
-recovered all controls found by exact LOCO. Four of eight HRATT scans had a
-non-converged stage. A2 includes those fits. The 17 October driver did
-not record convergence. Its exploratory follow-up
-(\code{exploratory/}\allowbreak\code{hratt\_convergence.csv}) found five
-such scans (Section~\ref{sec:atwell-convergence}). FLC expression converged
-in the 29 October rerun.
-
-\FloatBarrier
-
-\subsection{Sparse scores, shared phenotype fits and disk-backed Gram blocks}
+\subsection{Compressed scores, shared fits and disk-backed products}
 \label{sec:scalability}
 
-We timed three operations in the code shipped as 2.3.0.dev4
-(Table~\ref{tab:scalability}). PGEN scans start from a saved HRATT fit, the
-BOLT-style inf and HRATT-HE rows include the whole fit, and BGEN rows
-measure decoding and collecting dosages. Each pair used the same synthetic
-input on an Apple M2 Pro with 16~GiB RAM and warm storage. We rotated
-or alternated execution order after warm-up. The requested BLAS thread
-limit was one.
+Three options reduce the work of a scan without changing its results
+beyond rounding (Table~\ref{tab:scalability}). Each comparison used the same synthetic input on warm
+storage, with the order of the paths rotated between repeats, three repeats per path (four for BOLT-style
+inf), one BLAS thread and four Numba threads.
+\begin{itemize}
+ \item \emph{Sparse PGEN records} are scored without decoding them
+ (Equation~\eqref{eq:sparse-score}). The scans start from a saved HRATT fit, and the
+ one with 500,000 people includes writing the results. No $p$-value differed by more
+ than $4\times10^{-14}$.
+ \item \emph{Several traits} measured in the same people share genotype moments, the spectral
+ basis and the trace products of REML. Four traits needed 22 passes over the full
+ genotypes together and 69 one by one. Effects, $p$-values and variance components were
+ the same.
+ \item \emph{Gram matrices} beyond the memory budget can go to temporary files.
+ With 2~MB of memory HRATT rebuilt 200 blocks during its sweeps, and none with the
+ files. Keeping every block in memory took 0.32~s. All three fits gave identical results.
+\end{itemize}
+For a dense product of genotypes and vectors we also tried the Mailman algorithm \citep{liberty2009}. It was
+faster than BLAS for one vector and slower for 48, so the solver keeps BLAS
+(\code{benchmarks/mailman\_products.py}).
 
 \begin{table}[htbp]
  \centering\small
- \caption{Median wall times on warm storage. The reference uses the faster
- dense PGEN reader, separate BOLT-style inf fits, recomputed Grams or the
- upstream BGEN reader, respectively. Each median uses three runs per path,
- or four for BOLT-style inf. The ratio divides the reference median by the
- new median.}
+ \caption{Median wall times in seconds of the usual path and the one with less work. For
+ PGEN the usual path is the faster of two readers that decode every call.}
  \label{tab:scalability}
  \begin{tabular}{@{}lrrrrr@{}}
  \toprule
- Workload & Samples & Markers & Reference (s) & New (s) & Ratio \\
+ Workload & Samples & Variants & Usual & Reduced & Ratio \\
  \midrule
  \tabinput{tables/scalability.tex}
  \bottomrule
  \end{tabular}
 \end{table}
 
-Figure~\ref{fig:scalability-products} shows how the gain depends on the
-input. For PGEN we compared direct scoring with both packed and byte-per-call
-blocks. Equation~\eqref{eq:sparse-score} reduced wall time sixfold with
-98\% sparse records. The two medians differed by less than 1\% on the
-common-marker control. At 500,000 samples, 992 of the 1,024 records were sparse. The
-timer included writing all results to TSV and excluded fitting the 24-marker
-training panel. Alleles, marker order and finite-value masks agreed.
-The largest absolute $p$-value difference over the PGEN comparisons was
-$3.08\times10^{-14}$.
-
-We also grouped six variant calls into patterns for a kinship product,
-using the Mailman algorithm of \citet{liberty2009}. Encoding 65,537
-samples and 257 markers took 17.4~ms once. One subsequent product took
-5.51~ms for one right-hand side (packed BLAS, 10.49~ms) and 145.66~ms
-for 48 (packed BLAS, 41.67~ms). At 8 and 140 right-hand sides the
-relative Frobenius error exceeded the experiment's $4\times10^{-6}$
-tolerance. The solver therefore retains packed BLAS.
-
-\begin{figure}[htbp]
- \centering
- \includegraphics{figures/scalability_products.pdf}
- \caption{The benefit of a compressed representation depends on sparsity
- and on the number of vectors in a product. Open circles give individual
- reference-to-new time ratios for three paired repetitions. Diamonds divide
- the two median times on a log scale. The dashed line marks equal time. In (a), all panels
- have 16,385 samples, 4,096 markers and four traits. Each panel uses its
- faster dense reader as reference. In (b), packed BLAS is the reference on
- 65,537 samples and 257 markers. Times exclude one-time pattern encoding.
- Daggers identify relative product errors above $4\times10^{-6}$.}
- \label{fig:scalability-products}
-\end{figure}
-
-Figure~\ref{fig:scalability-work} shows which operations were saved.
-BOLT-style inf used the same genotype moments and spectral basis for four
-quantitative traits on the same samples and covariates. Within a batch
-(up to eight traits by default), traits also shared the Lanczos trace
-products. Full-genotype operator
-passes fell from 69 to 22. Both routes used 54 LOCO passes and stopped REML
-at 8, 9, 12 and 16 iterations for the four traits. The checked association
-outputs, variance components and calibration ratios matched exactly.
-The same trait triggered the calibration warning in both fits.
-
-For HRATT-HE, a 2,000,000-byte RAM budget required 200 Gram rebuilds
-during the variational sweeps. Writing the overflow blocks to scratch
-reduced this to zero. Keeping every block in RAM took 0.355~s. All three
-fits converged and gave identical effects, standard errors and $p$-values.
-In a separate binary HRATT score test, median process peak RSS fell from
-376.58 to 221.45~MiB across three fresh processes per version. The test
-used supplied predictions for 32,768 samples and 22 groups, eleven design
-columns and two tested markers in one group. The new path retains each
-group's fitted logistic coefficients and constructs one group's score
-workspace at a time. The predictions still occupy one value per sample
-and group.
-
-\begin{figure}[htbp]
- \centering
- \includegraphics{figures/scalability_work.pdf}
- \caption{Work and memory in three fixed workloads. Panel (a) counts full-genotype
- and LOCO operator passes for four quantitative phenotypes. Counts agreed
- in all four repetitions. Panel (b) compares two ways to use a 2,000,000-byte RAM
- budget with a full RAM cache. Parentheses count Gram blocks rebuilt
- during sweeps. Panel (c) gives process peak RSS for a binary score scan testing
- one of 22 fitted groups. Circles in (b) and (c) are three measured runs per
- setting. Lines span their observed range and diamonds mark medians.}
- \label{fig:scalability-work}
-\end{figure}
-
-The BGEN comparison used zlib-compressed diploid biallelic records and a
-warm \code{bgen-reader} metadata index. Direct decoding of 8- and 16-bit
-probabilities matched the second-allele dosages calculated from the stored
-integers. The largest absolute difference from those expectations for the
-upstream reader was $2.22\times10^{-16}$.
-
 \FloatBarrier
 
-\subsection{Process peak memory in the November rerun}
-\label{sec:rerun-memory}
+\subsection{Time and memory by sample size}
+\label{sec:cost-results}
 
-We repeated selected October benchmarks and the scalability comparisons
-(Sections~\ref{sec:dev8-reruns} and~\ref{sec:scalability}) with 2.3.0.dev5.
-We verified the input hashes and measured process peak resident set size
-(RSS) with \code{wait4}. Each sample-ladder fit ran in a fresh process,
-including input loading, with one requested thread on the Apple M2 Pro.
-Figure~\ref{M-fig:cost} of the main paper shows these fits, with the marker
-count fixed at 20,000. At
-50,000 samples, the three two-step peaks were 1.46~GiB for HRATT-HE,
-1.75~GiB for HRATT-REML and 2.00~GiB for BOLT-style inf. At 100,000,
-HRATT-REML peaked at 3.10~GiB in one fit (46.92~s). Over three repeats
-HRATT-HE took a median 25.88~s and peaked at 2.52~GiB (2.49--2.54),
-and BOLT-style inf took 102.47~s and peaked at 3.68~GiB (3.45--3.72).
-Each method reproduced its own full $p$-value array across the repeats.
-The ladder kept the October finite-value masks and Bonferroni discoveries
-at every size. The largest absolute change in $\log_{10} p$ was 0.00692
-for HRATT-REML at 2,500 samples.
+Table~\ref{tab:cost} gives the medians. All 138 fits converged, and each program gave identical $p$-values in every
+repeat. At every size the programs found the same number of the ten large effects, from five at 1,000 people to
+all ten at 100,000, except that REGENIE found nine there. Equal runs of HRATT-HE in one repeat differed by a median of
+2\% and at most 3\% at 100,000 people. At smaller sizes one of 18 pairs differed by more than 10\%, because a single fit of 50,000 people took 1.5 times its usual time.
+From 10,000 to 100,000 people time grew with the power 0.80 of the number of people in HRATT-HE, 0.94 with REML, 0.96 in
+LDAK-KVIK and 1.25 in BOLT-style inf. Within repeats LDAK-KVIK took 0.85 times as long as HRATT-HE at 1,000 people (95\% Student-$t$
+interval 0.77 to 0.95), 1.00 times at 5,000 (0.90 to 1.10), 1.25 times at 10,000 (1.23 to 1.27) and 1.89 times
+at 100,000 (1.88 to 1.90).
 
-Peak RSS also depends on the panel width and the fit. On the separate
-5,000-by-400,000 panel, HRATT-HE used 2.91~GiB for the mixed trait and
-3.05~GiB for the pure null. The respective BOLT-style inf peaks were
-2.36 and 2.38~GiB. Both methods recovered eight of the ten simulated
-large-effect variants and had about 5.06\% of $p$-values below 0.05 on
-the single pure-null panel. A dense scan with 2,000 samples and 100,000
-variants peaked at 3.86~GiB in float32 and 4.21~GiB in float64, including
-simulation and setup. On RegMap, all four methods again recovered the
-same six controls, and the same four HRATT scans flagged non-convergence.
+Further runs at 100,000 people, two of each, were not planned. LDAK 6.3 took 48 seconds, as version 7.01 does. Without a limit on
+threads LDAK-KVIK took 38 seconds and HRATT-HE 23. BOLT-style inf took 133 seconds, and 103 with the code of November
+(2.3.0.dev5), because its solves are now checked in double precision and decoded slices of
+genotypes are capped at 64~MiB. The exact scan of 2,500 people took 18 seconds, and 9 with that code,
+because every chromosome group now searches its own grid of variance ratios.
 
 \begin{table}[htbp]
- \centering\small
- \caption{Three reader paths for the same HRATT step-2 scan of 1,024
- PGEN records in 500,000 samples. Timing is the median of three warm scans.
- Memory peaks and ranges come from three separate fresh processes per
- reader, including startup, loading the saved fit and writing TSV.}
- \label{tab:rerun-pgen-rss}
- \begin{tabular}{@{}lrrr@{}}
- \toprule
- Reader & Median wall time (s) & Median peak (MiB) & Range (MiB) \\
- \midrule
- \tabinput{tables/rerun_pgen_rss.tex}
- \bottomrule
- \end{tabular}
+\centering\footnotesize
+\caption{Median wall time in seconds and median peak memory in GiB of whole
+scans of 20,000 variants, in fresh processes with one requested thread. Three fits per
+size and program, five at 100,000 people, twice as many for HRATT-HE. BOLT-LMM and REGENIE
+ran once per size under x86-64 emulation, and their times are not comparable
+with the others.}
+\label{tab:cost}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rccccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{mixmogam} & & \multicolumn{2}{c}{Emulated} \\
+\cmidrule(lr){2-5}\cmidrule(l){7-8}
+Samples & HRATT-HE & HRATT-REML & BOLT-style inf & Exact LOCO & LDAK-KVIK & BOLT-LMM & REGENIE \\
+\midrule
+\tabinput{tables/cost.tex}
+\bottomrule
+\end{tabular}
 \end{table}
 
-Table~\ref{tab:rerun-pgen-rss} uses the same 16~MiB chunk budget and
-saved 24-marker HRATT fit from Section~\ref{sec:scalability} for all three
-paths. Of the 1,024 PGEN
-records, 992 were sparse. Direct scoring used 17\% less process peak RSS
-than byte-per-call decoding and 18\% less than packed decoding. The
-paired scan checks again gave a maximum absolute $p$-value difference
-of $3.08\times10^{-14}$. The binary score experiment in
-Section~\ref{sec:scalability} went from 387.4~MiB in dev3 to 242.4~MiB in
-dev5 in the rerun, a 37.4\% reduction. These peaks measure a saved-fit
-scan and a fixed binary score workload, respectively. A cold chromosome
-scan and a genome-wide step-1 fit at 500,000 samples remain to be measured.
-
-\FloatBarrier
-
-\subsection{December rerun with mixmogam 2.3.0.dev11}
-\label{sec:dev11-rerun}
-
-We replayed the archived benchmarks on 16 December 2026 using commit
-\code{c5bf9198} and LDAK 6.3, retaining the panel identities and inputs.
-The rerun completed 108 matched LDAK-KVIK fits, 316 matched mixmogam
-fits, 308 scale-study cases, 570 weighted and binary cases, and 660 and
-130 follow-up cases with the original and the built-in principal
-component procedures. We timed 126 fits in the paired release study.
-The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261216-dev11-rerun}{archived evidence}
-records per-suite completion, versions, seeds, input hashes and timings.
-
-\paragraph{Matched association and cost.}
-All 108 LDAK-KVIK fits reproduced their archived $p$ values exactly.
-Each mixmogam method retained its own historical finite masks and
-Bonferroni sets across the 316 matched fits. The maximum absolute
-$\log_{10} p$ shift was 0.93. Figure~\ref{fig:dev11-cohort} shows three
-fresh fits per method on one quantitative-trait panel of 100,000
-samples and 20,000 markers. We requested one thread per fit and included
-both steps of LDAK-KVIK in the wall time. One interrupted BOLT-style inf
-fit was replaced with a fresh measurement. All methods found ten of ten
-simulated causal variants. In the two HAPNEST panels of 50,000 samples
-and 12,000 markers, LDAK-KVIK took median times of 35 and 42~s, HRATT-HE
-took 68 and 51~s, and HRATT-REML took 89 and 93~s. Each method found
-nine of the ten causal variants on each panel. Repeats measure runtime
-variation on a fixed input. Host load varied between fits.
-
-\begin{figure}[htbp]
- \centering
- \includegraphics{figures/dev11_cohort.pdf}
- \caption{HRATT-HE had the shortest median wall time and LDAK-KVIK used
- the least median memory on one 100,000-sample panel. (a) Whole-process
- wall time (log scale). (b) Peak resident memory. Open symbols show the
- three timing repeats per method. Horizontal lines mark the medians.
- Archive \code{20261216T063354Z-dev11-full-rerun}.}
- \label{fig:dev11-cohort}
-\end{figure}
-
-\paragraph{Release replay and solver choice.}
-On 13 shared workloads, we timed three fresh-process pairs of
-2.0.0.dev5 and 2.3.0.dev11. Median paired fit-time ratios favored
-dev11 by factors of 1.6 to 2.4 in the eight shared HRATT workloads, with
-lower peak resident memory in all eight. One to seven variants changed
-Bonferroni significance per HRATT workload. The exact and BOLT
-workloads retained the same discovery sets.
-
-We compared the two dev11 exact solvers on the same 3,000 people and
-44,000 markers in 22 groups (seed 7). We requested one thread, warmed
-each solver on a smaller panel and alternated their order across three
-fresh-process timing pairs. Fit time excludes input loading and output
-saving. Cholesky had a median fit time of 39.6~s and peak memory of
-0.803~GiB. Tridiagonal REML had a median of 44.1~s and 0.807~GiB
-(Figure~\ref{fig:dev11-exact}). The Cholesky-to-tridiagonal fit-time
-ratio ranged from 0.90 to 1.08. All markers were tested, the same eight
-met the Bonferroni threshold, and the maximum absolute difference in
-$\log_{10} p$ was $2.53\times10^{-6}$. The host stayed on AC power with
-Low Power Mode off. Its adapter readings were 67~W at launch and
-45~W at completion. These pairs give a cost comparison for this panel
-and host.
-
-\begin{figure}[htbp]
- \centering
- \includegraphics{figures/dev11_exact.pdf}
- \caption{Tridiagonal REML saved time in one of three timing pairs.
- (a) Time inside the GWAS call. (b) Whole-process peak resident memory.
- Open circles show individual measurements, gray lines connect timing
- pairs and blue crossbars mark medians. All fits used the same
- 3,000 people and 44,000 variants. Archive
- \code{20261216T063354Z-dev11-full-rerun}.}
- \label{fig:dev11-exact}
-\end{figure}
-
-\paragraph{Sampling weights and principal components.}
-The quantitative weighted calibration and causal-signal criteria passed
-in the original weighted and binary experiment. Signed binary tails
-missed their criteria, and weighted effect slopes under selection on the
-outcome averaged 5.4\% below the target (Monte Carlo SE 2.1 percentage
-points). Quantitative weighted fits took a median 1.64 times as long as
-unweighted HE fits, excluding saddlepoint time, against a limit of 1.30.
-Under the randomly sampled 1\%-prevalence null, HRATT and LDAK-KVIK
-rejected 0.997\% and 0.797\% at a nominal 1\% threshold (30 independent
-panels, Monte Carlo SEs 0.013 and 0.012 percentage points).
-
-We compared ten ancestry components from randomized subspace iteration
-and the package's exact singular value decomposition in 130 follow-up
-cases with unchanged genotypes, phenotypes and weights. The 60 cases
-without PCs reproduced their calibration summaries across the two
-drivers. In the ancestry-dependent samples, both procedures brought
-the low-frequency rejection rate closer to its nominal value
-(Table~\ref{tab:dev11-pcs}).
-
-\begin{table}[htbp]
- \centering\small
- \caption{Ancestry components improved null calibration under
- ancestry-dependent sampling. Each row uses 30 panels per outcome.
- The genomic control factor is averaged across panels for minor allele
- frequency at least 5\%, with the Monte Carlo SE in parentheses.
- The last column divides pooled rejections at $p<10^{-3}$ by the
- nominal count for markers with minor allele frequency of 1--5\%.}
- \label{tab:dev11-pcs}
- \begin{tabular}{@{}llrr@{}}
- \toprule
- Outcome & Covariates & $\lambda_{\mathrm{GC}}$ (MCSE) & Low-frequency rejection ratio \\
- \midrule
- \tabinput{tables/dev11_pcs.tex}
- \bottomrule
- \end{tabular}
-\end{table}
-
-\FloatBarrier
-
-\subsection{Calibration, detection and working memory in 2.3.0.dev13}
+\subsection{Chromosome exclusion, sparse case-control tests and working memory}
 \label{sec:dev13-checks}
 
-These exploratory checks use simulated traits and genotypes. They
-postdate the archived experiments. In each quantitative panel we counted
-detections at eight target variants. We counted false positives only in
-blocks containing neither a target nor a background effect. Each panel,
-including all its variants and the two methods being compared, was
-one unit of replication.
-
-\paragraph{Comparing detection at a common target error rate.}
-We simulated 128 panels of 384 people and 960 variants per design.
-The first design used independent genotypes. In the second, each allele
-copied the first allele of its five-marker haplotype block with probability
-0.70 and otherwise came from an independent draw. Allele frequencies
-and trait means varied across two equally sized ancestry groups.
-We included group membership as a covariate. Each target had squared
-effect 0.038 on the standardized genotype scale. In the linked design
-80 additional variants had squared effects summing to 0.20.
-
-For each method, we estimated the 0.1\% lower quantile of null $p$-values
-in 64 panels, tested on the other 64 and exchanged the halves.
-In each of 2,000 paired bootstrap draws we resampled panels within
-each half and re-estimated both cutoffs. The interval in
-Section~\ref{M-sec:res-dev13} uses the 2.5th and 97.5th percentiles
-of the paired differences. Table~\ref{tab:dev13-detection} gives the
-achieved rates. This design does not test genome-wide error control.
-
-\begin{table}[htbp]
- \centering\small
- \caption{Detection and false positives on held-out panels. Detection
- is the percentage of target variants passing the fitted cutoff.
- Rejection is the percentage of markers in null blocks passing it.
- Both rates combine the two held-out halves.}
- \label{tab:dev13-detection}
- \begin{tabular}{@{}llrr@{}}
- \toprule
- Design & Test & Detection (\%) & Rejection (\%) \\
- \midrule
- Independent & BOLT-style adaptive & 83.59 & 0.1044 \\
-             & HRATT-REML          & 81.15 & 0.1002 \\
- Linked and structured & BOLT-style adaptive & 81.05 & 0.0931 \\
-             & HRATT-REML          & 82.91 & 0.1067 \\
- \bottomrule
- \end{tabular}
-\end{table}
-
 \paragraph{How much variance does a chromosome carry?}
-On 128 further linked panels we varied the number of equal LOCO groups,
-keeping blocks intact. At the nominal 1\% level, the infinitesimal test
-rejected 2.441\%, 1.558\% and 1.160\% of null markers with two, four
-and sixteen groups (Monte Carlo SE 0.113, 0.072 and 0.054 percentage
+We simulated 128 panels of 384 people and 960 variants. Each allele copied the first allele of its five-marker haplotype
+block with probability 0.70 and otherwise came from an independent draw. Allele frequencies and trait means
+varied across two equally sized ancestry groups, and group membership was a covariate. Eight target variants had a squared effect
+of 0.038 on the standardized genotype scale, and 80 others had squared effects summing to 0.20. We counted false positives in blocks
+without either. The infinitesimal test rejected 2.441\%, 1.558\% and 1.160\% of these null markers at a nominal 1\% with two, four
+and sixteen equal LOCO groups (Monte Carlo SE 0.113, 0.072 and 0.054 percentage
 points). We used the same calibration solves to ask what would happen
 if the excluded markers contributed independent noise in proportion to
 their number. A relative shift above 5\% in the infinitesimal calibration
@@ -2618,7 +1520,7 @@ at \code{ae8db811} in a complete scan with 1,024-marker blocks. The
 measurement excludes inputs, the saved fit and untraced native buffers.
 It measures a different quantity from the process peaks in Figure~\ref{M-fig:cost}.
 The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261220-dev13-checks}{simulation and allocation checks}
-include the generators, panel counts and bootstrap procedure.
+hold the generators and the counts per panel.
 
 \subsection{Rare variants under unequal variance and heavy tails}
 \label{sec:rank-normal}
@@ -2806,88 +1708,44 @@ slope clipped to $[0,1]$; the retrospective factor estimated per LOCO group
 rather than once; and a structure-conditional switch between REGENIE's
 approximate LOCO and refitting the group.
 
-Only cross-fitting has a committed ablation
-(Section~\ref{sec:followup-results}). Its comparator is in-sample scores
-on identical samples, using HRATT without LDAK-KVIK's effect
-calibration. Without selection on the outcome, cross-fitting reduced
-unweighted quantitative effect bias from between $-34\%$ and $-28\%$
-to between $-2.0\%$ and $+0.9\%$. Mean QTL $\chi^2$ changed by less
-than 1\%, while runtime rose by 8--11\% across trait types.
-Weighted HRATT stayed $5.4\%$ low under selection on the outcome.
-Cross-fitting is therefore, in unrelated samples, an alternative to
-LDAK-KVIK's effect calibration (with relatives only when the folds keep
-families whole); no improvement over LDAK-KVIK, which
-adds its own effect calibration, is claimed or tested here. None of the
-other items is shown here to improve power or calibration. The ablations
-still needed are below. Items 2, 5, 6 and 8 have no committed results;
-items 4 and 7 have partial ones (one replicate on two fixed panels for HE
-against REML, and one sample of 1,500 for the spectral denominator):
-\begin{enumerate}
- \setcounter{enumi}{1}
- \item fixed offset (coefficient one) against the fitted slope, with and
- without clipping to $[0,1]$;
- \item drop-share against per-group refit, on a grid of structure strengths
- around the switch threshold, with and without principal components;
- \item single-component HE against REML and against partitioned randomized
- HE for $a$ and $h^2$;
- \item fitted $a$ against $a=-1$ and a fixed $a$;
- \item the per-group MASTOR factor against a global factor and against the
- \code{"gls"} variance component, with close relatives present;
- \item the spectral denominator against the constant and exact
- denominators;
- \item elastic-net against \code{ldpred3-inf} and \code{ldpred3-lassosum2}
- stage~1 at matched marker sets.
-\end{enumerate}
-Each should report null-chromosome calibration, power at matched error
-rates and effect-size slope, with replicate seeds.
+The comparison of Section~\ref{sec:program-results} says something about three of the parts.
+\begin{itemize}
+ \item \emph{Cross-fitting} removed the 15--19\% shrinkage of effects that in-sample scores cause, and cost
+ 0.02--0.04 of the signal. LDAK-KVIK keeps the signal of in-sample scores and rescales all effects
+ by one factor, and its slopes were 0.99--1.00 as well. Cross-fitting is an alternative to
+ that factor and here not a better one.
+ \item \emph{The factor per LOCO group} calibrated the tests in siblings, with a mean null $\chi^2$ of 1.00--1.01 against 1.05--1.07
+ without the pairs. The generalized least squares option was calibrated too and had more signal.
+ \item \emph{HE and REML} gave the same calibration and the same signal to within 0.02.
+\end{itemize}
+Four parts have no comparison yet: a fitted slope of the score against a fixed offset, dropping a chromosome's share
+against refitting on a grid of structure strengths, a fitted frequency exponent against a fixed one, and the elastic net against
+the \code{ldpred3-*} scores on the same markers. We claim no improvement for them.
 
-\section{Future research: hypotheses and decisive experiments}
+\section{Future research}
 \label{sec:future}
 
-The priorities are ordered by dependence: reliable input identity and
-reproducible reference comparisons come before claims about a new
-method's power or speed.
+The questions below are ordered by how much their answer could change the
+paper's conclusions.
 
-\subsection{Priority 1: broaden the matched-input benchmark to established programs}
+\paragraph{Do the results hold with more information and in real cohorts?}
+Our simulated samples have $nh^2/M$ near one. Biobanks reach three and more, where a
+polygenic score removes more variance and programs that fit different priors
+should separate further. The comparison of Section~\ref{sec:program-design}
+can be repeated with 20,000 to 50,000 people on more segments, with Quickdraws
+\citep{loya2025} on a GPU, and with held-out replication as the measure of
+signal in a multi-ancestry cohort. The marker-specific variance and the
+covariate-specific genotype distributions need the same cohort, estimated ancestry
+and real participation weights.
 
-\textbf{Hypothesis.} With input handling and nuisance definitions matched,
-mixmogam's implementations reproduce an independent Gaussian reference,
-and any differences from established programs can be explained.
+\paragraph{Is an approximation still accurate once it has been tuned?}
+The production scan chooses its spectral width and calibration markers with
+the phenotype. The choice should be made on one set of LD blocks and audited on
+another, by frequency, missingness, ancestry loading and kinship leverage, first
+with a known covariance and then with fitted variances. Persistent error in one
+stratum calls for a better denominator there.
 
-\textbf{Experiment.} Keep the input contract of
-Section~\ref{sec:phensim-design} and add missing calls, admixed and related
-samples, demographic LD, larger panels and more replicates, and run
-BOLT-LMM, REGENIE and Quickdraws on the same inputs. Generate large
-cohorts from a HAPNEST-model reference tuned on one subset and audited
-(frequencies, LD decay, PCs, donor sharing) on another, varying sample
-size and marker density separately. Cross projected HE and REML with
-polygenic and sparse architectures and with known or omitted
-environmental means. Discrepancies under an identical
-Gaussian model must be explained at the effect, standard-error,
-variance-component and statistic levels before aggregate concordance is
-accepted.
-
-\subsection{Priority 2: test calibration independently of adaptive choices}
-
-\textbf{Hypothesis.} An approximation selected on calibration markers
-keeps its accuracy on independent audit markers and genotype panels.
-
-\textbf{Experiment.} Choose spectral width and scaling on one set of
-markers (whole LD blocks where possible) and audit on another, repeating
-any phenotype-dependent selection for every null phenotype. Stratify by
-frequency, missingness, LD score, ancestry loading and kinship leverage,
-first under a known covariance and then with fitted variance components.
-Fix the acceptable rejection error at each threshold in advance, for
-example a ratio within 0.9--1.1 at $\alpha=0.01$ in every adequately
-powered stratum, and give genome-wide tails their own error budget.
-Persistent failure in a stratum should lead to a more accurate
-denominator or an explicit unsupported-case result.
-
-\subsection{Priority 3: replace spectral heuristics with computable error bounds}
-
-\textbf{Hypothesis.} A hybrid method can keep streaming efficiency while
-bounding denominator error for difficult variants.
-
+\paragraph{Can the denominator error be bounded?}
 If the omitted eigenvalues lie in $[a,b]$ with $a+\delta>0$ and
 $s_j=\|\z_j\|^2-\sum_{\ell\leq k}a_{\ell j}^2$, the exact retained
 contribution $q_{j,\leq k}$ gives
@@ -2897,297 +1755,100 @@ contribution $q_{j,\leq k}$ gives
  q_{j,\leq k}+\frac{s_j}{a+\delta}.
  \label{eq:tailbound}
 \end{equation}
-Propagated through Equation~\eqref{M-eq:tail}, this interval says whether
-the approximation is adequate at the requested threshold; variants with
-wide intervals could receive an exact iterative solve. For
+Through Equation~\eqref{M-eq:tail} this interval says whether the
+approximation is good enough at the threshold of interest, and only variants
+with a wide interval need an exact solve. For
 $A=\K+\delta\I\succeq\delta\I$, an approximate solution $\widehat{\w}$ and
-residual $\mathbf r=\y-A\widehat{\w}$,
+its residual $\mathbf r=\y-A\widehat{\w}$,
 \begin{equation}
  \big|\z_j^\top(A^{-1}\y-\widehat{\w})\big|
  \leq \frac{\|\z_j\|\,\|\mathbf r\|}{\delta}
  \label{eq:cgbound}
 \end{equation}
-bounds the numerator error in the same way. Neither bound is implemented,
-and Ritz values alone do not certify the spectrum.
+bounds the numerator in the same way. Neither bound is implemented, and Ritz
+values alone do not certify the spectrum. The bounds are worth keeping if few
+variants need the exact solve.
 
-\textbf{Experiment.} Compare the bounds with dense references on small
-problems, then record how often fallback solves are needed, peak memory
-and end-to-end time. The approach is worth keeping only if the bounds are
-valid and selective enough to save work.
+\paragraph{What calibrates a nonlinear residual?}
+Mixture and elastic-net residuals respond to the phenotype in their own way,
+but their calibration borrows the infinitesimal factor. For fixed ridge, tuned ridge, a
+fixed mixture prior and jointly tuned models, an influence-function
+approximation should be compared with a parametric bootstrap that repeats fitting and
+tuning.
 
-\subsection{Priority 4: derive calibration for nonlinear polygenic residuals}
+\paragraph{When do principal components cost power?}
+The admixed and neutral designs have one ancestry axis and one strength of
+confounding. A factorial simulation should vary the environmental effect of ancestry, the
+number of components, relatives and unequal group sizes, and report effect bias
+and calibrated signal, not $\lgc$ alone.
 
-\textbf{Hypothesis.} Mixture and elastic-net residuals need a calibration
-that reflects their own response to the phenotype, not a transferred
-infinitesimal factor.
+\paragraph{What does a genome-wide fit cost at 500,000 people?}
+The largest first step measured here has 100,000 people and 20,000 variants.
+A genome-wide fit at biobank size, and a cold scan of a chromosome larger than
+memory, remain to be timed.
 
-\textbf{Experiment.} Step through fixed ridge, tuned ridge, a fixed
-mixture prior and jointly tuned nonlinear models. For each, compare an
-analytic or influence-function approximation with a parametric bootstrap
-that repeats fitting and hyperparameter selection, under correctly and
-deliberately misspecified effect distributions. A power gain counts only
-at matched type-I error and once separated from incomplete optimization
-and reuse of data for tuning.
-
-\subsection{Priority 5: separate mean confounding, covariance error, and localization}
-
-\textbf{Hypothesis.} The benefit and cost of PC adjustment depend on which
-part of the data-generating process is misspecified, and apparent
-null-locus inflation depends on the discovery unit.
-
-\textbf{Experiment.} A factorial simulation varying ancestry-associated
-exposure from zero to the S2 stress level, covariance from known to
-fitted and misspecified kinships, and covariates from none to measured
-exposure and prespecified PCs, across relatives, admixture, unequal
-ancestry sizes and LD. Report effect bias, coverage, conditional
-rejection, calibrated power and between-ancestry performance, and compare
-fixed, LD-aware and simulated-independent blocks on the same genotypes.
-If LOCO is calibrated without PCs at modest exposure, the S2 result stays
-a stress-test finding; if PCs remove genuine ancestry-dependent signal,
-that trade-off must be reported rather than tuning $\lgc$ to one.
-
-\subsection{Priority 6: make scale and reproducibility part of method design}
-
-\textbf{Hypothesis.} Compact hard-call access and better placement of
-decoding work can reduce peak memory further without losing the
-speed gained by reusing matrix products.
-
-\textbf{Experiment.} Repeat the 20,000-marker fits on an idle host, with
-balanced order, CPU time and complete-fit boundaries. Vary
-sample size and marker density separately and report peak memory per
-genotype for int8 and two-bit calls, with setup, variance fitting,
-prediction and testing timed apart. The target is clear: in the d51b4c3
-comparison (Table~\ref{tab:streaming-paired}), BOLT-style inf, BOLT-style
-mixture and HRATT-REML fits took 1.14 to 1.23 times as long as with dev5's
-cache. Before accepting a looser
-numerical tolerance, test high LD, small residual variance and phenotypes
-near decision thresholds. HRATT's case-control and weighted tests need
-external validation at prevalence below 1\%, with related samples, real
-participation weights and SAIGE and REGENIE as comparators. A scalability
-claim should state the validated data size, hardware, resource limits
-and failure boundary. For the streamed scan in Section~\ref{sec:scalability},
-the next measurement is a real chromosome larger than RAM, read once cold
-and again warm, with sparse-record fraction, bytes read and peak RSS
-recorded. Time step 1 separately on the intended genome-wide model panel.
-
-\section{Evidence by level, software and reproducibility}
+\section{Evidence, software and reproducibility}
 \label{sec:reproducibility}
 
-The evidence comes at several levels: software checks of numerical and
-data-handling contracts, the known-covariance experiment, the matched
-benchmark, larger fixed-panel experiments that separate estimator choice,
-parallelism and storage, and historical simulations that predate the
-correctness review. Table~\ref{tab:evidence} lists what each supports.
+Table~\ref{tab:evidence} lists every experiment behind a number in the paper or
+this supplement. The archives are directories under \code{benchmarks/results/}
+of the \href{https://github.com/bvilhjal/mixmogam}{repository}. Each has a
+README, the software versions and hashes of its records.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Evidence used in this revision and the inference it supports.
-Historical archives keep their original versions.}
+\caption{Experiments, their archives and what they leave open. All use
+mixmogam 2.3.0.dev15 or dev16, whose p-values are identical, unless a version is given.}
 \label{tab:evidence}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{.23\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{.25\textwidth}>{\raggedright\arraybackslash}p{.31\textwidth}>{\raggedright\arraybackslash}X@{}}
 \toprule
-Evidence & Established here & Remaining boundary \\
+Experiment & Archive & Left open \\
 \midrule
-Initial review, 2.0.0.dev1 & 117 local tests, independent numerical
-checks and installed-package checks & Population calibration requires
-separate evidence. \\
-Denominator experiment & Analytic rejection probabilities checked by
-phenotype simulation & Known Gaussian covariance, small fixed panels and
-exact leading eigenvectors. \\
-Archived simulations & Patterns in earlier versions & Later changes
-need fresh runs. \\
-Matched phensim benchmark & Independent BED decoding, null rejection,
-QTL detection and resources on identical inputs with 2.0.0.dev6 &
-Six small panels per cell, quantitative traits, controlled LD and three
-populations. \\
-Computational extension, 2.0.0.dev3 and later & At 50,000 samples and
-20,000 markers, 12 fits each for threaded cross-fitting, in-sample
-scores and storage comparisons & Two fixed timing panels. We retained
-failures of the strict thread tolerance. \\
-Work reduction, 2.0.0.dev5 & Five paired workloads against dev4,
-a same-day check at 50,000 samples and six Lanczos comparisons with
-dense REML & Two repetitions on a loaded host. Simulated panels and
-Monte Carlo variation in two-step results. \\
-Genotype streaming, 12aa504 to e4089d8 & Three paired repetitions of
-2.0.0.dev5 and d51b4c3 per path, with a same-day check at 50,000 samples &
-Simulated panels on one host. \\
-Case-control and weighted HRATT & Six selection scenarios, prevalence
-1--20\%, 30 null and 10 mixed replicates planned per cell &
-Independent markers and discrete populations. Two binary failures.
-Two of seven criteria passed. \\
-Cross-fitting and genotype distributions & 660 cases including
-$F_{ST}=0.05$ with and without PCs. We repeated 130 cases with built-in PCs. &
-Five of seven criteria passed. Weighted effects remained 5.4\% low
-under outcome selection. \\
-RegMap controls, 17 October & Six of seven prespecified trait--gene pairs
-recovered. A1 failed and A2 passed. & Large effects in 84--166 accessions.
-Tail calibration remains untested. \\
-Scalability, 2.3.0.dev4 & Paired timings and numerical checks of streaming,
-shared fits and dosage decoding (Section~\ref{sec:scalability}) &
-Warm storage and synthetic data. At 500,000 samples we tested 1,024
-markers from a saved fit. \\
-Matched rerun, 2.3.0.dev5 & Wall time and peak memory by sample size,
-workload and reader (Section~\ref{sec:rerun-memory}) & One host.
-Three memory runs per PGEN reader and for two methods at 100,000 samples. \\
-December rerun, 2.3.0.dev11 & LDAK-KVIK replay, exact solver pairs,
-large panels and weighted and case-control tests
-(Section~\ref{sec:dev11-rerun}) & One host with variable load.
-Two of seven weighted and binary criteria passed. \\
-LOCO checks, 2.3.0.dev13 & Detection at a common target error rate
-and sensitivity to omitted variance (Section~\ref{sec:dev13-checks})
-& Synthetic LD and effects. The scale change is diagnostic. \\
-Rare variants, 2.3.0.dev15 & False associations and detection with a rank
-transform and a marker-specific variance, and expression of 12,122 genes
-(Section~\ref{sec:rank-normal}) & Haplotypes from two chromosomes, a
-fourfold variance ratio and known ancestry. \\
+Known covariance (Section~\ref{sec:newdesign}) & \code{20261228-benchmark-suite}, \code{geometry/} &
+Small panels, markers without LD, exact eigenvectors \\
+Official programs (Section~\ref{sec:program-results}) & same, \code{programs/} &
+Simulated people on real haplotypes, with less information per independent
+segment than a biobank has \\
+Exact scan against GCTA (Section~\ref{sec:anchor}) & same, \code{anchor/} & One panel of
+2,048 people per design \\
+Variance estimators (Section~\ref{sec:estimator-checks}) & same, \code{estimators/} &
+One phenotype per Lanczos panel \\
+Weighted and case-control tests
+(Section~\ref{sec:weights-binary-results}) & same, \code{followups/} &
+Independent markers, discrete populations, unrelated people \\
+RegMap controls (Section~\ref{M-sec:atwell-results}) & same, \code{atwell/} & Large effects in 84 to
+166 accessions \\
+Time and memory (Section~\ref{sec:cost-results}) & same, \code{cost/} & One workstation, synthetic
+panels \\
+Compressed scores and shared fits (Section~\ref{sec:scalability}) & same, \code{scalability/} & Warm storage, 1,024 variants at 500,000 people \\
+Chromosome exclusion (Section~\ref{sec:dev13-checks}) & \code{20261220-dev13-checks}, run with 2.3.0.dev13 and
+reproduced identically with 2.3.0.dev15 & 384 people per panel \\
+Rare variants (Section~\ref{sec:rank-normal}) & \code{20261228-rank-normal} & Haplotypes from two chromosomes, known
+ancestry, a fourfold variance ratio \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The repository is available at
-\url{https://github.com/bvilhjal/mixmogam}. Sections~\ref{sec:supp-methods} to~\ref{sec:followup-results} describe
-package version 2.0.0.dev6 and the changes after it. The October reruns
-(Section~\ref{sec:dev8-reruns}) used 2.0.0.dev8 at \code{d550c412}.
-The November scalability study (Section~\ref{sec:scalability}) measured
-the implementation shipped in 2.3.0.dev4 at \code{3e6c1cb1}. Its
-\href{https://github.com/bvilhjal/mixmogam/tree/3e6c1cb167d9c8b0867c7b727b17e24679a996c3/benchmarks/results/20261119-scalability}{archived repetitions, input hashes and timing sources}
-include the 2.3.0.dev3 binary reference and instructions to regenerate the
-synthetic inputs. The rerun (Section~\ref{sec:rerun-memory}) used
-2.3.0.dev5 at \code{99925b2a}. The
-\href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261119-dev5-rerun}{rerun evidence bundle}
-keeps the timing and memory records, input hashes and repeatability
-checks. The figure and table can be rebuilt from that bundle with
-\code{make\_rerun\_displays.py}.
-Software changes since those measurements are recorded in the
-\href{https://github.com/bvilhjal/mixmogam/blob/master/CHANGELOG.md}{CHANGELOG}.
-Version 2.0.2.dev1
-(3 November) changed REML/SLQ fitting (the REML covariate basis and
-fixed-seed stochastic traces) and the mixture and elastic-net posterior
-means. The October calibration results retain their original versions.
-The known-covariance experiment uses baseline commit
-\code{729c8532}. Its self-contained driver is
-\code{benchmarks/}\allowbreak\code{denominator\_geometry.py}, with results, source snapshot,
-and manifest in \code{20261003-}\allowbreak\code{manuscript-}\allowbreak\code{geometry} beneath
-\code{benchmarks/results/}. The review archive is
-\code{20261003-critical-review}. Historical inputs retain their original
-source snapshots.
+\code{benchmarks/README.md} gives the command behind each archive, and
+\code{report/README.md} the scripts that draw the figures and tables from
+them. The report scripts read archived records and never fit a model.
+Archives of earlier versions remain in the repository with their original
+source and are listed by \code{benchmarks/index.py}. No number in this report
+rests on them.
 
-Analyses run from Python or from a thin command line: \code{mixmogam gwas}
-reads PLINK genotypes with phenotype, covariate and sampling-weight files
-(covariates in the PLINK \code{.cov} or a single-ID layout, aligned by
-sample ID), optionally appends the built-in principal components, and
-writes summary statistics; \code{mixmogam pca}
-writes the components as a covariate file. Both outputs are byte-identical
-to the same call through the Python interface, which tests check.
-The CSV's \code{af} counts the effect allele (PLINK BIM A1), not the
-minor allele. Ordinary quantitative scans export the headcount
-\code{n}; binary and sampling-weighted scores omit it to prevent its
-interpretation as an effective size. An explicitly supplied \code{n\_eff}
-remains separate. A declared \code{genome\_build} survives export and
-variant selection without converting coordinates or validating the assembly.
-\code{docs/tutorial.md} applies the methods to a simulated structured
-population.
+Analyses run from Python or from the command line. \code{mixmogam gwas} reads
+genotypes with phenotype, covariate and weight files aligned by sample ID,
+appends the built-in principal components on request and writes summary
+statistics. Its output is byte-identical to the same call through Python, which
+tests check. The column \code{af} counts the effect allele, not the minor
+allele. Quantitative scans export the headcount \code{n}. Binary and weighted
+scores omit it, because it is not their effective size. \code{docs/tutorial.md}
+applies the methods to a simulated structured population.
 
-The matched phensim study is archived as \code{20261003-phensim-kvik},
-using mixmogam baseline \code{db232216} and phensim baseline
-\code{4939124e} with the explicitly snapshotted simulator extensions.
-The generating and analysis driver is
-\code{benchmarks/}\allowbreak\code{ldak\_kvik\_comparison.py}, archived under
-its earlier name \code{kvik\_simulation.py}. The December replay reports
-the LDAK-KVIK comparison separately (Section~\ref{sec:dev11-rerun});
-the frozen plan, full package sources, complete inputs, raw p-values,
-commands, logs, diagnostics and resource measurements accompany its results.
-The separate \code{report/}\allowbreak\code{make\_phensim\_figures.py}
-renders mixmogam's results from it without rerunning any association test.
-
-The workload extensions are listed in the report evidence map. Their
-archives retain hashes, phased references and generating sources. We
-regenerated the 50,000-sample HAPNEST panels for the December replay
-and verified them against the archived inputs. A public checkout has
-the measurement tables and requires regenerating the panels to refit.
-HAPNEST resource summaries here link to full phensim source/reference
-archives. The simulation-only and association
-measurements must not be combined into a claim about the cost of a
-whole-genome analysis at 100,000 samples.
-
-The implementation-only comparison is frozen in
-\code{20261003-kvik-efficiency}. The estimator comparison,
-\code{20261003-kvik-he-efficiency}, also retains the independent variance
-and global-null validation.
-
-The 20,000-marker inputs and their all-call audit are archived as
-\begin{quote}\small
-\code{20261003-hapnest-kvik-n50000-m20000}.
-\end{quote}
-The original thread and cache experiments are in \code{20261003-kvik-20k}.
-They retain commands, raw measurements, association arrays, model
-diagnostics and verification records, including numerical failures and
-VM observations. Their frozen source version is 2.0.0.dev3.
-
-The table generator, \code{report/}\allowbreak\code{make\_efficiency\_tables.py},
-reads saved individual measurements and never reruns a model. Its
-\code{efficiency\_table\_}\allowbreak\code{manifest.json} records input
-and output hashes.
-
-Two archives hold the 2.0.0.dev5 evidence. The paired archive,
-\code{20261004-}\allowbreak\code{efficiency-paired}, comes from
-\code{benchmarks/}\allowbreak\code{efficiency\_paired.py} and keeps both
-frozen sources, panel hashes, process measurements and saved results. The
-Lanczos archive, \code{20261004-}\allowbreak\code{slq-defaults}, comes from
-\code{benchmarks/}\allowbreak\code{slq\_defaults.py} and keeps every fit
-with its source snapshot.
-\code{report/}\allowbreak\code{make\_dev5\_tables.py} renders
-Table~\ref{tab:dev5-paired} from the paired archive and
-Table~\ref{tab:dev5-slq} from the Lanczos rerun, and records hashes in
-\code{dev5\_table\_}\allowbreak\code{manifest.json}.
-
-The benchmark reruns with 2.0.0.dev6 are archived as
-\code{20261006-}\allowbreak\code{phensim-kvik-}\allowbreak\code{dev6} (with
-\code{-n2000} and \code{-n4000}), \code{20261006-}\allowbreak\code{hapnest-kvik-}\allowbreak\code{dev6-n10000}
-and \code{-n50000}, \code{20261006-}\allowbreak\code{kvik-he-}\allowbreak\code{dev6} and
-\code{20261006-}\allowbreak\code{kvik-20k-}\allowbreak\code{dev6}, beside the earlier reruns with
-commit e4089d8 (\code{20261005-}\allowbreak\code{*-e4089d8}) and 2.0.0.dev5
-(\code{20261004-}\allowbreak\code{*-dev5}). Each records its frozen source,
-its commands and the hash of every reused file. The same-day checks are
-\code{20261004-}\allowbreak\code{same-day-dev4-dev5},
-\code{20261005-}\allowbreak\code{same-day-dev5-e4089d8} and
-\code{20261006-}\allowbreak\code{same-day-}\allowbreak\code{e4089d8-dev6}. The figure and table
-generators read the reruns and verify reused inputs by hash. The
-cross-fit rerun with threaded genotype products, which
-Table~\ref{tab:20k-resources} reports, its same-day pairs and the probe
-behind the change are in
-\code{20261007-}\allowbreak\code{kvik-20k-}\allowbreak\code{crossfit-gemm}.
-
-The paired dev5/current archive is
-\code{20261005-}\allowbreak\code{efficiency-paired-}\allowbreak\code{hratt}.
-\code{benchmarks/}\allowbreak\code{efficiency\_paired.py} produced it, and
-\code{report/}\allowbreak\code{make\_streaming\_tables.py} renders
-Tables~\ref{tab:streaming-paired} and~\ref{tab:streaming-scaling} from it.
-The steps between the versions are in
-\code{20261004-}\allowbreak\code{genotype-streaming},
-\code{20261004-}\allowbreak\code{gram-cache} and
-\code{20261004-}\allowbreak\code{packed-calls}. The Lanczos rerun is
-\code{20261005-}\allowbreak\code{slq-defaults-}\allowbreak\code{e4089d8}.
-
-The case-control and weighted validations are archived as
-\code{20261005-}\allowbreak\code{hratt-weights-binary} and
-\code{20261006-}\allowbreak\code{hratt-followups}, with the rerun on the
-built-in principal components in
-\code{20261008-}\allowbreak\code{hratt-followups-}\allowbreak\code{builtin-pcs}, from
-\code{benchmarks/}\allowbreak\code{hratt\_weights\_binary.py} and
-\code{benchmarks/}\allowbreak\code{hratt\_followups.py};
-\code{report/}\allowbreak\code{make\_weights\_}\allowbreak\code{binary\_tables.py}
-and \code{report/}\allowbreak\code{make\_followup\_}\allowbreak\code{tables.py}
-render their tables.
-
-\code{report/README.md} gives the reproduction commands, exact archive
-identities, and evidence map. The figure generator reads recorded results and does not silently
-rerun old analyses. The figure and report manifests identify source
-hashes; the bibliography metadata records verified DOI identities.
-No new human-participant data were collected for this revision. The
-new experiments are simulated, apart from the positive-control check on
-the bundled RegMap panel (Section~\ref{M-sec:atwell-results}). Historical
-RegMap results are not used to support current performance claims.
+The haplotypes come from the 1000 Genomes Project, the
+\emph{Arabidopsis} genotypes and phenotypes from \citet{horton2012} and
+\citet{atwell2010}, and the expression traits from \citet{taylor2024}. No new
+human-participant data were collected.
 
 \begin{thebibliography}{99}
 \raggedright
@@ -3198,6 +1859,13 @@ variation. \emph{Genet Epidemiol} 39(4):249--258.
 \href{https://doi.org/10.1002/gepi.21893}{doi:10.1002/gepi.21893}
 
 
+\bibitem[Atwell et~al.(2010)]{atwell2010}
+Atwell S, Huang YS, Vilhj\'almsson BJ, et~al. (2010). Genome-wide
+association study of 107 phenotypes in \emph{Arabidopsis thaliana} inbred
+lines. \emph{Nature} 465(7298):627--631.
+\href{https://doi.org/10.1038/nature08800}{doi:10.1038/nature08800}
+
+
 \bibitem[Aulchenko et~al.(2007)]{aulchenko2007}
 Aulchenko YS, de Koning DJ, Haley C (2007). Genomewide rapid association
 using mixed model and regression: a fast and simple method for genomewide
@@ -3206,24 +1874,11 @@ pedigree-based quantitative trait loci association analysis.
 \href{https://doi.org/10.1534/genetics.107.075614}{doi:10.1534/genetics.107.075614}
 
 
-\bibitem[Baumdicker et~al.(2022)]{baumdicker2022}
-Baumdicker F, Bisschop G, Goldstein D, et~al. (2022). Efficient ancestry
-and mutation simulation with msprime 1.0. \emph{Genetics} 220(3):iyab229.
-\href{https://doi.org/10.1093/genetics/iyab229}{doi:10.1093/genetics/iyab229}
-
-
 \bibitem[Bennett et~al.(2021)]{bennett2021}
 Bennett D, O'Shea D, Ferguson J, Morris D, Seoighe C (2021). Controlling
 for background genetic effects using polygenic scores improves the power of
 genome-wide association studies. \emph{Sci Rep} 11(1):19571.
 \href{https://doi.org/10.1038/s41598-021-99031-3}{doi:10.1038/s41598-021-99031-3}
-
-
-\bibitem[Berisa and Pickrell(2016)]{berisa2016}
-Berisa T, Pickrell JK (2016). Approximately independent linkage
-disequilibrium blocks in human populations. \emph{Bioinformatics}
-32(2):283--285.
-\href{https://doi.org/10.1093/bioinformatics/btv546}{doi:10.1093/bioinformatics/btv546}
 
 
 \bibitem[Bhatia et~al.(2013)]{bhatia2013}
@@ -3308,18 +1963,17 @@ mixed model association analysis of large-scale data. \emph{Nat Genet}
 \href{https://doi.org/10.1038/s41588-019-0530-8}{doi:10.1038/s41588-019-0530-8}
 
 
+\bibitem[Jiang et~al.(2021)]{jiang2021}
+Jiang L, Zheng Z, Fang H, Yang J (2021). A generalized linear mixed model
+association tool for biobank-scale data. \emph{Nat Genet} 53(11):1616--1621.
+\href{https://doi.org/10.1038/s41588-021-00954-4}{doi:10.1038/s41588-021-00954-4}
+
+
 \bibitem[Kang et~al.(2008)]{kang2008}
 Kang HM, Zaitlen NA, Wade CM, et~al. (2008). Efficient control of
 population structure in model organism association mapping.
 \emph{Genetics} 178(3):1709--1723.
 \href{https://doi.org/10.1534/genetics.107.080101}{doi:10.1534/genetics.107.080101}
-
-
-\bibitem[Kelleher et~al.(2016)]{kelleher2016}
-Kelleher J, Etheridge AM, McVean G (2016). Efficient coalescent
-simulation and genealogical analysis for large sample sizes.
-\emph{PLoS Comput Biol} 12(5):e1004842.
-\href{https://doi.org/10.1371/journal.pcbi.1004842}{doi:10.1371/journal.pcbi.1004842}
 
 
 \bibitem[Liberty and Zucker(2009)]{liberty2009}
@@ -3341,6 +1995,13 @@ mixed-model analysis increases association power in large cohorts.
 \emph{Nat Genet} 47(3):284--290.
 \href{https://doi.org/10.1038/ng.3190}{doi:10.1038/ng.3190}
 
+
+
+\bibitem[Loya et~al.(2025)]{loya2025}
+Loya H, Kalantzis G, Cooper F, Palamara PF (2025). A scalable
+variational inference approach for increased mixed-model association
+power. \emph{Nat Genet} 57(2):461--468.
+\href{https://doi.org/10.1038/s41588-024-02044-7}{doi:10.1038/s41588-024-02044-7}
 
 
 \bibitem[Ma et~al.(2025)]{ma2025}
@@ -3390,12 +2051,6 @@ Pazokitoroudi A, Wu Y, Burch KS, Hou K, Zhou A, Pasaniuc B, Sankararaman S
 Priv\'e F, Arbel J, Vilhj\'almsson BJ (2020). LDpred2: better, faster,
 stronger. \emph{Bioinformatics} 36(22--23):5424--5431.
 \href{https://doi.org/10.1093/bioinformatics/btaa1029}{doi:10.1093/bioinformatics/btaa1029}
-
-
-\bibitem[Priv\'e(2021)]{prive2021}
-Priv\'e F (2021). Optimal linkage disequilibrium splitting.
-\emph{Bioinformatics} 38(1):255--256.
-\href{https://doi.org/10.1093/bioinformatics/btab519}{doi:10.1093/bioinformatics/btab519}
 
 
 \bibitem[Priv\'e et~al.(2022)]{prive2022hgg}
@@ -3477,13 +2132,6 @@ stochastic Lanczos quadrature. \emph{SIAM J Matrix Anal Appl}
 Wakefield J (2009). Bayes factors for genome-wide association studies:
 comparison with P-values. \emph{Genet Epidemiol} 33(1):79--86.
 \href{https://doi.org/10.1002/gepi.20359}{doi:10.1002/gepi.20359}
-
-
-\bibitem[Wharrie et~al.(2023)]{wharrie2023}
-Wharrie S, Yang Z, Raj V, et~al. (2023). HAPNEST: efficient, large-scale
-generation and evaluation of synthetic datasets for genotypes and
-phenotypes. \emph{Bioinformatics} 39(9):btad535.
-\href{https://doi.org/10.1093/bioinformatics/btad535}{doi:10.1093/bioinformatics/btad535}
 
 
 \bibitem[Wu and Sankararaman(2018)]{wu2018}

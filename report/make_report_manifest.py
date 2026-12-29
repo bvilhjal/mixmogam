@@ -69,31 +69,12 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
         "CHANGELOG.md", "CITATION.cff", "README.md", "benchmarks/README.md", "benchmarks/DESIGN.md",
         "docs/quickstart.md", "docs/design.md", "docs/formats.md", "report/requirements-figures.txt",
         "mixmogam/__init__.py",
-        "benchmarks/results/20261029-report-evidence/README.md",
-        "benchmarks/results/20261029-report-evidence/manifest.json",
-        "benchmarks/results/20261119-scalability/README.md",
-        "benchmarks/results/20261119-scalability/measurements.json",
-        "benchmarks/results/20261119-scalability/timing_sources.zip",
-        "benchmarks/results/20261119-dev5-rerun/README.md",
-        "benchmarks/results/20261119-dev5-rerun/manifest.json",
         "report/README.md", "report/references.json",
         "report/report_manifest_20261017.json",
     )]
     inputs += list(REPORT.glob("make_*.py"))
     inputs += [p for p in REPORT.glob("*_manifest.json") if p.name != "report_manifest.json"]
-    december_path = ROOT / "benchmarks/results/20261216-dev11-rerun/manifest.json"
-    december = json.loads(december_path.read_text())
-    displays = json.loads((REPORT / "dev11_display_manifest.json").read_text())
-    inputs.append(december_path)
-    for base, entries in ((december_path.parent, december["artifact_sha256"]),
-                          (ROOT, displays["input_sha256"]),
-                          (ROOT, displays["output_sha256"])):
-        for name, digest in entries.items():
-            path = base / name
-            if sha256(path) != digest:
-                raise SystemExit(f"December rerun input or display changed: {path.relative_to(ROOT)}")
-            inputs.append(path)
-    for bundle in ("20261220-dev13-checks", "20261228-rank-normal"):
+    for bundle in ("20261220-dev13-checks", "20261228-rank-normal", "20261228-benchmark-suite"):
         checks = ROOT / "benchmarks/results" / bundle
         inputs.append(checks / "manifest.json")
         for name, digest in json.loads((checks / "manifest.json").read_text())["artifact_sha256"].items():
@@ -134,10 +115,7 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
             raise SystemExit("A PDF or its inputs differ from the last recorded build. Use --rebuild-pdf.")
 
     parent = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    scalability_path = REPORT / "scalability_display_manifest.json"
-    scalability = json.loads(scalability_path.read_text())
-    rerun_path = REPORT / "rerun_display_manifest.json"
-    rerun = json.loads(rerun_path.read_text())
+    suite = json.loads((ROOT / "benchmarks/results/20261228-benchmark-suite/manifest.json").read_text())
     manifest = {
         "revision": revision,
         "recorded_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -146,23 +124,8 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
         "parent_commit": parent,
         "release_changelog": {"path": str(changelog.relative_to(ROOT)), "version": release.group(1),
                               "released_on": release.group(2)},
-        "benchmark_package_version": "2.0.0.dev8",
-        "benchmark_commit": "d550c41212fb4eca72858893d7ef7c6b89d4398a",
-        "scalability_benchmark": {
-            "implementation_version": scalability["implementation_version"],
-            "implementation_commit": scalability["implementation_commit"],
-            "manifest": str(scalability_path.relative_to(ROOT)),
-        },
-        "benchmark_rerun": {
-            "package_version": rerun["package_version"],
-            "commit": rerun["benchmark_code_commit"],
-            "manifest": str(rerun_path.relative_to(ROOT)),
-        },
-        "december_benchmark_rerun": {
-            "package_version": december["benchmark_package_version"],
-            "commit": december["benchmark_commit"],
-            "manifest": str(december_path.relative_to(ROOT)),
-        },
+        "benchmark_suite": {"package_version": suite["package_version"], "commit": suite["commit"],
+                            "manifest": "benchmarks/results/20261228-benchmark-suite/manifest.json"},
         **records,
         "historical_manifest": "report/report_manifest_20261017.json",
         "historical_manifest_note": "Retained verbatim; its historical input hashes are not current-tree assertions.",

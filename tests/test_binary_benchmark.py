@@ -1,5 +1,6 @@
 """Small deterministic checks of the two HRATT calibration drivers."""
 import csv
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -62,7 +63,9 @@ def test_binary_ablation_retains_fitted_null(case, monkeypatch):
 
 
 def test_pooled_variance_and_tails_both_change_and_restore(case, monkeypatch):
-    original = twostep._ancestry_ratio, twostep._allele_probabilities
+    patched = lambda: (twostep._ancestry_ratio, twostep._allele_probabilities, twostep._genotype_spa,
+                       twostep._genotype_tails, twostep._retro_stats, _binary.score_pass)
+    original = patched()
     seen = []
 
     def inspect(y, gt, **options):
@@ -76,7 +79,10 @@ def test_pooled_variance_and_tails_both_change_and_restore(case, monkeypatch):
     monkeypatch.setattr(mixmogam, "gwas", inspect)
     followups.worker(case, ["hratt-bin-w-pooled", "hratt-bin-w"])
     assert seen == [True, False]
-    assert (twostep._ancestry_ratio, twostep._allele_probabilities) == original
+    record = json.loads((case / "local.diagnostics.json").read_text())
+    assert "error" not in record["hratt-bin-w-pooled"]
+    assert record["hratt-bin-w"] == {"error": "KeyError: 'scores'"}  # the stand-in runs no score test
+    assert patched() == original
 
 
 def test_pooled_rates_use_panel_as_uncertainty_unit():

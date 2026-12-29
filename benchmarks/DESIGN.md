@@ -1,57 +1,27 @@
 # The mixmogam benchmark suite: what it measures, and what it does not
 
-Which question each family of drivers answers, what the evidence can
-support, and where the suite is still blind. The October measurements are
-in the [29 October evidence bundle](results/20261029-report-evidence/README.md);
-followed by the [16 December rerun](results/20261216-dev11-rerun/README.md),
-[20 December checks](results/20261220-dev13-checks/README.md) and
-[28 December focused rerun](results/20261228-working-tree/README.md).
-The last compares two sources labelled dev13. Identify them by the
-parent commit, patch and file digests. `binary_replay.py` pairs common
-and masked markers under one fitted null and checks sparse conditional
-tails. `revision_pairs.py` compares warm time against a duplicate-run
-noise bound and records peak resident memory for the whole worker.
-An invalid numerical comparison rules out a speed claim.
+[README.md](README.md) lists the current studies and their commands. This page
+says which kind of question each driver answers, what the evidence can
+support, how to add a driver, and where the suite is still blind.
 
-The tests (`tests/`) check software contracts; the benchmarks measure what the
-code costs and what it produces on data whose truth is known. The unit of
-evidence is an archive under `benchmarks/results/<run-id>/`, carrying the
-source snapshot (or, on a clean tree, a reference to it by commit and file
-hashes), environment manifest, commands, logs, raw results and any
-comparison.
+## Four kinds of evidence
 
-For the [marker-specific LOCO study](marker_plan.md), `marker_validation.py`
-pairs three denominators on the same simulated genotypes and traits.
-`marker_summary.py` estimates conditional error rates and compares power at
-a common pooled error rate. `marker_cost.py` times separate workers on fixed
-inputs. The timing repeats supply no independent calibration evidence.
-
-## The four layers
-
-| Layer | Question | Drivers | What it can support |
+| Kind | Question | Drivers | What it can support |
 |---|---|---|---|
-| Invariants | do two ways of computing the same thing agree? | `run_benchmarks.py`, `slq_defaults.py`, `hratt_he_validation.py`, `efficiency_paired.py`, `hratt_efficiency.py`, `scale_study.py` arm A | that the implementation computes the intended estimator |
-| Resources | what does one fit cost in time and memory? | `run_benchmarks.py`, `hratt_thread_scaling.py`, `efficiency_paired.py`, `review_memory.py`, the 20k and 50k extensions, `scale_study.py` arms C/C2, `kvik_scale.py`, `scaling_ladder.py` | that the package is fast enough at the sizes measured |
-| Evidence | does the estimator behave as the theory says? | `sim_study.py`, `structure_calibration.py`, `denominator_geometry.py`, `hratt_weights_binary.py`, `hratt_followups.py`, `scale_study.py` arm B, `atwell_controls.py` (real-data positive controls) | calibration, power and effect attenuation under a known truth |
-| Scaling | how does the cost grow along one axis at a time? | `scaling_ladder.py` (m and LD at fixed n), `kvik_scale.py` driven over n at fixed m | exponents in n and m, with the iteration counts that explain them |
+| Invariants | Do two ways of computing the same thing agree? | `gcta_anchor.py`, `run_benchmarks.py`, `slq_defaults.py`, `hratt_he_validation.py`, `scale_study.py` arm A | That the code computes the intended estimator |
+| Statistics | Is a test calibrated, and what does it find? | `programs.py`, `denominator_geometry.py`, `hratt_followups.py`, `hratt_weights_binary.py`, `atwell_controls.py` | Error rates, signal and bias under a known truth, against the official programs |
+| Cost between programs | What do time and memory do as samples grow? | `program_cost.py`, `scale_study.py` arm C, `scaling_ladder.py` | Ratios within one archive, and exponents in the range measured |
+| Cost between versions | Is a change faster? | `revision_pairs.py`, `efficiency_paired.py` | A speed claim, when outputs agree and the ratio exceeds the noise between equal runs |
 
-The first two layers are about the software, the third about the science
-and the fourth about how cost grows. The suite is stronger in the first two:
-the scientific claims in the report rest on a handful of heavy archives that
-need the bundled data set or hours of machine time.
+## Gaps
 
-## Gaps found on 25 October 2026
-
-| # | Gap | How it was visible | Status |
-|---|---|---|---|
-| G1 | Nothing was measured above 80,000 variants | the 25 October efficiency review: the variational Gram cache holds about 320,000 variants (620,000 since the speed branch packed the Grams) at the default budget, so every archived run sat inside the cache and never measured the recompute tax; the LD-score window and the mixture model's cross-validation matrix are only large at genome scale | scale measured through 800,000 variants; the dev8 600,000-variant ladder stayed within budget, and the 800,000-variant arm recorded initial but not final cache occupancy |
-| G2 | The default installation was never measured | every archive used the optional acceleration package and pinned the native libraries to one thread; the pure NumPy fallbacks and the unpinned default were unmeasured | closed by the scale study: arm D toggles Numba availability with the libraries pinned (the fallback cost), and arm C's `blasdefault` configuration leaves the accelerated libraries unpinned (the default thread pools) |
-| G3 | Peak memory was traced, not resident | the component tables of the 25 October review report traced allocations; tracemalloc traces Python and, since NumPy 2.4, NumPy array allocations, but traced allocations are not resident set size and miss BLAS and Numba workspaces | closed for the two-step engine (arm C reports operating-system peak RSS) |
-| G4 | No cheap scientific check | the calibration benchmarks need the RegMap panel or a long simulation; a contributor cannot check calibration in minutes | calibration arm B supplies simulations; interpret spread across independent replicates and account for non-converged fits, not SNP-level binomial intervals under LD |
-| G5 | The drivers duplicate their infrastructure | eight drivers each implement the power guard, the thread environment, the source snapshot, the archive layout and the fresh-process measurement | partly closed: `_harness.py` holds the shared parts for the new drivers; the older drivers keep their copies so that their published archives stay byte-reproducible |
-| G6 | No single entry point and no index | there is no command that produces "the current measured state" of the package, and no way to ask which archive measured what | partly closed: `index.py` lists the archives; a suite-wide "current state" command is still open |
-| G7 | A numerical invariant lived in a benchmark | `run_benchmarks.py` asserts that the batched scan agrees with the v1 per-SNP reference; the same assertion is already in `tests/test_lmm.py`, and the benchmark repeats it at a larger size and times it | closed |
-| G9 | No measured scaling axis | every archived wall time was a single point; nothing said how cost grows in n or m, so a new panel size could not be extrapolated and two panels of equal cell count looked comparable | ladders measure sample size, marker count and LD; the 20,000-marker sample ladder now reaches 100,000, with three additional timing repetitions there on the same input |
+| Gap | Status |
+|---|---|
+| Comparisons with the programs users know | Closed on 28 December 2026 for LDAK-KVIK, BOLT-LMM, REGENIE, fastGWA and SAIGE. Quickdraws needs a GPU and is open |
+| Relatives | Full sibs in `programs.py`. Larger pedigrees and cryptic relatedness are open |
+| Information per segment | The simulated samples have N·h²/M near 0.9. Biobanks reach 3 and more, where polygenic scores gain more signal |
+| Real human data | Open for complete mixed-model scans. Expression traits test the tail only |
+| Genome-wide step 1 beyond 100,000 people | Open. The largest PGEN scan tests 1,024 variants from a saved fit |
 
 ## Archive layout and rules
 
@@ -98,26 +68,27 @@ Every measurement follows three rules.
    of asserting that the configuration does not matter.
 
 Drivers that answer a scientific question have a protocol written before
-the first measurement
-(`ldak_kvik_comparison_plan.md`, `hratt_weights_binary_plan.md`,
-`hratt_followups_plan.md`, `atwell_controls_plan.md`,
-`scale_study_plan.md`). The archive keeps the plan and its hash, so a
+the first measurement (`*_plan.md`). The archive keeps its hash, so a
 later reader can tell a prespecified protocol from one written after the
-fact. `_harness.py` holds the shared infrastructure; older drivers keep their
-own copies until their archives are re-run under it (G5).
+fact. `_harness.py` holds the shared infrastructure. Older drivers keep their
+own copies.
+
+Timings add four rules. Every fit waits until the one-minute load is below 3,
+the order of programs rotates between repeats, and one program runs twice in
+each repeat to show the noise between equal runs. A ratio inside that noise is
+no difference. Before a program is timed, look up which maths library it loads
+(`DYLD_PRINT_LIBRARIES=1` on macOS, `ldd` on Linux), and compare its times with
+the last archive.
 
 ## Limits
 
-* One host, one simulator family, a handful of replicates and one real
-  panel. Nothing here is a calibration study of a human cohort.
-* The dense exact reference is affordable only at small sizes. Above a few
-  thousand samples the two-step methods are compared with each other.
-* Timings are host- and code-specific. Ratios within one archive are
-  meaningful; numbers copied between archives are not.
-* The calibration arm checks the null and power in a controlled panel; it
-  does not establish calibration in general.
-* The ladders vary one axis at a time on one panel family. The sample-size
-  ladder holds LD inside 100-variant founder blocks, and a long-range-LD panel
-  costs more per variant (the 25 October scaling ladder shows the m/LD side).
-* A new method, file format or default needs its own row in the matrix, or
-  the evidence stops describing the package.
+* One workstation, haplotypes of a few hundred donors and one real panel.
+  Nothing here is a calibration study of a human cohort.
+* The dense exact scan is affordable to a few thousand samples. Above that the
+  two-step methods are compared with each other.
+* Timings from different archives are not comparable. Ratios within one
+  archive are.
+* Programs that run under emulation can be compared on their statistics and
+  not on their speed.
+* The ladder varies the number of samples at 20,000 variants with LD in blocks
+  of 100. Longer LD costs more per variant.

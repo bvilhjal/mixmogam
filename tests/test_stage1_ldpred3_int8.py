@@ -105,7 +105,10 @@ def test_monomorphic_and_quantize_convention():
 
 @needs_ldpred3
 def test_quantize_matches_ldpred3():
-    from ldpred3._common import _quantize_dense
+    try:
+        from ldpred3._ld_blocks import _quantize_dense  # ldpred3 0.12.1 moved it
+    except ImportError:
+        from ldpred3._common import _quantize_dense
     R = np.array([[1.0, 0.5039, -1.2], [0.5039, 1.0, 0.0], [-1.2, 0.0, 1.0]])
     Rs = np.clip(R, -1, 1)
     assert np.array_equal(_quantize_dense(Rs.astype(np.float32)), _ld8.quantize_d8(Rs))

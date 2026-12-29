@@ -450,32 +450,58 @@ def _binomial_boundary(a, af, called, x, both):
     return out
 
 
-def _rows(cgf, cgf12, support, endpoint, a, values, freqs, x, k2_0, out_up, out_lo, exact_up,
-          exact_lo, both, newton):
-    """:func:`_tail` of each row: r* into ``out_up`` (``out_lo``), the exact
-    log tail into ``exact_up`` (``exact_lo``)."""
+def _row(cgf, cgf12, support, endpoint, a, v, p, x, k2_0, both, newton):
+    """:func:`_tail` of one score as (r*, exact log tail) at |x| and at -|x|
+    (``both``), or at x and nan."""
+    up, exact_up = _tail(cgf, cgf12, support, endpoint, a, v, p, abs(x) if both else x, k2_0, newton)
+    lo, exact_lo = math.nan, math.nan
+    if both:
+        lo, exact_lo = _tail(cgf, cgf12, support, endpoint, a, v, p, -abs(x), k2_0, newton)
+    return up, lo, exact_up, exact_lo
+
+
+# One kernel per law, for one and for several workers. Each names its cumulant
+# functions instead of taking them as arguments: a compiled function in a cached
+# signature is recognized in no other process, so every run would compile the
+# kernel again and grow the cache until Numba can no longer write it.
+def _rows_general(a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo, both, newton):
     for r in range(values.shape[0]):
-        if both:
-            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
-                                           abs(x[r]), k2_0[r], newton)
-            out_lo[r], exact_lo[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
-                                           -abs(x[r]), k2_0[r], newton)
-        else:
-            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
-                                           x[r], k2_0[r], newton)
+        up[r], lo[r], exact_up[r], exact_lo[r] = _row(
+            _cgf, _cgf12, _support, _endpoint, a, values[r], freqs[r], x[r], k2_0[r], both, newton)
 
 
-def _rows_parallel(cgf, cgf12, support, endpoint, a, values, freqs, x, k2_0, out_up, out_lo,
-                   exact_up, exact_lo, both, newton):
+def _rows_empirical4(a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo, both, newton):
+    for r in range(values.shape[0]):
+        up[r], lo[r], exact_up[r], exact_lo[r] = _row(
+            _cgf_empirical4, _cgf12_empirical4, _support, _endpoint, a, values[r], freqs[r], x[r], k2_0[r],
+            both, newton)
+
+
+def _rows_binomial(a, af, called, x, k2_0, up, lo, exact_up, exact_lo, both, newton):
+    for r in range(af.shape[0]):
+        up[r], lo[r], exact_up[r], exact_lo[r] = _row(
+            _binomial_cgf, _binomial_cgf12, _binomial_support, _binomial_endpoint, a, af[r], called[r], x[r],
+            k2_0[r], both, newton)
+
+
+def _rows_general_parallel(a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo, both, newton):
     for r in prange(values.shape[0]):
-        if both:
-            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
-                                           abs(x[r]), k2_0[r], newton)
-            out_lo[r], exact_lo[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
-                                           -abs(x[r]), k2_0[r], newton)
-        else:
-            out_up[r], exact_up[r] = _tail(cgf, cgf12, support, endpoint, a, values[r], freqs[r],
-                                           x[r], k2_0[r], newton)
+        up[r], lo[r], exact_up[r], exact_lo[r] = _row(
+            _cgf, _cgf12, _support, _endpoint, a, values[r], freqs[r], x[r], k2_0[r], both, newton)
+
+
+def _rows_empirical4_parallel(a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo, both, newton):
+    for r in prange(values.shape[0]):
+        up[r], lo[r], exact_up[r], exact_lo[r] = _row(
+            _cgf_empirical4, _cgf12_empirical4, _support, _endpoint, a, values[r], freqs[r], x[r], k2_0[r],
+            both, newton)
+
+
+def _rows_binomial_parallel(a, af, called, x, k2_0, up, lo, exact_up, exact_lo, both, newton):
+    for r in prange(af.shape[0]):
+        up[r], lo[r], exact_up[r], exact_lo[r] = _row(
+            _binomial_cgf, _binomial_cgf12, _binomial_support, _binomial_endpoint, a, af[r], called[r], x[r],
+            k2_0[r], both, newton)
 
 
 if HAS_NUMBA:
@@ -491,11 +517,27 @@ if HAS_NUMBA:
     _binomial_support = njit(cache=True)(_binomial_support)
     _binomial_endpoint = njit(cache=True)(_binomial_endpoint)
     _binomial_boundary = njit(cache=True)(_binomial_boundary)
-    _rstar = njit(cache=True)(_rstar)
-    _rstar_newton = njit(cache=True)(_rstar_newton)
-    _tail = njit(cache=True)(_tail)
-    _rows = njit(cache=True)(_rows)
-    _rows_parallel = njit(parallel=True, cache=True)(_rows_parallel)
+    # These take functions, so only the kernels that call them are cached.
+    _rstar = njit(_rstar)
+    _rstar_newton = njit(_rstar_newton)
+    _tail = njit(_tail)
+    _row = njit(_row)
+    _rows_general = njit(cache=True)(_rows_general)
+    _rows_empirical4 = njit(cache=True)(_rows_empirical4)
+    _rows_binomial = njit(cache=True)(_rows_binomial)
+    _rows_general_parallel = njit(parallel=True, cache=True)(_rows_general_parallel)
+    _rows_empirical4_parallel = njit(parallel=True, cache=True)(_rows_empirical4_parallel)
+    _rows_binomial_parallel = njit(parallel=True, cache=True)(_rows_binomial_parallel)
+
+
+def _run_rows(serial, parallel, n_threads, k, *args):
+    """A row kernel on up to ``n_threads`` Numba workers for ``k`` scores."""
+    if n_threads > 1 and HAS_NUMBA:
+        from mixmogam._vb import _numba_thread_limit
+        with _numba_thread_limit(min(n_threads, max(k, 1))):
+            parallel(*args)
+    else:
+        serial(*args)
 
 
 def _log_pvalues(up, lo, exact_up, exact_lo, both, scores, status):
@@ -589,14 +631,8 @@ def _binomial_spa(u, a, af, called, missing_mean, *, var_ratio=1.0,
         k2_0 = np.ascontiguousarray(variance if all_good else variance[good], dtype=np.float64)
         up, lo = np.empty(scores_good.size), np.empty(scores_good.size)
         exact_up, exact_lo = np.empty(scores_good.size), np.empty(scores_good.size)
-        args = (_binomial_cgf, _binomial_cgf12, _binomial_support, _binomial_endpoint, a, probs,
-                masks, scores_good, k2_0, up, lo, exact_up, exact_lo, both, True)
-        if n_threads > 1 and HAS_NUMBA:
-            from mixmogam._vb import _numba_thread_limit
-            with _numba_thread_limit(min(n_threads, scores_good.size)):
-                _rows_parallel(*args)
-        else:
-            _rows(*args)
+        _run_rows(_rows_binomial, _rows_binomial_parallel, n_threads, scores_good.size, a, probs, masks,
+                  scores_good, k2_0, up, lo, exact_up, exact_lo, both, True)
         good_codes = np.zeros(scores_good.size, dtype=np.int8)
         log_good = _log_pvalues(up, lo, exact_up, exact_lo, both, scores_good, good_codes)
         p[good], log_p[good], codes[good] = np.exp(log_good), log_good, good_codes
@@ -688,16 +724,9 @@ def spa_pvalue(u, a, values, freqs, *, var_ratio=1.0, two_sided: str = "distance
     up, lo = np.empty(k), np.empty(k)
     exact_up, exact_lo = np.empty(k), np.empty(k)
     both = two_sided == "distance"
-    cgf, cgf12 = ((_cgf_empirical4, _cgf12_empirical4)
-                  if not conditional and values.shape[1] == 4 else (_cgf, _cgf12))
-    args = (cgf, cgf12, _support, _endpoint, a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo,
-            both, bool(_newton))
-    if n_threads > 1 and HAS_NUMBA:
-        from mixmogam._vb import _numba_thread_limit
-        with _numba_thread_limit(min(n_threads, max(k, 1))):
-            _rows_parallel(*args)
-    else:
-        _rows(*args)
+    kernels = ((_rows_empirical4, _rows_empirical4_parallel) if not conditional and values.shape[1] == 4
+               else (_rows_general, _rows_general_parallel))
+    _run_rows(*kernels, n_threads, k, a, values, freqs, x, k2_0, up, lo, exact_up, exact_lo, both, bool(_newton))
     log_p = _log_pvalues(up, lo, exact_up, exact_lo, both, x, status)
     if _status is None:
         _unavailable(status)
