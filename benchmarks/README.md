@@ -10,9 +10,11 @@ can support and how to add a driver.
 
 The [benchmark suite of 28 December 2026](results/20261228-benchmark-suite/README.md)
 holds the studies marked "suite" below. They ran with the code of 2.3.0.dev15
-or 2.3.0.dev16, whose p-values are identical, and with five cross-fitting folds in HRATT, the default then. The
-[paper and supplement](../report/README.md) take their numbers from these
-archives and no others.
+or 2.3.0.dev16, whose p-values are identical, and with HRATT's defaults at the time, five
+cross-fitting folds and REML. Every analysis of HRATT ran again with its present defaults, ten folds and HE
+([`20261229-hratt-defaults`](results/20261229-hratt-defaults/README.md)). The
+[paper and supplement](../report/README.md) take HRATT's numbers and the times of the programs beside it from that run, everything
+else from the other archives below, and nothing from any other.
 
 | Question | Driver | Protocol | Archive |
 |---|---|---|---|
@@ -21,9 +23,10 @@ archives and no others.
 | Does `exact` agree with GCTA's `--mlma-loco`? | `gcta_anchor.py` | [plan](programs_plan.md) | suite, `anchor/` |
 | What do time and memory do from 1,000 to 100,000 people? | `program_cost.py` | [plan](programs_plan.md#cost) | suite, `cost/` |
 | Do weighted and case-control tests hold under selection, and what do their tails and variances contribute? | `hratt_followups.py` | [plan](hratt_followups_plan.md) | suite, `followups/` |
-| Do the methods find known *Arabidopsis* genes? | `atwell_controls.py` | [plan](atwell_controls_plan.md) | suite, `atwell/` |
+| Do the methods find known *Arabidopsis* genes? | `atwell_controls.py` | [plan](atwell_controls_plan.md) | suite, `atwell/`, and [`20261017-atwell-controls`](results/20261017-atwell-controls/README.md) for log₁₀ values |
 | Are the variance estimators accurate? | `hratt_he_validation.py`, `slq_defaults.py` | in the drivers | suite, `estimators/` |
-| What do ten folds change, HRATT's default since 2.3.0.dev18? | `programs.py`, `hratt_followups.py`, `atwell_controls.py` | [plan](programs_plan.md#addendum-29-december-2026) | [`20261229-ten-folds`](results/20261229-ten-folds/README.md) |
+| How does HRATT do in all of these with its present defaults? | the same | [plan](programs_plan.md#addendum-29-december-2026) | [`20261229-hratt-defaults`](results/20261229-hratt-defaults/README.md) |
+| Ten folds or five, and HE or REML? | `programs.py`, `atwell_controls.py` | in the archives | the same, and [`20261229-ten-folds`](results/20261229-ten-folds/README.md) for REML with ten folds |
 | What do ranks and a marker-specific variance do for rare variants? | in the archive | in the archive | [`20261228-rank-normal`](results/20261228-rank-normal/README.md) |
 | How much of the genome may one LOCO fit leave out? | in the archive | in the archive | [`20261220-dev13-checks`](results/20261220-dev13-checks/README.md) |
 | What do compressed scores and shared fits save? | in the archive | in the archive | suite, `scalability/` |

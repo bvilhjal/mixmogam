@@ -171,7 +171,7 @@ def test_plan_covers_every_program_and_skips_missing_ones(reference):
         plan = programs.arms(p, traits, x, pcs, None, None, tools, index)
         assert len(plan) == runs, (design, len(plan))
         own = programs.arms(p, traits, x, pcs, None, None, {}, index)
-        assert {label for _, label, _, _ in own} <= {"HRATT", "HRATT-HE", "HRATT, no pairs", "HRATT, both options",
+        assert {label for _, label, _, _ in own} <= {"HRATT", "HRATT-REML", "HRATT, no pairs", "HRATT, both options",
                                                      "BOLT-style inf", "BOLT-style mixture", "BOLT-style inf, spectral",
                                                      "Exact LOCO"}
         assert {c for _, _, c, _ in plan} == ({"pcs", "nopcs"} if design in ("admixed", "neutral") else {"pcs"})
@@ -182,7 +182,7 @@ def test_plan_covers_every_program_and_skips_missing_ones(reference):
 
 def test_one_panel_records_failures_and_resumes(tmp_path, reference, monkeypatch):
     def fake(gt, y, X, name, test, **options):
-        if test == "HRATT-HE":
+        if test == "HRATT-REML":
             raise RuntimeError("no fit")
         return {(name, test): np.zeros((2, gt.n_variants))}, "loco_converged" if test == "HRATT" else ""
     monkeypatch.setattr(programs, "local", fake)
@@ -191,10 +191,10 @@ def test_one_panel_records_failures_and_resumes(tmp_path, reference, monkeypatch
     assert name == "admixed-002" and note["failed"] == 2 and not list(tmp_path.glob("work-*"))
     info = json.loads((tmp_path / "admixed-002.json").read_text())
     status = {(r["traits"], r["run"], r["covariates"]): r["status"] for r in info["rows"]}
-    assert status["sparse", "HRATT-HE", "pcs"] == "failed"
+    assert status["sparse", "HRATT-REML", "pcs"] == "failed"
     assert status["polygenic", "HRATT", "nopcs"] == "not_converged" and status["sparse", "BOLT-style inf", "pcs"] == "ok"
     with np.load(tmp_path / "admixed-002.npz") as f:
-        assert "polygenic|HRATT|nopcs" in f and "sparse|HRATT-HE|pcs" not in f
+        assert "polygenic|HRATT|nopcs" in f and "sparse|HRATT-REML|pcs" not in f
     assert programs.one(task) == (name, None)
 
 

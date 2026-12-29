@@ -12,6 +12,9 @@ when relatives or principal components were missing.
 The choice was made after five folds had been judged on these panels, and nothing here was fixed in advance.
 The suite's verdicts keep the five folds.
 
+The heritability is from REML throughout, the default then. HRATT has since moved to Haseman–Elston regression where the structure
+is not strong, which took half the time at 100,000 people ([comparison](../20261229-hratt-defaults/README.md)).
+
 ## Ten against five folds
 
 **Table 1. Comparison with official programs**, 25 panels of 6,144 people per row, half-widths of 95% intervals 0.01–0.02 for the

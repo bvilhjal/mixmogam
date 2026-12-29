@@ -74,7 +74,8 @@ def update_report(rebuild_pdf, staging, *, unreleased=False):
     )]
     inputs += list(REPORT.glob("make_*.py"))
     inputs += [p for p in REPORT.glob("*_manifest.json") if p.name != "report_manifest.json"]
-    for bundle in ("20261220-dev13-checks", "20261228-rank-normal", "20261228-benchmark-suite", "20261229-ten-folds"):
+    for bundle in ("20261220-dev13-checks", "20261228-rank-normal", "20261228-benchmark-suite", "20261229-ten-folds",
+                   "20261229-hratt-defaults"):
         checks = ROOT / "benchmarks/results" / bundle
         inputs.append(checks / "manifest.json")
         for name, digest in json.loads((checks / "manifest.json").read_text())["artifact_sha256"].items():

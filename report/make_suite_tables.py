@@ -1,6 +1,8 @@
 #!/usr/bin/env python
-"""Write the report's tables from the archives 20261228-benchmark-suite and 20261229-ten-folds.
+"""Write the report's tables from the archives 20261228-benchmark-suite and 20261229-hratt-defaults.
 
+HRATT's rows have its present defaults, ten folds and HE, and come from the second archive. The claims fixed in
+advance are judged by the runs of the protocol, with five folds and REML, and the present defaults stand beside them.
 The script reads the archived summaries and fits nothing. It records the hashes
 of its inputs and outputs in suite_table_manifest.json. Rejection rates of the
 weighted and case-control tests are pooled over replicates and divided by the
@@ -16,12 +18,12 @@ from statistics import fmean, median
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = ROOT / "benchmarks/results/20261228-benchmark-suite"
-TEN = ROOT / "benchmarks/results/20261229-ten-folds"
+NOW = ROOT / "benchmarks/results/20261229-hratt-defaults"
 OUT = ROOT / "report"
 INPUTS = {}
 
 OFFICIAL = ("LDAK-KVIK", "BOLT-LMM", "BOLT-LMM inf", "REGENIE", "fastGWA", "Linear regression")
-OURS = ("HRATT", "HRATT-HE", "HRATT, no pairs", "BOLT-style mixture", "BOLT-style inf")
+OURS = ("HRATT", "HRATT, no pairs", "BOLT-style mixture", "BOLT-style inf")
 SIX = [(d, t) for d in ("unrelated", "siblings", "admixed") for t in ("polygenic", "sparse")]
 
 
@@ -34,6 +36,12 @@ def read(name, archive=None):
 
 def rows(name, archive=None):
     return list(csv.DictReader(read(name, archive).decode().splitlines()))
+
+
+def compared(name):
+    """A table of the comparison of programs, HRATT with its present defaults and everything else from the suite."""
+    ours = lambda r: r["program"].startswith("HRATT")
+    return [r for r in rows(f"programs/{name}.csv") if not ours(r)] + list(filter(ours, rows(f"programs/{name}.csv", NOW)))
 
 
 def sci(value):
@@ -90,9 +98,8 @@ def geometry():
 
 
 def programs():
-    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in rows("programs/cells.csv")}
-    pairs = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r
-             for r in rows("programs/contrasts.csv")}
+    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in compared("cells")}
+    pairs = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r for r in compared("contrasts")}
     names = OFFICIAL + OURS
 
     def six(value):
@@ -103,56 +110,60 @@ def programs():
          num(cells.get(("admixed", "polygenic", "nopcs", p)), "null_chi2", 2)]) + r" \\", 8)
     signal = grouped([p for p in names if p != "LDAK-KVIK"], lambda p: " & ".join(
         [p, *six(lambda d, t: num(pairs.get((d, t, "pcs", p, "LDAK-KVIK")), "signal_ratio"))]) + r" \\", 7)
-    slopes = {(r["design"], r["program"], r["target"]): r for r in rows("programs/slopes.csv")}
-    arms = {(r["design"], r["trait"], r["program"]): r for r in rows("programs/arms_contrasts.csv")
-            if r["covariates"] == "pcs" and r["reference"] == "LDAK-KVIK"}
+    slopes = {(r["design"], r["program"], r["target"]): r for r in compared("slopes")}
     sparse = grouped(names, lambda p: " & ".join(
         [p, *(num(slopes.get((d, p, "own")), "slope", 3) for d in ("unrelated", "siblings", "admixed")),
          *(num(cells.get((d, "sparse", "pcs", p)), "detection_matched", 1) for d in ("unrelated", "siblings", "admixed"))])
         + r" \\", 7)
-    inside = {(r["design"], r["trait"], r["program"]): r for r in rows("programs/arms_contrasts.csv")
-              if r["covariates"] == "pcs" and r["reference"] == "HRATT, in-sample"}
-    scores = (("HRATT", "Five folds"), ("HRATT, 10 folds", "Ten folds"), ("HRATT, in-sample", "In sample"),
-              ("HRATT, GLS", "Five folds, GLS"))
+    scores = (("HRATT", "Ten folds"), ("HRATT, 5 folds", "Five folds"), ("HRATT, in-sample", "In sample"),
+              ("HRATT, GLS", "Ten folds, GLS"))
 
     def block(title, value, names=scores):
         return [rf"\multicolumn{{7}}{{@{{}}l}}{{\emph{{{title}}}}} \\",
                 *(" & ".join([label, *six(lambda d, t: value(d, t, p))]) + r" \\" for p, label in names), r"\addlinespace"]
-    folds = [*block("Signal relative to LDAK-KVIK", lambda d, t, p: num(arms.get((d, t, p)) or (
-                 pairs[d, t, "pcs", p, "LDAK-KVIK"] if p == "HRATT" else None), "signal_ratio")),
-             *block("Signal relative to in-sample scores", lambda d, t, p: num(inside[d, t, p], "signal_ratio", 3), scores[:2]),
+    folds = [*block("Signal relative to LDAK-KVIK", lambda d, t, p: num(pairs.get((d, t, "pcs", p, "LDAK-KVIK")), "signal_ratio")),
+             *block("Signal relative to in-sample scores", lambda d, t, p: num(pairs[d, t, "pcs", p, "HRATT, in-sample"], "signal_ratio", 3), scores[:2]),
              *block("Slope of effects", lambda d, t, p: num(slopes.get((d, p, "own")) if t == "sparse" else None, "slope"))][:-1]
-    judged = {}
-    for r in rows("programs/criteria.csv"):
-        judged.setdefault(r["claim"], []).append(r)
+    protocol = {(r["claim"], r["cell"]): r for r in rows("programs/criteria.csv")}
+    present = protocol | {(r["claim"], r["cell"]): r for r in rows("programs/criteria.csv", NOW)}
+    if len(present) != len(protocol):
+        raise ValueError("the present defaults have a check that the protocol does not")
+
+    if any(protocol[k]["verdict"] != present[k]["verdict"] for k in protocol):
+        raise ValueError("a check comes out differently with the present defaults: the table and the text say that none does")
 
     def claim(key, text, criterion, estimate, use=lambda r: True):
-        verdicts, values = [r["verdict"] for r in judged[key]], [float(r["estimate"]) for r in judged[key] if use(r)]
+        out = []
+        for judged in (protocol, present):
+            checks = [r for (c, _), r in judged.items() if c == key]
+            values = [float(r["estimate"]) for r in checks if use(r)]
+            out.append(estimate(min(values), max(values), checks))
+        verdicts = [r["verdict"] for r in checks]
         tally = ", ".join(f"{verdicts.count(v)} {v}" for v in ("pass", "fail", "undecided") if v in verdicts)
-        return " & ".join([key, text, criterion, estimate(min(values), max(values)), tally]) + r" \\"
-    span = lambda digits: lambda low, high: f"{low:.{digits}f}--{high:.{digits}f}"
+        return " & ".join([key, text, criterion, *out, tally]) + r" \\"
+    span = lambda digits: lambda low, high, _=None: f"{low:.{digits}f}--{high:.{digits}f}"
     claims = [
         claim("C1", "HRATT is calibrated with PCs and, in siblings, the known pairs", r"Mean null $\chi^2$ 0.95--1.05", span(2)),
         claim("C2", "HRATT has the power of LDAK-KVIK", r"Signal ratio $\ge0.98$", span(2)),
         claim("C3", "BOLT-style inf reproduces BOLT-LMM's infinitesimal test", r"Ratio of mean $\chi^2$ 0.98--1.02", span(2)),
         claim("C4", "HRATT's effects are unbiased (sparse trait, whole-genome target)", "Slope 0.98--1.02", span(3)),
         claim("C5", "Dropping the PCs shifts every program more than the programs differ with them",
-              rf"Shift in mean null $\chi^2$ above {judged['C5'][0]['bound'].split()[-1]}", span(2)),
+              rf"Shift in mean null $\chi^2$ above {protocol['C5', 'HRATT']['bound'].split()[-1]}", span(2)),
         claim("C6", "Heavy tails give every program false associations, and ranks remove them",
-              r"Hits below $5\times10^{-8}$ on the raw trait, none on ranks", lambda low, high: f"{low:.0f}--{high:.0f}",
+              r"Hits below $5\times10^{-8}$ on the raw trait, none on ranks", lambda low, high, _: f"{low:.0f}--{high:.0f}",
               lambda r: r["cell"].endswith("raw")),
         claim("C7", "HRATT is calibrated for case-control traits and has the power of REGENIE",
               r"As C1 and C2, against Firth's correction", span(2)),
         claim("C8", "Without PCs one constant is too small for variants that load on ancestry, and PCs remove that",
               "Highest over lowest fifth below 0.95 without PCs and 0.90--1.10 with them",
-              lambda low, high: " ".join(f"{span(2)(min(v), max(v))} {word}" for word, v in (
-                  (part, [float(r["estimate"]) for r in judged["C8"] if (", no PCs" in r["cell"]) == (part == "without,")])
+              lambda low, high, checks: " ".join(f"{span(2)(min(v), max(v))} {word}" for word, v in (
+                  (part, [float(r["estimate"]) for r in checks if (", no PCs" in r["cell"]) == (part == "without,")])
                   for part in ("without,", "with"))))]
     binary = grouped(("LDAK-KVIK", "REGENIE Firth", "REGENIE SPA", "fastGWA-GLMM", "SAIGE", "HRATT"), lambda p: " & ".join(
         [p, *(num(cells.get((d, t, "pcs", p)), "null_chi2") for d in ("unrelated", "siblings") for t in ("cases10", "cases2")),
          *("1" if p == "REGENIE Firth" else num(pairs.get((d, t, "pcs", p, "REGENIE Firth")), "signal_ratio")
            for d in ("unrelated", "siblings") for t in ("cases10", "cases2"))]) + r" \\", 9)
-    rare = {(r["design"], r["trait"], r["covariates"], r["program"], r["variants"]): r for r in rows("programs/rare.csv")}
+    rare = {(r["design"], r["trait"], r["covariates"], r["program"], r["variants"]): r for r in compared("rare")}
 
     def tail(p):
         own = p == "HRATT, both options"
@@ -163,7 +174,7 @@ def programs():
                            *(num(r, "rejection_1", 2) for r in uneven)]) + r" \\"
     tails = grouped(("LDAK-KVIK", "BOLT-LMM", "BOLT-LMM inf", "REGENIE", "Linear regression", "HRATT", "BOLT-style inf",
                      "HRATT, both options"), tail, 5)
-    load = {(r["design"], r["covariates"], r["program"], r["fifth"]): r for r in rows("programs/loading.csv")
+    load = {(r["design"], r["covariates"], r["program"], r["fifth"]): r for r in compared("loading")
             if r["trait"] == "polygenic"}
     loading = grouped(("LDAK-KVIK", "BOLT-LMM", "BOLT-LMM inf", "REGENIE", "Linear regression", "HRATT", "BOLT-style inf",
                        "BOLT-style inf, spectral", "Exact LOCO"), lambda p: " & ".join(
@@ -174,12 +185,11 @@ def programs():
                                                        binary=binary, tails=tails, loading=loading).items()]
 
 
-def ten_folds():
-    """HRATT with ten folds beside the protocol's five, on the same panels."""
-    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in rows("programs/cells.csv", TEN)}
-    pairs = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r
-             for r in rows("programs/contrasts.csv", TEN)}
-    fives = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r for r in rows("programs/contrasts.csv")}
+def protocol_defaults():
+    """HRATT with the defaults of the protocol, five folds and REML, beside the present ones, on the same panels."""
+    cells = {(r["design"], r["trait"], r["program"]): r for r in rows("programs/cells.csv", NOW) if r["covariates"] == "pcs"}
+    before, now = ({(r["design"], r["trait"], r["reference"]): r for r in rows("programs/contrasts.csv", archive)
+                    if r["covariates"] == "pcs" and r["program"] == "HRATT"} for archive in (SUITE, NOW))
     out = []
     for title, reference, traits in (("Signal relative to LDAK-KVIK", "LDAK-KVIK", SIX), (
             "Signal relative to REGENIE with Firth's correction", "REGENIE Firth",
@@ -187,12 +197,34 @@ def ten_folds():
         out.append(rf"\multicolumn{{6}}{{@{{}}l}}{{\emph{{{title}}}}} \\")
         for d, t in traits:
             label = {"cases10": "10\\% cases", "cases2": "2\\% cases"}.get(t, t)
-            key = (d, t, "pcs")
-            out.append(" & ".join([f"{d.capitalize()}, {label}", num(cells[(*key, "HRATT, five")], "null_chi2", 3), num(cells[(*key, "HRATT")], "null_chi2", 3),
-                                   num(fives[(*key, "HRATT", reference)], "signal_ratio", 3), num(pairs[(*key, "HRATT", reference)], "signal_ratio", 3),
-                                   num(pairs[(*key, "HRATT", "HRATT, five")], "signal_ratio", 3)]) + r" \\")
+            out.append(" & ".join([f"{d.capitalize()}, {label}", *(num(cells[d, t, p], "null_chi2", 3) for p in ("HRATT, protocol", "HRATT")),
+                                   *(num(x[d, t, reference], "signal_ratio", 3) for x in (before, now)),
+                                   num(now[d, t, "HRATT, protocol"], "signal_ratio", 3)]) + r" \\")
         out.append(r"\addlinespace")
-    return [table("ten_folds", out[:-1])]
+    return [table("protocol_defaults", out[:-1])]
+
+
+def he_against_reml():
+    """HRATT with its heritability from HE beside REML, ten folds in both."""
+    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in rows("programs/cells.csv", NOW)}
+    pairs = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): r for r in rows("programs/contrasts.csv", NOW)}
+    label = {"cases10": "10\\% cases", "cases2": "2\\% cases", "unequal": "unequal variance", "heavy": "heavy tails"}
+    given = [(*c, "pcs", "HRATT") for c in SIX + [(d, t) for d in ("unrelated", "siblings") for t in ("cases10", "cases2")]
+             + [("groups", "unequal"), ("groups", "heavy")]]
+    missing = [("siblings", "polygenic", "pcs", "HRATT, no pairs"), ("siblings", "sparse", "pcs", "HRATT, no pairs"),
+               ("admixed", "polygenic", "nopcs", "HRATT"), ("neutral", "polygenic", "nopcs", "HRATT")]
+    out = []
+    for title, keys, he in (("Components and pairs given: HE is the default", given, ""),
+                            ("Pairs or components missing: REML is the default", missing, ", HE")):
+        out.append(rf"\multicolumn{{4}}{{@{{}}l}}{{\emph{{{title}}}}} \\")
+        for d, t, c, p in keys:
+            name = {"groups": "Two ancestries", "neutral": "Admixed, trait without ancestry"}.get(d, d.capitalize())
+            name += "" if d == "neutral" else f", {label.get(t, t)}"
+            name += ", pairs not given" if "no pairs" in p else ", no components" if c == "nopcs" else ""
+            out.append(" & ".join([name, num(cells[d, t, c, f"{p}, REML"], "null_chi2", 3), num(cells[d, t, c, p + he], "null_chi2", 3),
+                                   num(pairs[d, t, c, p + he, f"{p}, REML"], "signal_ratio", 3)]) + r" \\")
+        out.append(r"\addlinespace")
+    return [table("he_against_reml", out[:-1])]
 
 
 SLQ_PANELS = {
@@ -228,9 +260,9 @@ def relative(value, nominal):
 
 
 def aggregate(name):
-    """Pooled rates by (fst, architecture, trait, prevalence, scenario, covariates, method, variant, stratum)."""
+    """Of the new runs: pooled rates by (fst, architecture, trait, prevalence, scenario, covariates, method, variant, stratum)."""
     index = {}
-    for r in rows(name):
+    for r in rows(name, NOW):
         prevalence = None if r["prevalence"] in ("", "None") else float(r["prevalence"])
         key = (float(r["fst"]), r["architecture"], r["trait"], prevalence, r["scenario"], r.get("covariates", "c"),
                r["method"], r["variant"], r["stratum"])
@@ -244,7 +276,7 @@ def left_out():
     """Replicates of the weighted study without a converged fit, per cell and method. A failed fit is an error,
     except for the in-sample case-control scores, whose failures the protocol allows."""
     out = {}
-    for r in rows("followups/statuses.csv"):
+    for r in rows("followups/statuses.csv", NOW):
         if r["status"] == "failed" and r["method"] != "hratt-bin-insample":
             raise ValueError(f"Failed fit: {r}")
         if r["status"] != "ok":
@@ -287,9 +319,9 @@ def weights():
     """Selection and case-control tables: effects at the QTL, then null rejection of quantitative and binary traits."""
     index, out = aggregate("followups/aggregate.csv"), left_out()
     f1 = {(tuple(r["cell"]), r["method"], r["estimand"]): r
-          for r in json.loads(read("followups/criteria.json"))["F1"]["all_methods"]}
+          for r in json.loads(read("followups/criteria.json", NOW))["F1"]["all_methods"]}
     chi2 = {}
-    for s in json.loads(gzip.decompress(read("followups/cases.json.gz"))).values():
+    for s in json.loads(gzip.decompress(read("followups/cases.json.gz", NOW))).values():
         c = s["config"]
         if c["architecture"] == "mixed":
             cell = tuple(c[k] for k in ("fst", "architecture", "trait", "prevalence", "scenario", "covariates"))
@@ -345,7 +377,7 @@ def regmap():
              "FRI": "FRI expression", "Na23": "Na", "Mo98": "Mo", "FLC": "FLC expression"}
     n = {r["phenotype_id"]: r["n"] for r in rows("atwell/scans.csv") if r["method"] == "exact"}
     genes = {}
-    for r in rows("atwell/windows.csv"):
+    for r in rows("atwell/windows.csv") + [r for r in rows("atwell/windows.csv", NOW) if r["estimator"] == "reml"]:  # the default there
         genes.setdefault((r["phenotype_id"], r["gene"]), {})[r["method"]] = r
     out = []
     for (trait, gene), by in genes.items():
@@ -358,13 +390,13 @@ def regmap():
 
 def scalability():
     """Median seconds of the usual and the reduced path. For PGEN the usual path is the faster dense reader."""
-    records = json.loads(read("scalability/measurements.json"))
+    records = json.loads(read("scalability/measurements.json")) | {"gram": json.loads(read("scalability/gram.json", NOW))}
     workloads = (("PGEN scan, four traits, 98\\% sparse records", 16385, 4096, "sparse-panel", ("packed", "int8"), "native"),
                  ("PGEN scan, four traits, 49\\% sparse records", 16385, 4096, "mixed-control", ("packed", "int8"), "native"),
                  ("PGEN scan, four traits, common variants", 16385, 4096, "dense-control", ("packed", "int8"), "native"),
                  ("PGEN scan, one trait, 97\\% sparse records, TSV output", 500000, 1024, "highn-file", ("packed", "int8"), "native"),
                  ("BOLT-style inf, four traits, one by one or as a matrix", 2048, 4096, "bolt", ("independent",), "batch"),
-                 ("HRATT-HE, 2~MB for Gram matrices, rebuilt or on disk", 4096, 6144, "gram", ("partial",), "spill"))
+                 ("HRATT, 2~MB for Gram matrices, rebuilt or on disk", 4096, 6144, "gram", ("partial",), "spill"))
     out = []
     for label, n, m, task, usual, reduced in workloads:
         by = {}
@@ -378,23 +410,25 @@ def scalability():
 
 
 def cost():
-    cells = {}
-    for r in rows("cost/measurements.csv"):
-        name = r["program"].removesuffix(" again")
-        cells.setdefault((int(r["samples"]), name), []).append((float(r["wall_seconds"]), float(r["peak_gib"])))
+    # Times are from the rounds with HRATT's present defaults. Peaks are from the quiet run: under memory pressure they read too low.
+    cells, quiet, now = {}, rows("cost/measurements.csv"), rows("cost/measurements.csv", NOW)
+    timed = {r["program"] for r in now}
+    for k, column, source in ((0, "wall_seconds", now + [r for r in quiet if r["program"] not in timed]), (1, "peak_gib", quiet)):
+        for r in source:
+            cells.setdefault((int(r["samples"]), r["program"].removesuffix(" again")), ([], []))[k].append(float(r[column]))
     names = ("HRATT-HE", "HRATT-REML", "BOLT-style inf", "Exact LOCO", "LDAK-KVIK", "BOLT-LMM", "REGENIE")
     out = []
     for n in sorted({n for n, _ in cells}):
         line = [f"{n:,}".replace(",", "{,}")]
         for name in names:
             runs = cells.get((n, name))
-            line.append("--" if runs is None else f"{median(t for t, _ in runs):.1f} / {median(m for _, m in runs):.2f}")
+            line.append("--" if runs is None else f"{median(runs[0]):.1f} / {median(runs[1]):.2f}")
         out.append(" & ".join(line) + r" \\")
     return [table("cost", out)]
 
 
 def main():
-    outputs = geometry() + programs() + ten_folds() + slq() + weights() + regmap() + scalability() + cost()
+    outputs = geometry() + programs() + protocol_defaults() + he_against_reml() + slq() + weights() + regmap() + scalability() + cost()
     generator = Path(__file__).resolve()
     (OUT / "suite_table_manifest.json").write_text(json.dumps({
         "purpose": "Render archived evidence only; no simulation or fitting", "inputs": dict(sorted(INPUTS.items())),

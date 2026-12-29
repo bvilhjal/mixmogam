@@ -77,7 +77,7 @@ def dataset(tmp_path_factory):
 
 
 def _api(dataset, out, *, method="auto", trait=None, weights=False, pcs=0, name="y",
-         pheno="pheno1", stage1=None, rust=False):
+         pheno="pheno1", stage1=None, rust=False, **kwargs):
     gt = read_plink(dataset["prefix"])
     y = read_phenotypes(dataset[pheno]).align(gt.sample_ids, name)
     X = [read_covariates(str(dataset["tmp"] / "cov.txt"), sample_ids=gt.sample_ids).values]
@@ -85,7 +85,6 @@ def _api(dataset, out, *, method="auto", trait=None, weights=False, pcs=0, name=
                         sample_ids=gt.sample_ids).values[:, 0] if weights else None
     if pcs:
         X.append(principal_components(gt, k=pcs))
-    kwargs = {}
     if trait is not None:
         kwargs["trait"] = trait
     if w is not None:
@@ -109,6 +108,19 @@ def test_gwas_cli_picks_the_method_the_api_picks(dataset, tmp_path, monkeypatch)
         auto = _api(dataset, tmp_path / "auto.csv").read_bytes()
         named = _api(dataset, tmp_path / "named.csv", method="hratt" if HAS_NUMBA else "bolt-inf").read_bytes()
     assert out.read_bytes() == auto == named
+
+
+def test_gwas_cli_passes_the_heritability_method(dataset, tmp_path):
+    """The panel has strong structure, so the default is REML and "he" changes the result. The option also selects HRATT."""
+    out = tmp_path / "cli.csv"
+    base = ["gwas", "--geno", dataset["prefix"], "--pheno", dataset["pheno1"],
+            "--covar", str(dataset["tmp"] / "cov.txt"), "--out", str(out), "--heritability-method", "he"]
+    with _one_blas_thread():
+        assert main(base) == 0
+        he = _api(dataset, tmp_path / "he.csv", method="hratt", heritability_method="he").read_bytes()
+        default = _api(dataset, tmp_path / "default.csv", method="hratt").read_bytes()
+    assert out.read_bytes() == he != default
+    assert main([*base, "--method", "bolt-inf"]) == 2
 
 
 def test_gwas_cli_equals_api_bitwise(dataset, tmp_path):

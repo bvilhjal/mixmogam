@@ -10,6 +10,8 @@ and 3.1 GiB of memory against 1.2. With the moment estimator it takes 25 s and 2
 
 HRATT ran with five cross-fitting folds here, its default at the time. The [repeat with ten](../20261229-ten-folds/README.md),
 the default since 2.3.0.dev18, had the same calibration and 0.7–1.7% more signal for quantitative traits.
+Its default also estimated the heritability by REML. Since 2.3.0.dev19 it uses Haseman–Elston regression, the arm HRATT-HE
+here, unless strong structure remains after the covariates ([comparison](../20261229-hratt-defaults/README.md)).
 
 ## What each folder holds
 

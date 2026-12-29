@@ -118,6 +118,9 @@ def _parser() -> argparse.ArgumentParser:
                       help="trait type for hratt only")
     gwas.add_argument("--binary-coding", choices=("0/1", "1/2"),
                       help="binary outcome coding (default 0/1). PLINK uses 1/2 for control/case and 0/-9 for missing")
+    gwas.add_argument("--heritability-method", choices=("he", "reml"),
+                      help="hratt: estimate the heritability by Haseman-Elston regression (he) or by REML in every case. "
+                           "The default is he, and reml under strong structure or where he cannot identify it")
     gwas.add_argument("--stage1", default=None,
                       choices=("enet", "ldpred3-inf", "ldpred3-lassosum2", "auto"),
                       help="hratt stage-1 whole-genome predictor (default enet); "
@@ -455,7 +458,7 @@ def _cmd_gwas(args) -> int:
     method = args.method
     if method == "auto":
         # Without an explicit method, --trait, --weights, --stage1,
-        # --model-snps and --relatedness move auto to hratt (the
+        # --heritability-method, --model-snps and --relatedness move auto to hratt (the
         # Python API raises TypeError for them with method="auto"
         # instead). --relatedness-threshold, --relatedness-correction
         # and --kinship-variants are used only with a relatedness
@@ -463,7 +466,7 @@ def _cmd_gwas(args) -> int:
         from mixmogam.association import _auto_method
         if (args.trait is not None or w is not None or args.stage1 is not None
                 or args.model_snps is not None or args.relatedness is not None
-                or args.save_step1 is not None):
+                or args.heritability_method is not None or args.save_step1 is not None):
             method = "hratt"
         else:
             method = _auto_method(y.size, rust=args.rust)
@@ -491,6 +494,10 @@ def _cmd_gwas(args) -> int:
             kwargs["gram_cache_dir"] = args.gram_cache_dir
         if args.gram_cache_mb is not None:
             kwargs["gram_cache_bytes"] = args.gram_cache_mb * 1024**2
+    if args.heritability_method is not None:
+        if method != "hratt":
+            raise ValueError(f"--heritability-method applies to the hratt method, not {method}")
+        kwargs["heritability_method"] = args.heritability_method
     if args.trait is not None:
         kwargs["trait"] = args.trait
     if args.stage1 is not None:

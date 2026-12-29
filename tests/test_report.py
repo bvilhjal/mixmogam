@@ -1,4 +1,4 @@
-"""The report's tables come from the archive of the benchmark suite, and an incomplete archive is refused."""
+"""The report's tables come from the benchmark archives, and an incomplete archive is refused."""
 import gzip
 import json
 import shutil
@@ -9,10 +9,10 @@ import pytest
 def test_followup_tables_need_every_replicate_and_reproduce(tmp_path, monkeypatch):
     render = pytest.importorskip("report.make_suite_tables")  # report is checkout-only
     committed = render.OUT / "tables"
-    archive = tmp_path / "suite"
-    shutil.copytree(render.SUITE / "followups", archive / "followups")
+    archive = tmp_path / "now"
+    shutil.copytree(render.NOW / "followups", archive / "followups")
     (tmp_path / "tables").mkdir()
-    for name, value in dict(ROOT=tmp_path, SUITE=archive, OUT=tmp_path).items():
+    for name, value in dict(ROOT=tmp_path, NOW=archive, OUT=tmp_path).items():
         monkeypatch.setattr(render, name, value)
     path = archive / "followups/cases.json.gz"
     full = path.read_bytes()

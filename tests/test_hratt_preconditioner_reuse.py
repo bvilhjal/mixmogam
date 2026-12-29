@@ -82,7 +82,7 @@ def test_hratt_without_strong_structure_skips_the_reml_basis(monkeypatch, count_
         return out
 
     monkeypatch.setattr(lmm, "_separated_extremes", spy)
-    kwargs = dict(alphas=(-1.0, 0.0), alpha_method=alpha_method, grid=[(0.0, 1.0)],
+    kwargs = dict(alphas=(-1.0, 0.0), alpha_method=alpha_method, heritability_method="reml", grid=[(0.0, 1.0)],
                   he_probes=3, loco_folds=1, vb_max_iter=300, random_state=7, block=64)
     skipped = twostep.hratt(y, gt, **kwargs)
     assert not skipped.extra["structure"]["strong"]

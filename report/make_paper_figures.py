@@ -33,8 +33,9 @@ ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "benchmarks/results"
 FIG = ROOT / "report/figures"
 SUITE = RES / "20261228-benchmark-suite"
+NOW = RES / "20261229-hratt-defaults"  # HRATT with its present defaults, ten folds and HE
 GEOMETRY = SUITE / "geometry/panels.csv"
-FOLLOWUP = SUITE / "followups"
+FOLLOWUP = NOW / "followups"
 RARE = RES / "20261228-rank-normal"
 
 MM = 1 / 25.4
@@ -58,6 +59,12 @@ def rows(path):
     data = path.read_bytes()
     INPUTS[str(path.relative_to(ROOT))] = hashlib.sha256(data).hexdigest()
     return list(csv.DictReader(data.decode().splitlines()))
+
+
+def compared(name):
+    """A table of the comparison of programs, HRATT with its present defaults and everything else from the suite."""
+    ours = lambda r: r["program"].startswith("HRATT")
+    return [r for r in rows(SUITE / f"programs/{name}.csv") if not ours(r)] + list(filter(ours, rows(NOW / f"programs/{name}.csv")))
 
 
 def style():
@@ -187,7 +194,7 @@ def overview(destination=FIG):
         ax.text(x + 4, 80.5, title, fontsize=7, va="baseline")
 
     # Panel a: folds by chromosomes, the phenotype, and the score each fold receives.
-    x0, y0, w, h, folds, chromosomes, left_out, out_fold = 12, 41, 5.4, 5.8, 5, 6, 3, 1
+    x0, y0, w, h, folds, chromosomes, left_out, out_fold = 12, 41, 5.4, 2.9, 10, 6, 3, 3
     for f in range(folds):
         for c in range(chromosomes):
             y = y0 + (folds - 1 - f) * h
@@ -200,7 +207,7 @@ def overview(destination=FIG):
     box(x0 + (left_out + .5) * w - .25, y0, .5, top + 1.4 - y0, VERMILLION, lw=0, zorder=3)
     say(x0 + (left_out + .5) * w, top + 3.2, "tested variant", color="#b04e00", ha="center")
     say(x0 + chromosomes * w/2, y0 - 2.2, "chromosomes", ha="center", color=MUTED)
-    ax.text(x0 - 6.6, y0 + folds * h/2, "people, in five folds", fontsize=6, rotation=90, ha="center", va="center", color=MUTED)
+    ax.text(x0 - 6.6, y0 + folds * h/2, "people, in ten folds", fontsize=6, rotation=90, ha="center", va="center", color=MUTED)
     say(x0 - 1.0, row, "held\nout", color=dark, ha="right", linespacing=0.95)
     px = x0 + chromosomes * w + 2.6
     for f in range(folds):
@@ -209,8 +216,8 @@ def overview(destination=FIG):
     say(px + 1.6, top + 2.0, "$y$", 7, ha="center")
     sx = 63
     arrow((px + 5.0, row), (sx - 1.6, row), dark)
-    say((px + 5.0 + sx - 1.6)/2, row + 3.4, "effects from\nfour folds", ha="center", color="#1f7fb0")
-    say((px + 5.0 + sx - 1.6)/2, row - 3.3, "applied to\nthe fifth", ha="center", color=dark)
+    say((px + 5.0 + sx - 1.6)/2, row + 3.4, "effects from\nnine folds", ha="center", color="#1f7fb0")
+    say((px + 5.0 + sx - 1.6)/2, row - 3.3, "applied to\nthe tenth", ha="center", color=dark)
     for f in range(folds):
         y = y0 + (folds - 1 - f) * h
         box(sx, y, 3.6, h, held if f == out_fold else "#ecc9dc")
@@ -254,8 +261,8 @@ def overview(destination=FIG):
         ax.text(x + 3.2, 24.6, title, fontsize=7, fontweight="bold", va="center")
         say(x + 3.2, 15.6, text)
         say(x + 3.2, 6.4, where, color=MUTED)
-    legend = ("Fig. 1 | HRATT in brief (schematic). a, Step 1 fits a polygenic score. Marker effects come from four folds of the people and leave out the "
-              "chromosome of the tested variant (hatched). They predict the fifth fold (pink), so neither a person's own phenotype nor the tested variant "
+    legend = ("Fig. 1 | HRATT in brief (schematic). a, Step 1 fits a polygenic score. Marker effects come from nine folds of the people and leave out the "
+              "chromosome of the tested variant (hatched). They predict the tenth fold (pink), so neither a person's own phenotype nor the tested variant "
               "enters that person's score. b, Step 2 tests the variant against the phenotype minus the score. Bars show made-up residuals of people from two "
               "ancestry groups and red dots the carriers of a rare variant. c, What HRATT changes and the figure that measures the effect of each change.")
     return finish(destination, fig, "fig1_overview", legend, ("panel", "person", "residual", "carrier"),
@@ -270,8 +277,8 @@ def programs(destination=FIG):
              ("BOLT-style inf", GREEN)]
     designs = [("unrelated", "Unrelated"), ("siblings", "Siblings"), ("admixed", "Admixed")]
     traits = [("polygenic", -.17, True), ("sparse", .17, False)]
-    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in rows(SUITE / "programs/cells.csv")}
-    pairs = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in rows(SUITE / "programs/contrasts.csv")
+    cells = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in compared("cells")}
+    pairs = {(r["design"], r["trait"], r["covariates"], r["program"]): r for r in compared("contrasts")
              if r["reference"] == "LDAK-KVIK"}
     fig, axes = plt.subplots(2, 3, figsize=(WIDTH * MM, 104 * MM), sharey=True, sharex="row")
     fig.subplots_adjust(left=0.185, right=0.985, top=0.905, bottom=0.085, wspace=0.09, hspace=0.36)
@@ -314,7 +321,7 @@ def programs(destination=FIG):
               "divided by that at null sites, minus one, relative to LDAK-KVIK. Circles, official programs; diamonds, mixmogam. "
               "Filled symbols, polygenic trait; open symbols, one causal site per window. Error bars show 95% confidence "
               "intervals over panels, Student t in a and jackknife in b. All tests include four principal components. "
-              "Archive 20261228-benchmark-suite.")
+              "Archives 20261228-benchmark-suite and, for HRATT, 20261229-hratt-defaults.")
     return finish(destination, fig, "fig2_programs", legend,
                   ("panel", "design", "trait", "program", "value", "ci_low", "ci_high"), records)
 
@@ -323,8 +330,8 @@ def programs(destination=FIG):
 def effects(destination=FIG):
     """Slope of effects against signal for programs and HRATT's scores, and the bias under selection."""
     pairs = {(r["design"], r["trait"], r["covariates"], r["program"], r["reference"]): float(r["signal_ratio"])
-             for name in ("contrasts", "arms_contrasts") for r in rows(SUITE / f"programs/{name}.csv")}
-    slopes = {(r["design"], r["program"], r["target"]): float(r["slope"]) for r in rows(SUITE / "programs/slopes.csv")}
+             for r in compared("contrasts")}
+    slopes = {(r["design"], r["program"], r["target"]): float(r["slope"]) for r in compared("slopes")}
     fig, axes = plt.subplots(1, 2, figsize=(WIDTH * MM, 62 * MM), gridspec_kw={"width_ratios": [1, 1.12]})
     fig.subplots_adjust(left=0.085, right=0.99, top=0.905, bottom=0.15, wspace=0.24)
     records = []
@@ -332,7 +339,7 @@ def effects(destination=FIG):
     ax = axes[0]
     designs = [("unrelated", "o"), ("siblings", "s"), ("admixed", "^")]
     series = [("LDAK-KVIK", SKY, SKY), ("BOLT-LMM", ORANGE, ORANGE), ("REGENIE", VERMILLION, VERMILLION),
-              ("HRATT, in-sample", PINK, "white"), ("HRATT, 10 folds", PINK, "#ecc9dc"), ("HRATT", PINK, PINK)]
+              ("HRATT, in-sample", PINK, "white"), ("HRATT, 5 folds", PINK, "#ecc9dc"), ("HRATT", PINK, PINK)]
     at = {}
     for name, color, face in series:
         for design, marker in designs:
@@ -341,7 +348,7 @@ def effects(destination=FIG):
             at[name, design] = x, y
             ax.plot(x, y, marker=marker, color=color, mfc=face, ms=4, mew=0.8, ls="none", zorder=3)
             records.append(("a", design, name, f"{x:.4f}", f"{y:.4f}", ""))
-    for design, _ in designs:  # the same panels with five folds in place of in-sample scores
+    for design, _ in designs:  # the same panels with ten folds in place of in-sample scores
         ax.annotate("", xy=at["HRATT", design], xytext=at["HRATT, in-sample", design], zorder=2,
                     arrowprops=dict(arrowstyle="-|>,head_width=0.12,head_length=0.25", color="#b98ba6", lw=0.6,
                                     shrinkA=3.5, shrinkB=3.5))
@@ -395,19 +402,19 @@ def effects(destination=FIG):
     ax.set_ylabel("Bias of QTL effects (%)")
     ax.text(1.5, 9.5, "No structure", ha="center", va="top", fontsize=6)
     ax.text(5.0, 9.5, "Structure", ha="center", va="top", fontsize=6)
-    ax.text(-0.45, -7.5, "Five folds", color="#a4557f", fontsize=6, va="center")
+    ax.text(-0.45, -7.5, "Ten folds", color="#a4557f", fontsize=6, va="center")
     ax.text(-0.45, -41.5, "In-sample scores", color="#a4557f", fontsize=6, va="center")
     letter(ax, "b", "Bias under selection")
     legend = ("Fig. 3 | Cross-fitting removes the bias of HRATT's effects and costs a little signal. a, Slope of estimated on true effects "
               "at the causal sites of the sparse trait, against the signal relative to LDAK-KVIK, means over 25 panels of 6,144 "
               "people. Circles, unrelated people; squares, siblings; triangles, admixed people. Pink, HRATT with in-sample scores "
-              "(open), ten folds (pale) and five folds (filled); blue, LDAK-KVIK; orange, BOLT-LMM; vermillion, REGENIE. Arrows lead "
-              "from in-sample to five-fold scores on the same panels. b, Relative bias of unweighted HRATT at ten QTL against "
+              "(open), five folds (pale) and ten folds (filled); blue, LDAK-KVIK; orange, BOLT-LMM; vermillion, REGENIE. Arrows lead "
+              "from in-sample to ten-fold scores on the same panels. b, Relative bias of unweighted HRATT at ten QTL against "
               "population slopes without structure and within-population slopes with structure (FST 0.05), in samples of about 5,000 "
-              "people. Filled diamonds, five folds; open diamonds, in-sample scores. Error bars span 1.96 Monte Carlo standard errors on "
-              "either side of each mean over ten replicates, nine without PCs in the structured sample, where one fit did not converge. "
+              "people. Filled diamonds, ten folds; open diamonds, in-sample scores. Error bars span 1.96 Monte Carlo standard errors on "
+              "either side of each mean over ten replicates, eight without PCs in the structured sample, where two fits did not converge. "
               "S0, random sample. S1, random weights. Selection depended on a covariate in S2, the outcome in S3 and ancestry in S4. Dashed "
-              "lines mark no bias and equal signal. Archive 20261228-benchmark-suite.")
+              "lines mark no bias and equal signal. Archives 20261229-hratt-defaults and, for the other programs, 20261228-benchmark-suite.")
     return finish(destination, fig, "fig3_effects", legend, ("panel", "cell", "method", "value", "signal_or_ci_low", "ci_high"), records)
 
 
@@ -417,7 +424,7 @@ def rare(destination=FIG):
     arms = [("hratt", "", "Default", GREY, "o"), ("hratt", "rank-normal", "Ranks", SKY, "s"),
             ("hratt marker", "", "Marker\nvariance", ORANGE, "^"), ("hratt marker", "rank-normal", "Both", PINK, "D")]
     cells = {tuple(r[k] for k in ("design", "trait", "test", "transform", "variants", "role")): r
-             for r in rows(RARE / "rates.csv")}
+             for r in rows(NOW / "rank/rates.csv")}
     fig, axes = plt.subplots(1, 3, figsize=(WIDTH * MM, 66 * MM), gridspec_kw={"width_ratios": [1.12, 1.08, 1]})
     fig.subplots_adjust(left=0.135, right=0.99, top=0.91, bottom=0.165, wspace=0.40)
     records = []
@@ -436,7 +443,7 @@ def rare(destination=FIG):
         ax.set_xlim(-0.55, 3.45)
 
     ax = axes[0]
-    group = {(r["trait"], r["program"], r["variants"]): r for r in rows(SUITE / "programs/rare.csv") if r["design"] == "groups"}
+    group = {(r["trait"], r["program"], r["variants"]): r for r in compared("rare") if r["design"] == "groups"}
     raw = [("LDAK-KVIK", SKY, "o"), ("BOLT-LMM", ORANGE, "o"), ("REGENIE", VERMILLION, "o"), ("Linear regression", GREY, "o"),
            ("HRATT", PINK, "D")]
     lines = [("unequal", *r) for r in raw] + [("unequal-ranked", *r) for r in raw[:4]] + [("unequal", "HRATT, both options", PINK, "D")]
@@ -503,10 +510,10 @@ def rare(destination=FIG):
     ax = axes[2]
     points(ax, "c", [(-.13, "polygenic gaussian", "MAC 21-40", "target", "Gaussian residuals", True),
                      (.13, "polygenic t5", "MAC 21-40", "target", "t5 residuals", False)], "p<5e-08")
-    ax.set_ylim(0, 38)
+    ax.set_ylim(0, 43)
     ax.set_ylabel(r"Detected at 5 $\times$ 10$^{-8}$ (%)")
-    ax.text(-0.45, 36.2, "Filled, Gaussian", fontsize=7, ha="left", va="center")
-    ax.text(-0.45, 33.4, "Open, $t_5$ residuals", fontsize=7, ha="left", va="center")
+    ax.text(-0.45, 41.0, "Filled, Gaussian", fontsize=7, ha="left", va="center")
+    ax.text(-0.45, 37.8, "Open, $t_5$ residuals", fontsize=7, ha="left", va="center")
     letter(ax, "c", "Rare targets found")
     legend = ("Fig. 4 | When residual variance follows ancestry, every program misjudges the variants of one group, and two "
               "options of HRATT repair this. a, Rejection at a nominal 1% of null variants below 1% frequency that occur in one of two "
@@ -516,7 +523,7 @@ def rare(destination=FIG):
               "HRATT detects at 5e-8 in samples of 2,048 people, for Gaussian (filled) and t5 residuals (open). In b and c grey circles, default; "
               "blue squares, rank transform; orange triangles, marker-specific variance; pink diamonds, both. Error bars show 95% confidence "
               "intervals, Student t over panels in a and c and exact Poisson in b. Dashed lines mark the nominal rate. "
-              "Archives 20261228-benchmark-suite (a) and 20261228-rank-normal (b, c).")
+              "Archives 20261229-hratt-defaults (HRATT in a, and c), 20261228-benchmark-suite (the other programs) and 20261228-rank-normal (b).")
     return finish(destination, fig, "fig4_rare", legend, ("panel", "test", "series", "value", "ci_low", "ci_high"), records)
 
 
@@ -594,7 +601,7 @@ def weights(destination=FIG):
     axes[0].set_ylabel("Rejection / nominal at 10$^{-3}$, MAF 1-5%")
 
     ax = axes[2]
-    pairs = {(r["design"], r["trait"], r["program"]): r for r in rows(SUITE / "programs/contrasts.csv")
+    pairs = {(r["design"], r["trait"], r["program"]): r for r in compared("contrasts")
              if r["reference"] == "REGENIE Firth" and r["covariates"] == "pcs"}
     order = [("LDAK-KVIK", SKY, "o"), ("fastGWA-GLMM", BLUE, "o"), ("SAIGE", ORANGE, "o"), ("HRATT", PINK, "D")]
     for y, (name, color, marker) in enumerate(order):
@@ -622,9 +629,9 @@ def weights(destination=FIG):
               "selection depended on ancestry (FST 0.05), with covariate-specific (diamonds) or pooled frequencies (open circles) and ten PCs, "
               "or covariate-specific frequencies without PCs (squares). Error bars in a and b give approximate 95% Student t intervals for pooled "
               "rates, with 30 independent panels as sampling units. c, Signal of case-control tests relative to REGENIE with Firth's correction. "
-              "Filled symbols, 10% cases; open symbols, 2%. Within each program the upper pair shows unrelated people and the lower pair siblings. "
+              "Filled symbols, 10% cases; open symbols, 2%. Within each program the upper pair shows unrelated people and the lower pair siblings (fastGWA-GLMM has siblings only). "
               "Error bars show 95% jackknife intervals over 25 panels of 6,144 people, ten for SAIGE. Dashed lines mark nominal rates and equal signal. "
-              "Archive 20261228-benchmark-suite.")
+              "Archives 20261229-hratt-defaults and, for the other programs, 20261228-benchmark-suite.")
     return finish(destination, fig, "fig5_weights", legend, ("panel", "cell", "method", "value", "ci_low", "ci_high"), records)
 
 
@@ -671,7 +678,7 @@ def constant(destination=FIG):
     fig.legend([Line2D([], [], color=c, marker=m) for _, _, c, m in methods], [n for _, n, _, _ in methods],
                ncol=3, loc="upper center", bbox_to_anchor=(0.545, 1.0), handlelength=2.2, columnspacing=2.0)
 
-    loading = {(r["covariates"], r["program"], int(r["fifth"])): r for r in rows(SUITE / "programs/loading.csv")
+    loading = {(r["covariates"], r["program"], int(r["fifth"])): r for r in compared("loading")
                if (r["design"], r["trait"]) == ("neutral", "polygenic")}
     lines = [("BOLT-LMM inf", "BOLT-LMM inf", ORANGE, "o", "-", "#a87300"), ("LDAK-KVIK", "LDAK-KVIK", SKY, "v", "-", "#1f7fb0"),
              ("HRATT", "HRATT", PINK, "D", "-", "#a4557f"), ("BOLT-style inf, spectral", "BOLT-style inf,\nspectral", GREEN, "s", (0, (3, 2)), "#00735a")]
@@ -713,31 +720,35 @@ def constant(destination=FIG):
               "of common null variants in fifths of their squared correlation with ancestry. Orange circles, BOLT-LMM's infinitesimal test; "
               "light blue triangles, LDAK-KVIK; pink diamonds, HRATT; green squares, BOLT-style inf with the spectral denominator. "
               "Error bars show 95% Student t intervals over 25 panels. Without PCs REGENIE and linear regression reach 1.97 and 11.2 in the highest "
-              "fifth, above the axis. Points are offset for visibility. Dashed lines mark nominal calibration. Archive 20261228-benchmark-suite.")
+              "fifth, above the axis. Points are offset for visibility. Dashed lines mark nominal calibration. Archives 20261228-benchmark-suite "
+              "and, for HRATT, 20261229-hratt-defaults.")
     return finish(destination, fig, "fig6_constant", legend,
                   ("panel", "setting", "method", "fifth", "mean", "low", "high"), records)
 
 
 # ------------------------------------------------------------- Figure 7
 def cost(destination=FIG):
-    runs = {}
-    for r in rows(SUITE / "cost/measurements.csv"):
-        runs.setdefault((r["program"].removesuffix(" again"), int(r["samples"])), []).append(
-            (float(r["wall_seconds"]), float(r["peak_gib"])))
+    # Times are from the rounds with HRATT's present defaults. Peaks are from the quiet run: under memory pressure they read too low.
+    quiet, runs = rows(SUITE / "cost/measurements.csv"), {}
+    for k, column, source in ((0, "wall_seconds", rows(NOW / "cost/measurements.csv") + [r for r in quiet if r["program"] == "Exact LOCO"]),
+                              (1, "peak_gib", quiet)):
+        for r in source:
+            runs.setdefault((k, r["program"].removesuffix(" again"), int(r["samples"])), []).append(float(r[column]))
     sizes = (1_000, 2_500, 5_000, 10_000, 20_000, 50_000, 100_000)
     methods = [("LDAK-KVIK", SKY, "v", "-", SKY, "#1f7fb0"), ("HRATT-HE", PINK, "D", "-", PINK, "#a4557f"),
                ("HRATT-REML", PINK, "D", (0, (3, 2)), "white", "#a4557f"), ("BOLT-style inf", GREEN, "s", "-", GREEN, "#00735a"),
                ("Exact LOCO", BLUE, "o", "-", BLUE, "#005a8c")]
+    label = {"HRATT-HE": "HRATT", "HRATT-REML": "HRATT, REML"}
     fig, axes = plt.subplots(1, 2, figsize=(WIDTH * MM, 58 * MM))
     fig.subplots_adjust(left=0.075, right=0.865, top=0.88, bottom=0.165, wspace=0.61)
     records = []
     for ax, k, text, title in zip(axes, (0, 1), "ab", ("Whole-process time", "Process peak memory")):
         ends = {}
         for name, color, marker, line, face, dark in methods:
-            at = [n for n in sizes if (name, n) in runs]
+            at = [n for n in sizes if (k, name, n) in runs]
             if at != list(sizes[:3] if name == "Exact LOCO" else sizes):
                 raise ValueError(f"unexpected sample sizes for {name}")
-            part = [np.array([r[k] for r in runs[name, n]]) for n in at]
+            part = [np.array(runs[k, name, n]) for n in at]
             mid, low, high = (np.array([f(v) for v in part]) for f in (np.median, np.min, np.max))
             ax.errorbar(at, mid, yerr=[mid - low, high - mid], color=color, marker=marker, ls=line, mfc=face, ms=3,
                         capsize=1.5, capthick=0.5, elinewidth=0.5)
@@ -765,15 +776,16 @@ def cost(destination=FIG):
         fig.canvas.draw()
         to_points = lambda v: ax.transData.transform((100_000, v))[1]*72/fig.dpi
         for (name, (value, dark)), y in zip(ends.items(), spread_labels([to_points(v) for v, _ in ends.values()], 7.5)):
-            ax.annotate(name, xy=(100_000, value), xytext=(5, y - to_points(value)), textcoords="offset points",
+            ax.annotate(label.get(name, name), xy=(100_000, value), xytext=(5, y - to_points(value)), textcoords="offset points",
                         fontsize=6, ha="left", va="center", color=dark)
     legend = ("Fig. 7 | Time and memory of whole association scans at 20,000 variants on a 16 GiB workstation. "
               "a, Whole-process wall time against the number of samples, on log scales. b, Process peak resident "
-              "memory. Blue triangles, LDAK-KVIK 7.01; pink diamonds, HRATT with the moment estimator (filled, solid) and "
+              "memory. Blue triangles, LDAK-KVIK 7.01; pink diamonds, HRATT by default (filled, solid) and "
               "with REML (open, dashed); green squares, BOLT-style inf; dark blue circles, exact LOCO, run to 5,000 "
-              "samples. Points are medians of three fits in fresh processes with one requested thread, or five at 100,000 "
-              "samples, and error bars span the observed range. HRATT-HE has twice as many fits. Panels of different "
-              "sizes are different realizations. Archive 20261228-benchmark-suite.")
+              "samples. Points are medians of three fits in fresh processes with one requested thread (five for the peaks at 100,000 "
+              "samples), and error bars span the observed range. HRATT has twice as many fits by default. Panels of different "
+              "sizes are different realizations. The times of HRATT, LDAK-KVIK and BOLT-style inf are from the archive 20261229-hratt-defaults, "
+              "the exact scan's and all peaks from 20261228-benchmark-suite, where HRATT had five folds.")
     return finish(destination, fig, "fig7_cost", legend, ("panel", "program", "samples", "fits", "median", "min", "max"), records)
 
 
@@ -788,7 +800,7 @@ def crossfit(destination=FIG):
     people, segments, h2 = 6_144, 2_650, .4
     here = people * h2 / segments
     observed = {(r["design"], r["trait"], r["program"]): [float(r[f"signal_ratio{e}"]) for e in ("", "_lo", "_hi")]
-                for r in rows(SUITE / "programs/arms_contrasts.csv")
+                for r in rows(NOW / "programs/contrasts.csv")
                 if r["covariates"] == "pcs" and r["reference"] == "HRATT, in-sample"}
     fig, ax = plt.subplots(figsize=(WIDTH * MM, 62 * MM))
     fig.subplots_adjust(left=0.095, right=0.82, top=0.95, bottom=0.165)
@@ -805,29 +817,29 @@ def crossfit(destination=FIG):
     designs = (("unrelated", "o"), ("siblings", "s"), ("admixed", "^"))
     for k, (design, marker) in enumerate(designs):
         for j, trait in enumerate(("polygenic", "sparse")):
-            for folds, program, face in ((5, "HRATT", PINK), (10, "HRATT, 10 folds", "white")):
+            for folds, program, face in ((5, "HRATT, 5 folds", "white"), (10, "HRATT", PINK)):
                 value, low, high = observed[design, trait, program]
                 x = here * 1.09 ** (2 * k + j - 2.5)
                 ax.errorbar(x, value, yerr=[[value - low], [high - value]], color=PINK, marker=marker, mfc=face, ms=3.4,
                             mew=0.7, lw=0.5, capsize=1.2, capthick=0.5)
                 records.append(("observed", f"{design}, {trait}", folds, f"{here:.4f}", *(f"{v:.4f}" for v in (value, low, high))))
     ax.axvline(3, color=GREY, lw=0.5, ls=(0, (3, 2)), zorder=0)
-    ax.annotate("400,000 people\nwith h² = 0.4", (3, .9462), xytext=(3, 0), textcoords="offset points", fontsize=6, color=MUTED, va="bottom")
+    ax.annotate("400,000 people\nwith h² = 0.4", (3, .9412), xytext=(3, 0), textcoords="offset points", fontsize=6, color=MUTED, va="bottom")
     ax.set_xscale("log")
     ax.set_xlim(.1, 10)
     ax.set_xticks([.1, .3, 1, 3, 10], ["0.1", "0.3", "1", "3", "10"])
     ax.xaxis.set_minor_locator(NullLocator())
-    ax.set_ylim(.945, 1.002)
+    ax.set_ylim(.94, 1.002)
     ax.set_xlabel("Information per independent segment (people × h² / segments)")
     ax.set_ylabel("Signal relative to in-sample scores")
     ax.legend([Line2D([], [], color=INK, marker=m, mfc="white", ms=3.4, ls="none") for _, m in designs],
               ["Unrelated", "Siblings", "Admixed"], loc="lower left", handletextpad=0.2, borderaxespad=0.2)
     legend = ("Supplementary Fig. 2 | What cross-fitting costs. Signal of cross-fitted relative to in-sample scores against people x h2 / independent segments. "
               "Lines, prediction from the accuracy of a score trained on fewer people, for a heritability of 0.4 (pink, solid) and 0.1 "
-              "(grey, dashed). Symbols, HRATT with five (filled) and ten folds (open) on 25 panels of 6,144 people. Circles, unrelated "
+              "(grey, dashed). Symbols, HRATT with ten (filled) and five folds (open) on 25 panels of 6,144 people. Circles, unrelated "
               "people; squares, siblings; triangles, admixed people. In each pair the polygenic trait is on the left and the sparse trait "
               "on the right. Error bars show 95% confidence intervals from a jackknife over panels. Symbols are offset around the common value 0.93. "
-              "The dashed vertical line marks 400,000 people. Archive 20261228-benchmark-suite.")
+              "The dashed vertical line marks 400,000 people. Archive 20261229-hratt-defaults.")
     return finish(destination, fig, "figS2_crossfit", legend, ("kind", "setting", "folds", "information", "value", "ci_low", "ci_high"), records)
 
 

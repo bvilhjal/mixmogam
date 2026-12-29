@@ -41,10 +41,10 @@ are drawn given the covariates, zvar_j |a|^2 rho_j, with saddlepoint tails
 (see :func:`hratt`).
 
 Deviations from the reference implementations are documented on each
-function. Variance components default to this package's stochastic Lanczos
-REML (HE with sampling weights); HRATT also offers projected
-single-component randomized HE, distinct from LDAK-KVIK's partitioned HE and
-optional Monte Carlo REML.
+function. BOLT-style inf and mixture fit variance components by this
+package's stochastic Lanczos REML. HRATT uses projected single-component
+randomized HE, distinct from LDAK-KVIK's partitioned HE and optional Monte
+Carlo REML, and offers the same REML.
 """
 
 from __future__ import annotations
@@ -1682,7 +1682,7 @@ def _he_products(lg: LocoGenotypes, P32: np.ndarray, Wt: np.ndarray):
 
 
 def _he_alpha(st: _Setup, f: np.ndarray, alphas, n_probes: int, rng, *, fit_h2=False,
-              design_weights=None) -> dict:
+              strict=True, design_weights=None) -> dict:
     """Pick the frequency-weight power alpha by randomized Haseman-Elston regression.
 
     HE regression: Haseman & Elston (1972); Rademacher trace probes:
@@ -1704,6 +1704,9 @@ def _he_alpha(st: _Setup, f: np.ndarray, alphas, n_probes: int, rng, *, fit_h2=F
     ve S D S and each diagonal moment is weighted by 1/D (off-diagonal
     moments already carry the pair weights w_i w_k). Alpha selection, an
     off-diagonal score, is unchanged.
+
+    ``strict=False`` leaves out ``variance_fit`` when the moments do not
+    identify h2, which can happen in a few hundred unrelated people.
     """
     if not isinstance(n_probes, (int, np.integer)) or n_probes < 2:
         raise ValueError("he_probes must be an integer of at least two")
@@ -1747,14 +1750,18 @@ def _he_alpha(st: _Setup, f: np.ndarray, alphas, n_probes: int, rng, *, fit_h2=F
         # has covariance I - QQ' (S D S with design weights D), so fit both K
         # and the noise term; reusing the off-diagonal slope above would
         # ignore the noise term's off-diagonals.
-        from mixmogam._he import fit_he_moments, fit_projected_he
+        from mixmogam._he import UnidentifiedHE, fit_he_moments, fit_projected_he
 
         probe_norm2 = np.sum(KP[best, :, 1:] ** 2, axis=0)
         yky_full = float(ys @ KP[best, :, 0])
         if design_weights is None:
-            result["variance_fit"] = fit_projected_he(
-                yky=yky_full, y2=float(ys @ ys), trace_k=float(diag[:, best].sum()),
-                probe_norm2=probe_norm2, df=st.n_eff)
+            try:
+                result["variance_fit"] = fit_projected_he(
+                    yky=yky_full, y2=float(ys @ ys), trace_k=float(diag[:, best].sum()),
+                    probe_norm2=probe_norm2, df=st.n_eff)
+            except UnidentifiedHE:
+                if strict:
+                    raise
         else:
             D = np.asarray(design_weights, dtype=np.float64)
             d = diag[:, best]
@@ -1806,8 +1813,8 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     weights) is chosen among ``alphas`` by randomized
     Haseman-Elston regression (``alpha_method="he"``, all alphas in one
     pass; :func:`_he_alpha`) or by the REML likelihood of each weighted
-    kinship (``"reml"``, one REML fit per alpha), and h2 is then estimated
-    by REML at the chosen alpha, giving
+    kinship (``"reml"``, one REML fit per alpha), and h2 is estimated by HE
+    or REML at the chosen alpha (``heritability_method``), giving
     per-SNP heritabilities
     h2_j = w_j h2 / W with w_j = [f_j (1 - f_j)]^(1 + alpha) (no LD
     thinning: every SNP keeps weight w_j); (1d) the elastic-net prior
@@ -1886,7 +1893,7 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     (Behaviour change from 5fd7806f, where all ran silently; a3c523d6 had
     narrowed the refusal to lassosum2, which was reverted.) With ``model_snps`` the h2 shared by the
     LDpred3 fits (the inf ridge m / (N h2)) is the model-SNP
-    GRM's REML h2, not the full panel's (HM3 smoke: 0.44 vs 0.69), so
+    GRM's h2, not the full panel's (HM3 smoke, by REML: 0.44 vs 0.69), so
     LDpred3-inf shrinks more on a subset; this is consistent with the
     subset model but not with a full-panel h2. A two-valued ``y`` with ``trait="quantitative"``
     warns (pass ``trait="binary"`` for case-control data, or filter
@@ -1895,15 +1902,20 @@ def hratt(y, gt, X=None, *, trait: str = "quantitative", sample_weights=None,
     over its blocks leaks the tested chromosome second-order (documented in
     :mod:`mixmogam.stage1`).
 
-    ``heritability_method="he"`` reuses the selected alpha's existing HE
-    products to fit the covariance ``vg K + ve (I - QQ')``, with nonnegative
-    variance components. It reports the unconstrained estimates, boundary
+    ``heritability_method="auto"``, the default, fits h2 by HE: it reuses the
+    selected alpha's HE products to fit the covariance ``vg K + ve (I - QQ')``,
+    with nonnegative variance components. It reports the unconstrained estimates, boundary
     status and Monte Carlo precision in ``extra["he_variance"]``. This is
     single-component HE, not LDAK's partitioned estimator with large-effect
     exclusions. Alpha selection remains the same off-diagonal HE score.
-    Nonidentified or numerically invalid HE fits raise an error; increase
-    ``he_probes`` or, without sampling weights, use REML in that case. The
-    default, ``"auto"``, is REML, or HE with sampling weights. The existing
+    ``"auto"`` uses REML instead when strong structure remains after the
+    covariates, where the leading ancestry axes decide the HE estimate and the
+    tests are inflated, and when the HE moments do not identify h2, which can
+    happen in a few hundred unrelated people. In the second case ``"he"`` and
+    weighted fits raise an error; increase ``he_probes``. With
+    ``alpha_method="reml"`` it is REML too. ``"reml"`` always uses
+    REML, the default before 2.3.0.dev19 without sampling weights.
+    ``extra["heritability_method"]`` names the estimator used. The existing
     variational noise floor of 0.001 on
     the unit-variance scale still applies, and is reported for HE fits.
     LDAK optionally revises its HE estimate by Monte
@@ -2376,7 +2388,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
         raise ValueError("alpha_method='reml' is not available with sampling weights")
     if (weighted or trait == "binary") and denominator == "spectral":
         raise ValueError("denominator='spectral' is not available with sampling weights or binary traits")
-    if heritability_method == "auto":
+    if heritability_method == "auto" and (weighted or alpha_method == "reml"):  # one choice each
         heritability_method = "he" if weighted else "reml"
     if heritability_method == "he" and alpha_method != "he":
         raise ValueError("heritability_method='he' requires alpha_method='he'")
@@ -2769,7 +2781,14 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     design = st.w if (st.w is not None and st.v is not None) else None
     vc = _hratt_variance(st, struct, alphas, alpha_method, heritability_method, he_probes, rng,
                          random_state, design_weights=design, slq_tol=slq_tol)
-    h2, w = vc["h2"], vc["w"]
+    h2, w, heritability_method = vc["h2"], vc["w"], vc["method"]
+    if struct["strong"] and heritability_method == "he" and not weighted:
+        from mixmogam._spa import _caller_level
+        warnings.warn("heritability_method='he' under strong population structure after the covariates: the "
+                      "leading ancestry axes decide the HE estimate, and the tests can be inflated (mean null "
+                      "chi-square 1.2 and 6 in two simulated designs without principal components). Include "
+                      "ancestry principal components among the covariates, or use heritability_method='auto', "
+                      "which fits REML here", RuntimeWarning, stacklevel=_caller_level())
     if model_info is not None:
         model_info["warnings"] = _model_snp_warnings(
             st, st_test, struct, vc["alpha"], model_info, he_probes, random_state,
@@ -2905,6 +2924,7 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     resid = scores.pop("resid")
 
     extra = {"method": "hratt", "denominator": denominator, "alpha": vc["alpha"], "h2": h2,
+             "heritability_method": heritability_method,
              "alpha_method": alpha_method, "alpha_scores": vc["alpha_scores"],
              "structure": struct,
              "cv_grid": scores.get("cv_grid", list(grid)), "cv_mse": scores["mse"],
@@ -2931,11 +2951,10 @@ def _hratt_stage1(y, gt, X=None, *, trait: str = "quantitative", sample_weights=
     if "offset_slope" in scores and not binary:
         extra["offset_slope"] = scores["offset_slope"]
     if heritability_method == "he":
-        extra.update({"heritability_method": "he", "he_variance": vc["he"]["variance_fit"],
-                      "vb_residual_variance": s2e,
+        extra.update({"he_variance": vc["he"]["variance_fit"], "vb_residual_variance": s2e,
                       "vb_noise_floor_applied": bool(1.0 - h2 < 1e-3)})
     if trait != "quantitative" or weighted:
-        extra.update({"trait": trait, "heritability_method": heritability_method})
+        extra["trait"] = trait
     if weighted:
         kish = float(np.sum(st.w) ** 2 / np.sum(st.w * st.w))
         extra.update({"kish_n": kish, "design_effect": n / kish})
@@ -3330,11 +3349,19 @@ def _hratt_variance(st: _Setup, struct: dict, alphas, alpha_method: str, heritab
                     slq_tol: float = 1e-6) -> dict:
     """(1b) The frequency-weight power alpha and the variance components at it.
 
-    Returns the chosen ``alpha``, its variant weights ``w``, ``h2``, the
-    spectral ``basis`` shared with the ridge solves under strong structure
-    (or None), the per-alpha ``alpha_scores`` and the HE products ``he``
-    (or None).
+    Returns the chosen ``alpha``, its variant weights ``w``, ``h2`` and the
+    ``method`` that gave it, the spectral ``basis`` shared with the ridge
+    solves under strong structure (or None), the per-alpha ``alpha_scores``
+    and the HE products ``he`` (or None).
+
+    ``heritability_method="auto"`` is HE, with two exceptions. Under strong
+    structure it is REML: HE weights the eigenvectors of K by their squared
+    eigenvalues, so the leading ancestry axes decide its h2 (mean null
+    chi-square 6 in admixed panels without principal components, against 1
+    with REML). Where the HE moments do not identify h2 it is REML too.
     """
+    if heritability_method == "auto" and struct["strong"]:
+        heritability_method = "reml"
     f = np.clip(st.lg.mean / 2.0, 1e-6, 1 - 1e-6)
     # Under strong structure the ridge solves need a preconditioner: REML
     # computes its deflation basis explicitly so that they can share it.
@@ -3348,9 +3375,12 @@ def _hratt_variance(st: _Setup, struct: dict, alphas, alpha_method: str, heritab
     slq = {"slq_tol": slq_tol} if struct["strong"] else {"slq_deflate": 0, "slq_tol": slq_tol}
     if alpha_method == "he":
         he = _he_alpha(st, f, list(alphas), he_probes, rng,
-                       fit_h2=heritability_method == "he", design_weights=design_weights)
+                       fit_h2=heritability_method != "reml", strict=heritability_method != "auto",
+                       design_weights=design_weights)
         alpha, w = he["alpha"], he["weights"]
         alpha_scores = he["scores"]
+        if heritability_method == "auto":
+            heritability_method = "he" if "variance_fit" in he else "reml"
         if heritability_method == "he":
             h2 = he["variance_fit"]["h2"]
         else:
@@ -3371,7 +3401,7 @@ def _hratt_variance(st: _Setup, struct: dict, alphas, alpha_method: str, heritab
         raise ValueError(f"unknown alpha_method {alpha_method!r}; use 'he' or 'reml'")
     if heritability_method == "reml":
         h2 = float(fit.pseudo_heritability)
-    return {"alpha": alpha, "w": w, "h2": h2, "basis": basis,
+    return {"alpha": alpha, "w": w, "h2": h2, "method": heritability_method, "basis": basis,
             "alpha_scores": alpha_scores, "he": he}
 
 

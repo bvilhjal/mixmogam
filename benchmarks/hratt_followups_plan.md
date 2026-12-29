@@ -172,3 +172,7 @@ HRATT's default is ten folds since 2.3.0.dev18. We repeated its own tests with t
 660 cases, all mixed replicates and the first 15 null replicates, on the same samples
 ([archive](results/20261229-ten-folds/README.md)). The suite's verdicts keep the five folds the criteria were
 written for.
+
+All 660 cases then ran again with HRATT's defaults since 2.3.0.dev19, ten folds and HE
+([archive](results/20261229-hratt-defaults/README.md)), and the paper reports that run. F1 passes there, with weighted effects 4.6% low
+under S3 in place of 5.4%. The other criteria come out as before. The verdicts are still those of the first run.

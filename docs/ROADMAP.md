@@ -71,11 +71,8 @@ Open, by expected gain:
   before). Restricting the cumulant sum to carriers, as SAIGE does, does not
   carry over: here the genotypes are the random part. Not measured at
   biobank n.
-- **HE as the default (decision).** `heritability_method="auto"` is REML at every n. In the
-  [suite](../benchmarks/results/20261228-benchmark-suite/README.md) HRATT-HE took 25 s at 100,000 x 20,000 and
-  HRATT-REML 48 s, with the same calibration and signal within 0.01. Changing it changes results.
 - **`auto` under strong structure (decision).** When relatives or principal components are missing, HRATT refits every
-  chromosome and took 2-25 times as long as `bolt-inf` ([timings](../benchmarks/results/20261229-ten-folds/README.md#time-and-memory)).
+  chromosome and took 4 to 20 times as long as `bolt-inf` ([timings](../benchmarks/results/20261229-hratt-defaults/README.md#time-and-memory)).
   `auto` could run the structure test first and choose `bolt-inf` there.
 - BIM parsing and the CSV writer are per-row Python: minutes at tens of
   millions of variants in one file; per-chromosome files keep them small.
@@ -214,8 +211,10 @@ the measurements are in its remediation section.
 Measurements here come from development reviews outside the repository,
 except where an archive is linked.
 
+- Since 2.3.0.dev19 HRATT takes its heritability from HE, and from REML only under strong structure or where HE cannot
+  identify it. [HE against REML](../benchmarks/results/20261229-hratt-defaults/README.md)
 - Since 2.3.0.dev18 `method="auto"` runs HRATT above 5,000 samples in place of `bolt-inf`, and
-  HRATT cross-fits with ten folds in place of five. [What it changes](../benchmarks/results/20261229-ten-folds/README.md)
+  HRATT cross-fits with ten folds in place of five. [What the two changes did](../benchmarks/results/20261229-ten-folds/README.md)
 - HRATT's REML builds its deflation basis only under strong structure (the
   basis kept nothing with ancestry covariates; undeflated REML was as close to
   exact REML with an unflagged inversion-like LD block).

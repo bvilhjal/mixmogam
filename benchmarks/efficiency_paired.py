@@ -76,7 +76,7 @@ WORKLOADS = {
     "mlmm": ("populations_n2000", dict(max_steps=10), ()),
     "bolt-inf": ("structured_n10000", dict(method="bolt-inf"), ()),
     "bolt": ("structured_n10000", dict(method="bolt"), ()),
-    "hratt-reml": ("structured_n10000", dict(method="hratt"), ()),
+    "hratt-reml": ("structured_n10000", dict(method="hratt", heritability_method="reml"), ()),
     "hratt-he": ("structured_n10000", dict(method="hratt", heritability_method="he"), ()),
     "hratt-he-4t": ("structured_n20000", dict(method="hratt", heritability_method="he", n_threads=4), ()),
     **{f"hratt-he-m{m}": (f"scaling_m{m}", dict(method="hratt", heritability_method="he"), ())
@@ -99,7 +99,7 @@ WORKLOADS = {
        for name, (panel, options) in {
            "bolt-inf": ("structured_n10000", dict(method="bolt-inf")),
            "bolt": ("structured_n10000", dict(method="bolt")),
-           "hratt-reml": ("structured_n10000", dict(method="hratt")),
+           "hratt-reml": ("structured_n10000", dict(method="hratt", heritability_method="reml")),
            "hratt-he": ("structured_n10000", dict(method="hratt", heritability_method="he")),
            "hratt-he-4t": ("structured_n20000", dict(method="hratt", heritability_method="he", n_threads=4)),
        }.items()},

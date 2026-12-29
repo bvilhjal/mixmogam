@@ -13,6 +13,10 @@ from __future__ import annotations
 import numpy as np
 
 
+class UnidentifiedHE(ValueError):
+    """The HE moments do not separate the kinship from the noise term."""
+
+
 def fit_projected_he(yky, y2, trace_k, probe_norm2, df):
     """Fit nonnegative genetic/noise covariance coefficients from moments.
 
@@ -77,8 +81,8 @@ def fit_he_moments(t_kk, t_kn, t_nn, t_ky, t_ny, *, probe_norm2):
         denominator = t_kk - t_kn * ratio_kn
     threshold = 32 * np.finfo(np.float64).eps * max(t_kk, t_kn * ratio_kn)
     if not np.isfinite(denominator) or denominator <= threshold:
-        raise ValueError("HE covariance moments are unidentifiable or have nonpositive curvature; "
-                         "increase probes or, without sampling weights, use REML")
+        raise UnidentifiedHE("HE covariance moments are unidentifiable or have nonpositive curvature; "
+                             "increase probes or, without sampling weights, use REML")
     with np.errstate(over="ignore", invalid="ignore"):
         raw_vg = (t_ky - ratio_kn * t_ny) / denominator
         raw_ve = (t_ny - t_kn * raw_vg) / t_nn

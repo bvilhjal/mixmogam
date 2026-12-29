@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- HRATT estimates the heritability by Haseman-Elston regression (HE) instead of REML, so its results change. With principal
+  components and known relatives HE had the same calibration and 0.3–0.9% less signal in the
+  [benchmarks](benchmarks/results/20261229-hratt-defaults/README.md), and at 100,000 people HRATT took half as long. REML still runs when
+  strong structure remains after the covariates, where HE inflated the tests, and when a sample is too small for HE.
+  `heritability_method="reml"` gives the previous results.
+- `heritability_method="he"` warns under strong structure.
+- `result.extra["heritability_method"]` is set for every HRATT fit.
+
+### Added
+
+- `mixmogam gwas --heritability-method {he,reml}`.
+
+### Benchmarks
+
+- Every analysis of HRATT ran again with its present defaults, ten folds and HE, and the [paper](report/mixmogam_report.pdf), the supplement and the README
+  report [that run](benchmarks/results/20261229-hratt-defaults/README.md). The claims fixed in advance are still judged by the first
+  run, with five folds and REML.
+
 ## [2.3.0.dev18] - 2026-12-29
 
 ### Changed

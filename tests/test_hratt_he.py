@@ -105,6 +105,43 @@ def test_he_boundary_fits_have_valid_association_limit(problem, boundary, monkey
         np.testing.assert_allclose(fit.f_stat, expected["chi2"], rtol=1e-12, atol=1e-12)
 
 
+def test_automatic_estimator(problem, monkeypatch):
+    """HE, but REML under strong structure, after a REML scan of alpha and where HE cannot identify h2."""
+    from mixmogam import _he
+
+    _, gt, X, y, _, _ = problem
+    options = {k: v for k, v in _options().items() if k != "heritability_method"}
+
+    def fits(**extra):
+        out = {m: twostep.hratt(y, gt, X=X, heritability_method=m, **options, **extra) for m in ("auto", "reml")}
+        assert out["reml"].extra["heritability_method"] == "reml"
+        return out["auto"], out["reml"]
+
+    monkeypatch.setattr(twostep, "structure_test", lambda *args: {"strong": False})
+    auto, reml = fits()
+    he = twostep.hratt(y, gt, X=X, heritability_method="he", **options)
+    assert auto.extra["heritability_method"] == he.extra["heritability_method"] == "he"
+    np.testing.assert_array_equal(auto.p, he.p)
+    assert auto.extra["h2"] != reml.extra["h2"]
+    auto, reml = fits(alpha_method="reml")
+    np.testing.assert_array_equal(auto.p, reml.p)
+
+    def unidentified(**moments):
+        raise _he.UnidentifiedHE("unidentifiable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_he, "fit_projected_he", unidentified)
+        auto, reml = fits()
+        np.testing.assert_array_equal(auto.p, reml.p)
+        with pytest.raises(ValueError, match="unidentifiable"):
+            twostep.hratt(y, gt, X=X, heritability_method="he", **options)
+    monkeypatch.setattr(twostep, "structure_test", lambda *args: {"strong": True})
+    auto, reml = fits()
+    np.testing.assert_array_equal(auto.p, reml.p)
+    with pytest.warns(RuntimeWarning, match="ancestry axes decide the HE estimate"):
+        twostep.hratt(y, gt, X=X, heritability_method="he", **options)
+
+
 @pytest.mark.parametrize("options", [dict(heritability_method="he", alpha_method="reml"),
                                      dict(he_probes=0), dict(he_probes=1), dict(he_probes=2.5)])
 def test_invalid_he_method_or_probe_count_is_rejected(problem, options):

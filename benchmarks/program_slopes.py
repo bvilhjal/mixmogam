@@ -43,7 +43,10 @@ def one(task):
         target["own"][at] = implied(centred[:, at] @ effect[at])[at]
     weight, out = 2*maf[causal]*(1 - maf[causal]), []
     for run in runs:
-        with np.load(Path(run) / f"{design}-{index:03d}.npz") as f:
+        path = Path(run) / f"{design}-{index:03d}.npz"
+        if not path.exists():  # an arm that ran in some of the designs only
+            continue
+        with np.load(path) as f:
             if not np.allclose(target["all"], f["slope|sparse"], rtol=1e-3, atol=1e-6):
                 raise ValueError(f"another panel than {design}-{index:03d} in {run}")
             for key in f.files:

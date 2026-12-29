@@ -247,14 +247,15 @@ def test_model_snps_hm3_with_ldpred3(hm3map):  # noqa: F811
 def test_ld_cache_reuses_one_build_across_traits(trait_panel, tmp_path):
     gt, y, X = trait_panel
     cache = _ld8.LDCache()
-    kw = dict(stage1="ldpred3-inf", stage1_kwargs={"block_size": 200, "ld": "d8-hardcall",
-                                                  "ld_cache": cache})
+    # REML keeps h2 just above zero for the permuted trait; HE gives zero, and then no score is fitted
+    kw = dict(stage1="ldpred3-inf", heritability_method="reml",
+              stage1_kwargs={"block_size": 200, "ld": "d8-hardcall", "ld_cache": cache})
     a = _hratt(y, gt, X, **kw)
     y2 = np.random.default_rng(9).permutation(y)
     b = _hratt(y2, gt, X, **kw)
     assert a.extra["stage1_info"]["ld_cache"] == "miss"
     assert b.extra["stage1_info"]["ld_cache"] == "hit" and cache.hits == 1
-    fresh = _hratt(y2, gt, X, stage1="ldpred3-inf",
+    fresh = _hratt(y2, gt, X, stage1="ldpred3-inf", heritability_method="reml",
                    stage1_kwargs={"block_size": 200, "ld": "d8-hardcall"})
     assert np.array_equal(_chi2(b), _chi2(fresh), equal_nan=True)
     assert b.extra["stage1_info"]["ld_cache_exact"]
@@ -511,7 +512,7 @@ def test_cache_cohort_reuse_across_sample_subsets(trait_panel):
     other, _ = ld_panel(800, 1200, seed=99)
     og = Genotypes(np.ascontiguousarray(other), chromosome=gt.chromosome, position=gt.position,
                    variant_ids=gt.variant_ids)
-    r2 = _hratt(y, og, X, **kw)
+    r2 = _hratt(y, og, X, heritability_method="reml", **kw)  # HE gives h2 = 0 here, and then no score is fitted
     assert r2.extra["stage1_info"]["ld_cache"] == "rebuilt"
 
 

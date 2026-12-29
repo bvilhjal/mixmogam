@@ -105,7 +105,7 @@ eigenvectors (Figure~\ref{fig:methods}b).
 \node[inbox, below=2mm of pheno] (cov) {\textbf{Covariates} $\X$\\ intercept and ancestry PCs};
 \node[prep, anchor=north west] (std) at (30mm,-1mm) {\textbf{Standardize markers}\\ mean-impute missing calls};
 \node[prep, below=3.5mm of std] (loco) {\textbf{LOCO background}\\ exclude the candidate's chromosome group $g$ from the background covariance or predictor};
-\node[prep, below=3.5mm of loco] (null) {\textbf{Null variance fit}\\ $\delta=\sigma_e^2/\sigma_g^2$ by REML. HRATT also offers HE.};
+\node[prep, below=3.5mm of loco] (null) {\textbf{Null variance fit}\\ $\delta=\sigma_e^2/\sigma_g^2$ by REML. HRATT uses HE, and REML under strong structure.};
 \draw[flow] (std) -- (loco);
 \draw[flow] (loco) -- (null);
 \node[meth, anchor=north west] (exact) at (66mm,-1mm) {\textbf{\code{exact}}\ \ dense\secref{\ref{M-sec:exact}}\\
@@ -243,7 +243,7 @@ overlap between the tested region and its background predictor; it does
 not imply statistical independence across groups or correct an omitted
 phenotype mean.
 
-\subsection{An explicit moment-estimation option for HRATT}
+\subsection{The moment estimator of HRATT's heritability}
 \label{sec:he-method}
 
 Variance estimation can dominate a streaming fit even after individual
@@ -251,10 +251,9 @@ matrix products are efficient. HRATT already computes randomized
 Haseman--Elston (HE) quantities \citep{haseman1972,wu2018} to choose the frequency-weight exponent
 $a$, with $w_j=\{f_j(1-f_j)\}^{1+a}$ in Equation~\eqref{eq:grm}
 (the frequency weights of \citealp{speed2017} without LDAK's LD weights, as in LDAK-KVIK).
-The optional \code{heritability\_method="he"} reuses these products to
-estimate the genetic and residual covariance coefficients. The default,
-\code{heritability\_method="auto"}, keeps REML without sampling weights and
-uses HE with them (Section~\ref{sec:weights-binary}). HE avoids REML's
+The same products estimate the genetic and residual covariance coefficients, and HRATT takes its heritability from them by
+default (\code{heritability\_method="auto"}). REML takes over under strong structure and where the moments do not identify the
+heritability, but not with sampling weights (Section~\ref{sec:weights-binary}). HE avoids REML's
 iterative solves and stochastic likelihood calculations, but it is a
 different estimator.
 
@@ -284,7 +283,7 @@ If either fitted coefficient is nonpositive, the implementation compares the
 two nonnegative boundary solutions of the same quadratic objective.
 It does not clip the unconstrained ratio to an arbitrary interval.
 Nonfinite or numerically unidentifiable moments, including nonpositive
-curvature, raise an error. The returned diagnostics retain the raw and
+curvature, raise an error, or make the default fall back on REML. The returned diagnostics retain the raw and
 constrained coefficients, boundary status, $D$, and the Monte Carlo
 standard error of $t_2$. When that error is large relative to $D$, the
 estimate can be unstable even for positive $D$. The reported error covers
@@ -302,6 +301,10 @@ Both are reported. A zero genetic coefficient gives zero polygenic
 effects. The variational fit retains its existing residual-variance
 floor of 0.001 on the standardized phenotype scale, including at the
 opposite boundary; the effective value is reported.
+
+Equation~\eqref{eq:he-moments} weights each eigenvector of $K$ by its squared eigenvalue. Under strong structure the leading ancestry
+axes therefore decide the estimate, whatever the polygenic background, and what remains of the ancestry inflates the tests
+(Section~\ref{sec:ten-folds}). The default takes REML where the structure test of step~1 fires.
 
 This is a projected single-component moment estimator, not the
 partitioned HE procedure with large-effect exclusions and optional Monte
@@ -596,8 +599,8 @@ every solver's form. For a binary trait this is one iteratively reweighted
 least-squares step, as LDAK-KVIK's binary step~1 is a weighted linear
 regression \citep{hof2025}. Constant $\nu$ leaves step~1 unscaled.
 
-Without sampling weights REML fits the working model, so a binary trait's
-$h^2$ is on its scale. REML has no likelihood under sampling weights, so
+The heritability of a binary trait is that of the working model, on its
+scale. REML has no likelihood under sampling weights, so
 weighted fits use HE, and requesting REML for the heritability or the
 frequency-weight exponent is an error. With $\tilde S$ the projector off
 $\tilde\X$ and $D_\omega=\diag(\omega)$, the noise covariance of the scaled
@@ -656,7 +659,7 @@ covariate adjustment in the score need not vanish. The saddlepoint
 reconstruction can then differ from the stated genotype sum.
 The spectral denominator is unavailable
 with weights or binary traits, and the other association methods reject
-these options. Unit sampling weights still select HE and these tests.
+these options. Unit sampling weights count as weights: they select these tests, and HE also under strong structure.
 
 Two common alternatives failed in pilots
 (\code{benchmarks/}\allowbreak\code{hratt\_weights\_binary\_plan.md}) and are
@@ -668,13 +671,13 @@ score. In the pilot its test was inflated 17-fold at $\alpha=10^{-3}$ for
 minor allele frequency 1--5\%, where Equation~\eqref{eq:retro-variance} with
 the saddlepoint gave 0.75-fold. In the prespecified validation
 (Table~\ref{tab:weights-quantitative}, S3) the sandwich rejected 17 times too
-often at the same level and frequencies, against 0.97 times the nominal rate
+often at the same level and frequencies, against 0.96 times the nominal rate
 for Equation~\eqref{eq:retro-variance}. The model-based logistic variance
 $\sum_i\mu_i(1-\mu_i)\tilde g_{ij}^2$ of logistic score tests with
 saddlepoint tails \citep{dey2017,zhou2018,hof2025} trusts fitted
 probabilities that an in-sample LOCO offset overfits when cases are few:
-with HRATT's offsets and 50 cases among 5,000 it gave $\lgc=0.55$ on a null
-trait, against 1.01--1.04 for Equation~\eqref{eq:retro-variance}.
+with such offsets and 50 cases among 5,000 it gave $\lgc=0.55$ on a null
+trait in the pilot, against 1.01--1.04 for Equation~\eqref{eq:retro-variance}.
 
 \subsection{Cross-fitted scores and covariate-specific genotype distributions}
 \label{sec:crossfit}
@@ -694,16 +697,15 @@ smoother can also change the residual's direction and hence the p-value. For a
 binary trait the working response of a case is about $1/\mu_0$, and the
 same absorption gives the cases offsets of tens of logit units at 1\%
 prevalence, where in-sample scores can stop the fit with a separation error.
-Heritability on the Pearson scale was overestimated there
-(REML median 0.10 on null traits at 1\% prevalence, up to 1.0), which
+REML, which the prototypes used, overestimated the heritability on the Pearson scale there
+(median 0.10 on null traits at 1\% prevalence, up to 1.0), which
 made it worse.
 
 \paragraph{Cross-fitted scores.}
 HRATT follows REGENIE's step~1 \citep{mbatchou2021}, whose level-0 and
 level-1 predictions are both made out of fold:
 \begin{itemize}
- \item Split samples into $k$ folds (\code{loco\_folds}, five in this report unless stated and ten by default since version
- 2.3.0.dev18), stratifying binary traits by case status. With relatedness information
+ \item Split samples into $k$ folds (\code{loco\_folds}, ten by default), stratifying binary traits by case status. With relatedness information
  the default keeps families together. Members of a family of more than 500 are assigned one by one while smaller families
  stay whole. If that leaves too few families for the folds, all folds are random. HRATT warns in both cases.
  \item The selected elastic-net model is fitted genome-wide on all but one
@@ -749,12 +751,12 @@ $\beta^2\z^\top\V^{-1}\z\approx\beta^2\tr\V^{-1}=n\beta^2/\{1-R^2(n)\}$. A test 
 trained on all $n$ people and applied to others. With $k$ folds the score is trained on $n-n/k$ people, which gives the ratio in
 Equation~\eqref{M-eq:cost}. The accuracy there is that of \citet{daetwyler2008} for $M_e$ independent segments.
 
-In our panels $n=6{,}144$, $h^2=0.4$ and $M_e\approx2{,}650$. A score should then predict 19.2\% of the variance from all people, 17.0\% from
-four fifths of them and 18.2\% from nine tenths, so five folds should keep 0.973 of the signal and ten folds 0.987.
-With $nh^2/M_e=3$, as in a biobank, the two numbers are 0.975 and 0.989 for the
-same heritability, and 0.995 and 0.998 for a heritability of 0.1. The samples of Section~\ref{sec:weights-binary-results} have
-5,000 people, a quarter of the variance in ten QTL that any score finds and a quarter spread over 18,000 markers. Five folds should
-keep 0.995 of the signal there. Figure~\ref{fig:crossfit} compares the prediction with the observed ratios. The loss is largest
+In our panels $n=6{,}144$, $h^2=0.4$ and $M_e\approx2{,}650$. A score should then predict 19.2\% of the variance from all people, 18.2\% from
+nine tenths of them and 17.0\% from four fifths, so ten folds should keep 0.987 of the signal and five folds 0.973.
+With $nh^2/M_e=3$, as in a biobank, the two numbers are 0.989 and 0.975 for the
+same heritability, and 0.998 and 0.995 for a heritability of 0.1. The samples of Section~\ref{sec:weights-binary-results} have
+5,000 people, a quarter of the variance in ten QTL that any score finds and a quarter spread over 18,000 markers. Ten folds should
+keep 0.997 of the signal there. Figure~\ref{fig:crossfit} compares the prediction with the observed ratios. The loss is largest
 when $nh^2/M_e$ is a little above one and fades in much larger samples.
 
 \begin{figure}[htbp]
@@ -762,9 +764,9 @@ when $nh^2/M_e$ is a little above one and fades in much larger samples.
 \includegraphics{figures/figS2_crossfit.pdf}
 \caption{What cross-fitting costs: signal with cross-fitted scores relative to in-sample scores, against the information per
 independent segment. Lines show Equation~\eqref{M-eq:cost} for a heritability of 0.4 (solid) and 0.1 (dashed, ten folds above
-five). Symbols show HRATT with five (filled) and ten folds (open) on the panels of Section~\ref{sec:program-results}, where
+five). Symbols show HRATT with ten (filled) and five folds (open) on the panels of Section~\ref{sec:program-results}, where
 $nh^2/M_e=0.93$. They are offset, and each pair has the polygenic trait on the left and the sparse trait on the right. Bars are 95\%
-jackknife intervals over 25 panels. Archive \code{20261228-benchmark-suite}.}
+jackknife intervals over 25 panels. Archive \code{20261229-hratt-defaults}.}
 \label{fig:crossfit}
 \end{figure}
 
@@ -773,8 +775,8 @@ Folds that split families let a sample's score read its
 relatives' phenotypes, which carry the tested variant through the alleles
 they share. Subtracting the score then shrinks effects toward zero, the
 bias of GRAMMAR \citep{aulchenko2007}. By default whole families stay in one
-fold. In the sibling panels of Section~\ref{sec:program-results} the slope of HRATT's effects was then 1.004
-(95\% interval 0.997 to 1.011). With both parents genotyped as well, a heritability of 0.6
+fold. In the sibling panels of Section~\ref{sec:program-results} the slope of HRATT's effects was then 1.003
+(95\% interval 0.996 to 1.010). With both parents genotyped as well, a heritability of 0.6
 and a household variance of 0.2, a prototype with random folds gave effects 28--36\% smaller
 than the exact mixed model.
 
@@ -1110,7 +1112,8 @@ for case-control traits \\
 fastGWA \citep{jiang2019,jiang2021} & GCTA 1.95.4 & Siblings only, with the known pairs as sparse relationship matrix \\
 SAIGE \citep{zhou2018} & 1.3.1 & Case-control traits on the first ten panels, one chromosome left out at a time \\
 Linear regression & GCTA 1.95.4 & \code{--fastGWA-lr}, the reference without a polygenic model \\
-mixmogam & 2.3.0.dev15 & HRATT with REML and with HE, BOLT-style inf and mixture. HRATT gets the known sibling pairs \\
+HRATT & 2.3.0.dev19 & Defaults, with the known sibling pairs (Section~\ref{sec:ten-folds}) \\
+Other tests of mixmogam & 2.3.0.dev15 & BOLT-style inf and mixture with their defaults. The spectral option and the exact scan in the neutral design only \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1134,11 +1137,12 @@ the marginal effects that the true genetic values imply, by regression through
 the origin. Counts below $5\times10^{-8}$ have exact Poisson intervals.
 
 \paragraph{Changes after the protocol was frozen.}
-The protocol file dates each of them. We restarted the runs after 12 panels, because the genotype PCs had followed windows of strong
+The protocol file dates each of them. The largest is that all results of HRATT come from a second run with other defaults
+(Section~\ref{sec:ten-folds}), while the first run decides the claims. We restarted the runs after 12 panels, because the genotype PCs had followed windows of strong
 LD, and computed them from pruned variants instead. The exact scan ran on five panels of the neutral design and not ten. We
 looked at the results once, after 97 panels, without changing runs or criteria. After that look we added the slopes against the variant's own
 chromosome. A pilot panel with deliberate faults showed that the comparison notices them. A permuted
-trait left no signal in any program. HRATT's signal fell from 0.97 to 0.86 of LDAK-KVIK's when its first step got every 20th variant
+trait left no signal in any program. HRATT's signal, with five folds, fell from 0.97 to 0.86 of LDAK-KVIK's when its first step got every 20th variant
 only, and its mean null $\chi^2$ fell to 0.70 when we shuffled the chromosome labels.
 
 \subsection{Time and memory}
@@ -1148,13 +1152,20 @@ The sample ladder has 1,000 to 100,000 simulated people with 20,000 variants
 on 20 chromosomes, in blocks of 100 variants with a limited number of founder
 haplotypes. The trait has a heritability of 0.5, half from ten large effects
 and half from 1,000 small ones. Every fit was a fresh process with one
-requested thread that started when the one-minute load average was below 3. Times
+requested thread. Times
 include start-up, input, fitting, testing and output, and for LDAK-KVIK and
-REGENIE both steps. We ran five repeats at 100,000 people and three at the other sizes in
-rotating order. HRATT-HE ran twice in each repeat, which shows the noise between
+REGENIE both steps. The programs ran in
+rotating order. HRATT ran twice in each repeat, which shows the noise between
 equal runs. LDAK-KVIK and mixmogam both used Apple's maths library. BOLT-LMM and REGENIE ran once per
-size, and their emulated times are not ranked against the others. In a first run of the ladder LDAK-KVIK had
-loaded another library by our mistake and took twice as long. We discarded that run and repeated the ladder.
+size, and their emulated times are not ranked against the others.
+
+The ladder ran three times. In the first run LDAK-KVIK had loaded another library by our mistake and took twice as long, and we discarded it.
+The second had HRATT with five folds, five repeats at 100,000 people and three at the other sizes. Its fits started when the one-minute load average
+was below 3. It gives the times of the exact scan, BOLT-LMM and REGENIE and all peaks of memory. The third had HRATT's present defaults and gives the times of
+HRATT, LDAK-KVIK and BOLT-style inf. Other programs then used one to five of the ten cores, and every program was 10--30\% slower than in the second run, so
+we compare times within repeats. We had planned five repeats at 100,000 people and stopped after three, when more work reached the computer.
+The peaks of the third run read too low, because macOS compresses memory when it is short. In two quiet pairs of fits at 100,000 people the
+peak with ten folds was within 1\% of that with five.
 
 \subsection{Other experiments}
 \label{sec:other-design}
@@ -1173,21 +1184,23 @@ beside rejection rates and not instead of them.
 \subsection{Comparison with official programs}
 \label{sec:program-results}
 
-Section~\ref{sec:program-design} gives the design. All 2,550 planned runs on 125 panels finished. HRATT did not
-converge in 20 of them, all without PCs in the admixed and neutral designs, and the tables include them.
+Section~\ref{sec:program-design} gives the design. All 2,550 planned runs on 125 panels finished. In the second run HRATT did not
+converge in 22 of 525 fits, all without PCs in the admixed and neutral designs, and the tables include them.
 LDAK-KVIK warned in 16 of its 425 runs about a heritability that was very high, very low or imprecise.
 Table~\ref{tab:programs-claims} lists the claims we had fixed. An undecided check counts as failed, so
-three of the eight hold in full.
+three of the eight hold in full. Every check came out the same in the second run.
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{The claims fixed before the runs. Estimates give the range over the checks of a claim.
-A check passes if its 95\% interval lies inside the criterion, fails if the interval lies outside and is undecided otherwise.}
+\caption{The claims fixed before the runs. Estimates give the range over the checks of a claim, with HRATT's defaults in the protocol
+(five folds, REML) and now (ten folds, HE).
+A check passes if its 95\% interval lies inside the criterion, fails if the interval lies outside and is undecided otherwise. The
+verdicts are those of the protocol, and every check comes out the same with the present defaults.}
 \label{tab:programs-claims}
 \setlength{\tabcolsep}{4pt}
-\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{.27\textwidth}>{\raggedright\arraybackslash}p{.13\textwidth}>{\raggedright\arraybackslash}p{.12\textwidth}@{}}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{.24\textwidth}>{\raggedright\arraybackslash}p{.12\textwidth}>{\raggedright\arraybackslash}p{.12\textwidth}>{\raggedright\arraybackslash}p{.11\textwidth}@{}}
 \toprule
- & Claim & Criterion & Estimate & Checks \\
+ & Claim & Criterion & Protocol & Now & Checks \\
 \midrule
 \tabinput{tables/programs_claims.tex}
 \bottomrule
@@ -1222,13 +1235,12 @@ Program & Polygenic & Sparse & Polygenic & Sparse & Polygenic & Sparse & Polygen
 
 \paragraph{Signal, detection and effects.}
 Table~\ref{tab:programs-signal} gives the calibrated signal. For the sparse trait REGENIE and the
-infinitesimal tests had a fifth less than LDAK-KVIK. HRATT with HE stayed within 0.02 of
-HRATT with REML. Table~\ref{tab:programs-sparse} gives effects and detection. The slopes there use the effects that
+infinitesimal tests had a fifth less than LDAK-KVIK. Table~\ref{tab:programs-sparse} gives effects and detection. The slopes there use the effects that
 the genetic values of the variant's own chromosome imply, a target we added after an interim look at 97
 panels. Against the values of the whole genome, the target of claim C4, HRATT's slopes were 0.970, 0.968
-and 0.969 in the three designs. REGENIE's effects were 4\% too small in siblings. Linear
+and 0.968 in the three designs. REGENIE's effects were 4\% too small in siblings. Linear
 regression's were 5\% too small in the admixed design, where GCTA removes the PCs from the trait only.
-Below $5\times10^{-8}$ HRATT found 12.3, 10.9 and 11.3\% of the causal sites and LDAK-KVIK 12.9, 11.9 and
+Below $5\times10^{-8}$ HRATT found 12.4, 11.0 and 11.6\% of the causal sites and LDAK-KVIK 12.9, 11.9 and
 12.0\%.
 
 \begin{table}[htbp]
@@ -1267,25 +1279,26 @@ Program & Unrelated & Siblings & Admixed & Unrelated & Siblings & Admixed \\
 \end{table}
 
 \paragraph{What cross-fitting costs.}
-Table~\ref{tab:programs-folds} compares HRATT's five folds with ten folds and with in-sample scores on the same
-panels. In unrelated and admixed people five folds kept 0.97--0.98 of the signal of in-sample scores and ten folds 0.99, where
-Equation~\eqref{M-eq:cost} predicts 0.973 and 0.987. In siblings they kept 0.96 and 0.97. Family folds withhold the sibling's
+Table~\ref{tab:programs-folds} compares HRATT's ten folds with five folds and with in-sample scores on the same
+panels. In unrelated and admixed people ten folds kept 0.99 of the signal of in-sample scores and five folds 0.97--0.98, where
+Equation~\eqref{M-eq:cost} predicts 0.987 and 0.973. In siblings they kept 0.97 and 0.95--0.96. Family folds withhold the sibling's
 phenotype from the score, and the generalized least squares option (Section~\ref{sec:crossfit}), which uses the sibling's
-residual, had more signal at the calibration of the default (mean null $\chi^2$ 1.00 and 1.01). In-sample scores shrank effects by 15--19\%,
-and ten folds matched five in effects. These arms were not in the protocol.
+residual, had 3.5\% (polygenic) and 2.4\% (sparse trait) more signal than the default at the same calibration (mean null $\chi^2$ 1.00 and 1.01). In-sample scores shrank effects by 13--16\%,
+and five folds matched ten in effects. The arms with in-sample scores and least squares by family were not in the protocol.
 
 \paragraph{Extension.}
 The protocol adds 25 panels to a design in which claim C1, C2 or C3 is undecided. That happened once, for C2 with
-the polygenic trait in unrelated people. Over all 50 panels HRATT had 0.979 (0.973 to 0.985) times the signal of
-LDAK-KVIK, still undecided at 0.98, and 0.958 (0.954 to 0.962) times for the sparse trait. Its mean null
+the polygenic trait in unrelated people. Over all 50 panels HRATT had 0.982 (0.977 to 0.987) times the signal of
+LDAK-KVIK, still undecided at 0.98, and 0.968 (0.965 to 0.972) times for the sparse trait. Its mean null
 $\chi^2$ was 1.01 for both. For case-control traits at 2\% prevalence in unrelated people, undecided after 25 panels,
-the signal was 1.04 (1.01 to 1.08) times that of REGENIE with Firth's correction. The tables keep the planned 25 panels.
+the signal was 1.04 (1.01 to 1.08) times that of REGENIE with Firth's correction. With the protocol's defaults the ratios to LDAK-KVIK were
+0.979 (0.973 to 0.985) and 0.958 (0.954 to 0.962). The tables keep the planned 25 panels.
 
 \begin{table}[htbp]
 \centering\footnotesize
 \caption{HRATT with other scores: signal with half-widths of 95\% jackknife intervals, and the slope of
 the effects of the sparse trait as in Table~\ref{tab:programs-sparse}, over 25 panels. For the signal relative to in-sample
-scores Equation~\eqref{M-eq:cost} predicts 0.973 with five folds and 0.987 with ten. GLS is generalized least squares by family.}
+scores Equation~\eqref{M-eq:cost} predicts 0.987 with ten folds and 0.973 with five. GLS is generalized least squares by family.}
 \label{tab:programs-folds}
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lcccccc@{}}
@@ -1354,7 +1367,7 @@ Program & Raw & Ranks & European only & West African only \\
 
 \paragraph{Case-control traits.}
 Table~\ref{tab:programs-binary} covers the case-control traits. All programs were calibrated to within 3\%. HRATT had
-0.99--1.03 times the signal of REGENIE with Firth's correction and 0.98--1.02 times that of LDAK-KVIK. At 2\%
+0.98--1.03 times the signal of REGENIE with Firth's correction and 0.98--1.01 times that of LDAK-KVIK. At 2\%
 prevalence there are 123 cases, and the intervals for signal are wide.
 
 \begin{table}[htbp]
@@ -1441,44 +1454,45 @@ S0 is a random sample. S1 adds weights unrelated to anything, S2 selects on the
 covariate, S3 on the outcome and S4 on ancestry, each with inverse-probability weights.
 S5 takes cases and controls at 1:1 or 1:4. Null cells have 30 replicates. Mixed cells have ten, with ten QTL each and
 a polygenic background on nine chromosomes. The protocol, with seven criteria, was frozen
-on 5 October 2026 (\code{benchmarks/hratt\_followups\_plan.md}). All 660 cases ran, and 2,314 of 2,320 fits
-converged. The six others are left out: three at 1\% prevalence, and three with $F_{ST}=0.05$ and no principal components.
-On the rest, five of the seven criteria passed.
+on 5 October 2026 (\code{benchmarks/hratt\_followups\_plan.md}). All 660 cases ran, and 2,315 of 2,320 fits
+converged. The five others, with $F_{ST}=0.05$ and no principal components, are left out.
+On the rest six of the seven criteria passed, against five in the first run (Section~\ref{sec:ten-folds}).
 
 \paragraph{Effects and signal.}
 Cross-fitting removed the attenuation of in-sample scores (Table~\ref{tab:followup-effects}). Two estimates stayed low.
-Under selection on the outcome (S3) weighted HRATT was 5.4\% low (Monte Carlo SE 2.1), which fails the criterion of
-5\%, and weighted least squares 4.0\%. The paired difference was $-1.4$ percentage points (SE 1.3).
-At $F_{ST}=0.05$ without principal components, weighted HRATT was 7.4\% low (SE 2.8, eight converged replicates).
+Under selection on the outcome (S3) weighted HRATT was 4.6\% low (Monte Carlo SE 2.2), within the limit of
+5\% that it had missed in the first run, and weighted least squares 4.0\%. The paired difference was $-0.6$ percentage points (SE 1.2).
+At $F_{ST}=0.05$ without principal components, weighted HRATT was 7.8\% low (SE 3.1, seven converged replicates).
 This cell had no criterion, and with principal components the bias was 1.0\%.
 
-The mean paired ratio of QTL $\chi^2$ with cross-fitted and in-sample scores was 0.999--1.009 for quantitative and
-0.995--0.999 for binary traits, so the criterion of 0.95 passed. Weighted HRATT gave 1.20--1.29 times the mean
-$\chi^2$ of weighted least squares in S1--S3, and unweighted binary HRATT 1.04 times that of logistic regression.
+The mean paired ratio of QTL $\chi^2$ with cross-fitted and in-sample scores was 1.005--1.013 for quantitative and
+0.995--0.997 for binary traits, so the criterion of 0.95 passed. Weighted HRATT gave 1.20--1.28 times the mean
+$\chi^2$ of weighted least squares in S1--S3, and unweighted binary HRATT 1.03 times that of logistic regression.
 
 \paragraph{Calibration.}
 The criteria for quantitative and binary calibration passed
 (Tables~\ref{tab:weights-quantitative} and~\ref{tab:weights-binary}). Three comparisons say why the test has the form it has.
 \begin{itemize}
  \item \emph{Tails.} With normal tails the error grows as the threshold tightens. Under selection on the outcome,
- weighted tests of variants at 1--5\% rejected 4.8 times too often at $10^{-3}$ and 16 times at $10^{-4}$, against 0.97 and 0.76
+ weighted tests of variants at 1--5\% rejected 4.8 times too often at $10^{-3}$ and 16 times at $10^{-4}$, against 0.96 and 0.76
  with the saddlepoint.
  \item \emph{Variance.} The sandwich rejected the same variants 17 and 72 times too often. The model-based logistic variance was
  calibrated in the bulk ($\lgc$ 1.00--1.02). With the in-sample scores of the pilots it was not
  (Section~\ref{sec:weights-binary}).
- \item \emph{Ancestry.} When selection follows ancestry (S4), one allele frequency for everybody gave 6.6 (quantitative) and 4.0
+ \item \emph{Ancestry.} When selection follows ancestry (S4), one allele frequency for everybody gave 6.7 (quantitative) and 4.0
  (binary) times the nominal rate at $10^{-3}$ for variants at 1--5\%, with principal components among the covariates.
- Ancestry-specific frequencies gave 0.82 and 0.98, but 5.9 and 3.2 without the principal components.
+ Ancestry-specific frequencies gave 0.82 and 0.97, but 5.8 and 3.2 without the principal components.
 \end{itemize}
-At 1\% prevalence the two tails of the default test were 0.23 and 1.79 times $\alpha/2$ at $10^{-3}$. Doubling the smaller tail
-evened them to 0.52 and 0.98. On the null chromosome of the mixed traits $\lgc$ was 0.974--1.024.
+At 1\% prevalence the two tails of the default test were 0.22 and 1.84 times $\alpha/2$ at $10^{-3}$. Doubling the smaller tail
+evened them to 0.53 and 1.01. On the null chromosome of the mixed traits $\lgc$ was 0.953--1.035.
 
 \paragraph{Time.}
-The main run shared the machine with other work, so we timed four replicates of every cell again on a quiet
-machine. A fit takes about two seconds. Cross-fitted scores took a median of 0.98 times as long as
+Both runs shared the machine with other work, so after the first we timed four replicates of every cell again on a quiet
+machine, with five folds. A fit takes about two seconds. Cross-fitted scores took a median of 0.98 times as long as
 in-sample ones for quantitative traits (interquartile range 0.95 to 1.01 over 28 pairs) and 1.03 times for case-control
 traits (0.85 to 1.10 over 8 pairs), within the limit of 1.25. Weighted HRATT, without the time for its saddlepoint, took 1.69 times as
-long as unweighted HRATT with HE (1.45 to 2.55 over 24 pairs), above the limit of 1.3.
+long as unweighted HRATT with HE (1.45 to 2.54 over 24 pairs), above the limit of 1.3. In the second run, with ten folds, the medians over
+all replicates were 1.16, 1.12 and 1.83.
 
 \paragraph{Intervals in Figure~\ref{M-fig:weights}a,b.}
 In replicate $i$ let $k_i$ of $n_i$ eligible null variants be rejected. The rate is
@@ -1491,7 +1505,8 @@ between tests of one panel. Intervals use Student's $t$ with 29 degrees of freed
  \caption{Effects at the QTL of mixed traits. Relative bias (\%) of the
  per-allele estimates against the population slopes (within populations at
  $F_{ST}=0.05$, and marginal log odds ratios for binary traits), as a mean over 10
- replicates with its Monte Carlo SE, and the mean QTL $\chi^2$.}
+ replicates with its Monte Carlo SE, and the mean QTL $\chi^2$. In S0 at $F_{ST}=0.05$ without principal components
+ 8 replicates of HRATT and 7 of weighted HRATT converged and count.}
  \label{tab:followup-effects}
  \begin{tabular}{@{}llrr@{}}
  \toprule
@@ -1556,8 +1571,8 @@ inf), one BLAS thread and four Numba threads.
  genotypes together and 69 one by one. Effects, $p$-values and variance components were
  the same.
  \item \emph{Gram matrices} beyond the memory budget can go to temporary files.
- With 2~MB of memory HRATT rebuilt 200 blocks during its sweeps, and none with the
- files. Keeping every block in memory took 0.32~s. All three fits gave identical results.
+ With 2~MB of memory HRATT rebuilt 225 blocks during its sweeps, and none with the
+ files. Keeping every block in memory took 0.43~s. All three fits gave identical results.
 \end{itemize}
 For a dense product of genotypes and vectors we also tried the Mailman algorithm \citep{liberty2009}. It was
 faster than BLAS for one vector and slower for 48, so the solver keeps BLAS
@@ -1582,28 +1597,36 @@ faster than BLAS for one vector and slower for 48, so the solver keeps BLAS
 \subsection{Time and memory by sample size}
 \label{sec:cost-results}
 
-Table~\ref{tab:cost} gives the medians. All 138 fits converged, and each program gave identical $p$-values in every
-repeat. At every size the programs found the same number of the ten large effects, from five at 1,000 people to
-all ten at 100,000, except that REGENIE found nine there. Equal runs of HRATT-HE in one repeat differed by a median of
-2\% and at most 3\% at 100,000 people. At smaller sizes one of 18 pairs differed by more than 10\%, because a single fit of 50,000 people took 1.5 times its usual time.
-From 10,000 to 100,000 people time grew with the power 0.80 of the number of people in HRATT-HE, 0.94 with REML, 0.96 in
-LDAK-KVIK and 1.25 in BOLT-style inf. Within repeats LDAK-KVIK took 0.85 times as long as HRATT-HE at 1,000 people (95\% Student-$t$
-interval 0.77 to 0.95), 1.00 times at 5,000 (0.90 to 1.10), 1.25 times at 10,000 (1.23 to 1.27) and 1.89 times
-at 100,000 (1.88 to 1.90).
+Table~\ref{tab:cost} gives the medians. All 138 fits of the second run and 105 of the third converged, and each program gave identical $p$-values in every
+repeat of a run. At every size the programs found the same number of the ten large effects, from five at 1,000 people to
+all ten at 100,000, except that REGENIE found nine there. Equal runs of HRATT in one repeat of the third run differed by
+3--10\% at 100,000 people, and by more than 10\% in three of 18 pairs at smaller sizes.
+From 10,000 to 100,000 people time grew with the power 0.82 of the number of people in HRATT, 0.98 with REML, 0.96 in
+LDAK-KVIK and 1.29 in BOLT-style inf. Within repeats LDAK-KVIK took 0.78 times as long as HRATT at 1,000 people (95\% Student-$t$
+interval 0.59 to 1.03), 0.96 times at 5,000 (0.89 to 1.03), 1.22 times at 10,000 (1.15 to 1.30) and 1.75 times
+at 100,000 (1.41 to 2.18). On the quiet computer, with five folds, the last ratio was 1.89 (1.88 to 1.90).
 
-Further runs at 100,000 people, two of each, were not planned. LDAK 6.3 took 48 seconds, as version 7.01 does. Without a limit on
-threads LDAK-KVIK took 38 seconds and HRATT-HE 23. BOLT-style inf took 133 seconds, and 103 with the code of November
+Further runs at 100,000 people on the quiet computer, two of each, were not planned. LDAK 6.3 took 48 seconds, as version 7.01 does. Without a limit on
+threads LDAK-KVIK took 38 seconds and HRATT with five folds 23. BOLT-style inf took 133 seconds, and 103 with the code of November
 (2.3.0.dev5), because its solves are now checked in double precision and decoded slices of
 genotypes are capped at 64~MiB. The exact scan of 2,500 people took 18 seconds, and 9 with that code,
 because every chromosome group now searches its own grid of variance ratios.
 Ten cross-fitting folds took 5.5\% longer than five with HE and 3.3\% longer with REML, medians over four alternating pairs of fits (at most
-7\% and 9\% in one pair).
+7\% and 9\% in one pair). The four fits with ten folds and HE took 26 to 29 seconds.
+
+The comparison with BOLT-style inf depends on the
+data. With 40{,}000 variants in 8{,}000 people HRATT took 0.6 times as long in unrelated people and in three populations
+($F_{ST}=0.05$) with two components, and 0.8 times with 2{,}000 sibling pairs given. For 160{,}000 variants in strong LD in 4{,}000 people it took 3.1 times as
+long. When strong structure remains after the covariates, HRATT takes REML and refits each of the 22 chromosomes once per fold. That took 4.2 times as long
+as BOLT-style inf without the pairs and 20 times without the components. These are medians of processor time over two or three alternating rounds.
+Single rounds were within 10\% of them, except one of 3.3 without the pairs.
 
 \begin{table}[htbp]
 \centering\footnotesize
 \caption{Median wall time in seconds and median peak memory in GiB of whole
 scans of 20,000 variants, in fresh processes with one requested thread. Three fits per
-size and program, five at 100,000 people, twice as many for HRATT-HE. BOLT-LMM and REGENIE
+size and program, twice as many for HRATT by default. The times of HRATT, LDAK-KVIK and BOLT-style inf are from the shared computer. The others and all peaks are
+from the quiet one, with five folds in HRATT and five fits at 100,000 people. BOLT-LMM and REGENIE
 ran once per size under x86-64 emulation, and their times are not comparable
 with the others.}
 \label{tab:cost}
@@ -1612,7 +1635,7 @@ with the others.}
 \toprule
  & \multicolumn{4}{c}{mixmogam} & & \multicolumn{2}{c}{Emulated} \\
 \cmidrule(lr){2-5}\cmidrule(l){7-8}
-Samples & HRATT-HE & HRATT-REML & BOLT-style inf & Exact LOCO & LDAK-KVIK & BOLT-LMM & REGENIE \\
+Samples & HRATT & HRATT, REML & BOLT-style inf & Exact LOCO & LDAK-KVIK & BOLT-LMM & REGENIE \\
 \midrule
 \tabinput{tables/cost.tex}
 \bottomrule
@@ -1682,7 +1705,7 @@ hold the generators and the counts per panel.
 \label{sec:rank-normal}
 
 This section gives the design and the full results behind
-Section~\ref{M-sec:res-rare}. The runs used the code of 2.3.0.dev15.
+Section~\ref{M-sec:res-rare}.
 
 \paragraph{Design.}
 We simulated 64 panels with two ancestry groups and 64 with continuous
@@ -1697,10 +1720,10 @@ but the default BOLT-style inf used the sibling pairs.
 
 \paragraph{Calibration and detection.}
 Table~\ref{tab:rank-normal} lists every combination we ran. When both groups
-had the same residual variance, HRATT rejected 0.96\% and 0.95\% of null
-variants seen in one group only by default, and 0.96\% and 0.94\% with both
-options. With continuous admixture detection rose from 7.2\% to 8.6\%
-(Gaussian) and from 7.0\% to 10.9\% ($t_5$). On six panels with false
+had the same residual variance, HRATT rejected 0.97\% and 0.94\% of null
+variants seen in one group only without the two options, and 0.96\% and 0.94\% with both.
+With continuous admixture detection rose from 7.2\% to 10.2\%
+(Gaussian) and from 7.4\% to 12.3\% ($t_5$). On six panels with false
 associations of BOLT-style inf, the exact test had nine and the BOLT-style
 mixture eight among 25,191 rare variants. After the transform neither had
 any.
@@ -1728,10 +1751,10 @@ any.
                 & pooled & yes & 0 & 1.61 $\pm$ 0.14 & 0.60 $\pm$ 0.08 & 14.5 $\pm$ 3.3 & 13.7 $\pm$ 3.2 \\
                 & marker & yes & 0 & 1.10 $\pm$ 0.11 & 1.02 $\pm$ 0.11 & 21.9 $\pm$ 3.6 & 18.9 $\pm$ 3.5 \\
  \addlinespace
- HRATT          & pooled & no & 108 & 2.71 $\pm$ 0.18 & 0.11 $\pm$ 0.04 & 6.8 $\pm$ 2.4 & 7.2 $\pm$ 2.3 \\
-                & pooled & yes & 0 & 1.48 $\pm$ 0.12 & 0.57 $\pm$ 0.08 & 22.7 $\pm$ 3.7 & 20.9 $\pm$ 3.8 \\
-                & marker & no & 34 & 0.97 $\pm$ 0.10 & 0.98 $\pm$ 0.11 & 26.4 $\pm$ 4.0 & 24.4 $\pm$ 4.3 \\
-                & marker & yes & 0 & 0.96 $\pm$ 0.09 & 0.96 $\pm$ 0.11 & 31.2 $\pm$ 4.0 & 28.5 $\pm$ 4.3 \\
+ HRATT          & pooled & no & 108 & 2.80 $\pm$ 0.18 & 0.09 $\pm$ 0.03 & 7.6 $\pm$ 2.3 & 7.4 $\pm$ 2.4 \\
+                & pooled & yes & 0 & 1.59 $\pm$ 0.11 & 0.49 $\pm$ 0.07 & 23.4 $\pm$ 4.0 & 22.5 $\pm$ 3.8 \\
+                & marker & no & 34 & 0.98 $\pm$ 0.10 & 1.02 $\pm$ 0.11 & 28.5 $\pm$ 4.5 & 26.8 $\pm$ 4.7 \\
+                & marker & yes & 0 & 0.98 $\pm$ 0.09 & 0.97 $\pm$ 0.10 & 33.8 $\pm$ 4.2 & 30.9 $\pm$ 4.6 \\
  \bottomrule
  \end{tabular}
 \end{table}
@@ -1773,7 +1796,7 @@ expression no variant near FLC or FRI reached the threshold on either scale.
  \centering\footnotesize
  \caption{Known major genes on the RegMap panel, raw and rank-transformed. The
  smallest $p$ within 50~kb of the gene and, in parentheses, its genome-wide
- rank. $^\dagger$Above $0.05/m$ ($2.4\times10^{-7}$). Version 2.3.0.dev15. The
+ rank. $^\dagger$Above $0.05/m$ ($2.4\times10^{-7}$). HRATT takes REML here. The
  raw columns repeat Table~\ref{M-tab:atwell}.}
  \label{tab:regmap-transform}
  \setlength{\tabcolsep}{5pt}
@@ -1785,7 +1808,7 @@ expression no variant near FLC or FRI reached the threshold on either scale.
  \midrule
  Exact LOCO & $3\times10^{-10}$ (1) & $5\times10^{-14}$ (1) & $4\times10^{-10}$ (1) & $1\times10^{-7}$ (1) & $3\times10^{-6}$ (6)$^\dagger$ & $2\times10^{-6}$ (2)$^\dagger$ \\
  BOLT-style inf & $8\times10^{-9}$ (1) & $4\times10^{-11}$ (1) & $7\times10^{-8}$ (2) & $8\times10^{-7}$ (1)$^\dagger$ & $1\times10^{-5}$ (15)$^\dagger$ & $1\times10^{-6}$ (1)$^\dagger$ \\
- HRATT & $2\times10^{-8}$ (1) & $2\times10^{-11}$ (1) & $5\times10^{-9}$ (1) & $5\times10^{-7}$ (1)$^\dagger$ & $1\times10^{-6}$ (10)$^\dagger$ & $1\times10^{-8}$ (1) \\
+ HRATT & $1\times10^{-8}$ (1) & $9\times10^{-12}$ (1) & $6\times10^{-9}$ (1) & $4\times10^{-7}$ (1)$^\dagger$ & $4\times10^{-7}$ (4)$^\dagger$ & $2\times10^{-8}$ (1) \\
  OLS+PCs & $1\times10^{-11}$ (1) & $7\times10^{-14}$ (1) & $5\times10^{-10}$ (1) & $9\times10^{-8}$ (1) & $2\times10^{-6}$ (5)$^\dagger$ & $1\times10^{-6}$ (1)$^\dagger$ \\
  \bottomrule
  \end{tabular}
@@ -1800,52 +1823,80 @@ variants and 16 strata, the marker-specific variance took 1.22 to 1.32 times
 as long. The transform took 0.41~s for 500,000 people and 12 covariates.
 
 The \href{https://github.com/bvilhjal/mixmogam/tree/master/benchmarks/results/20261228-rank-normal}{evidence bundle}
-holds the counts per panel and the scripts.
+holds the counts per panel and the scripts. HRATT's counts are in \code{20261229-hratt-defaults}.
 
 \FloatBarrier
 
-\subsection{HRATT with ten folds}
+\subsection{HRATT's defaults in the protocols and now}
 \label{sec:ten-folds}
 
-The protocol ran HRATT with five folds, its default at the time. Ten folds kept more signal
-(Table~\ref{tab:programs-folds}) and are the default since version 2.3.0.dev18. We therefore repeated the HRATT runs of the
-comparison of programs and of the RegMap scans with them, and 375 of the 660 weighted and case-control cases, on the same panels and
-seeds. This was not planned. The claims of Table~\ref{tab:programs-claims} remain judged by five folds.
+The protocols ran HRATT with its defaults at the time, five folds and REML. Ten folds kept more signal
+(Table~\ref{tab:programs-folds}) and HE took half the time at 100{,}000 people, so they became the defaults in versions 2.3.0.dev18 and
+2.3.0.dev19. We then repeated every analysis of HRATT in this paper on the same panels, cases and seeds, and all results outside this
+section are from this second run, except the times on the quiet computer, the peaks of memory and step~2 from a saved fit
+(Section~\ref{sec:scalability}). It was not planned, and we chose the defaults after seeing the first run on the same data. The first run decides
+the prespecified criteria.
 
-On the 125 panels calibration did not move: mean null $\chi^2$ changed by at most 0.004 in any setting
-(Table~\ref{tab:ten-folds}). Quantitative traits gained 0.7--1.7\% of the signal in the six main settings, which gives HRATT 0.95--0.99 times
-the signal of LDAK-KVIK. Case-control traits gained nothing, and in siblings at 2\% prevalence they lost 1.1\% (95\% interval 0.4 to
-1.8). In siblings generalized least squares by family still added 2.3--3.5\% to the signal of the default. Effects kept their slopes of 0.99--1.00 on those of the variant's own chromosome. With residual variance that follows ancestry,
-HRATT rejected 3.2\% and 0.08\% of the rare null variants of the two groups at a nominal 1\%, and 1.0\% of both with the
-marker-specific variance and the trait on ranks, as with five folds.
+\paragraph{The second run against the first.}
+On the 125 panels the mean null $\chi^2$ changed by at most 0.004 in any setting (Table~\ref{tab:ten-folds}). In the six main settings the
+signal rose by 0.4--1.1\%. Case-control traits gained nothing, and in siblings at 2\% prevalence they lost 1.0\% (95\% interval 0.3 to 1.7).
+Every check of the eight claims came out the same.
 
-In the weighted and case-control cases ten folds changed little. We repeated all ten mixed and 15 of the 30 null replicates per setting, and
-818 of 825 fits converged, against 820 with five folds. In the null settings rejection at $10^{-3}$ changed by at most 0.05 times the nominal rate and $\lgc$ by at most
-0.002. $\chi^2$ at the QTL rose by 0.3--0.5\% in unweighted tests of quantitative traits, where Equation~\eqref{M-eq:cost} predicts 0.3\%, and
-stayed the same within 0.3\% in case-control tests. Weighted HRATT under selection on the outcome was 4.6\% low (Monte Carlo SE 2.2), against 5.4\%.
+In the weighted and case-control cases 2,315 of 2,320 fits converged, against 2,314 in the first run. In the null settings rejection at $10^{-3}$
+changed by at most 0.063 times the nominal rate and $\lgc$ by at most 0.002. $\chi^2$ at the QTL rose by 0.3--0.5\% in unweighted tests of quantitative
+traits, where Equation~\eqref{M-eq:cost} predicts 0.3\%, and stayed the same within 0.2\% in case-control tests. Weighted HRATT under selection on the
+outcome was 4.6\% low (Monte Carlo SE 2.2), against 5.4\% (2.1). With a limit of 5\% this is the one prespecified criterion that the first run fails and the second passes.
+
+In the rare-variant study (Section~\ref{sec:rank-normal}) the counts of false associations did not change. Null rejection in one group moved by at most 0.1
+percentage points, and HRATT with both options detected 33.8\% of the targets with 21--40 minor alleles, against 31.2\% in the first run.
 
 In the RegMap panel HRATT found the same six of seven trait--gene pairs, each ranked first. The smallest $p$ near MOT1 was
-$4.2\times10^{-7}$, against $1.1\times10^{-6}$ with five folds and a threshold of $2.4\times10^{-7}$.
+$4.2\times10^{-7}$, against $1.1\times10^{-6}$ in the first run and a threshold of $2.4\times10^{-7}$.
 
-Ten folds took 3--6\% longer at 100,000 people (Section~\ref{sec:cost-results}), where HRATT needs 0.4 times the time of BOLT-style inf.
-In smaller panels the comparison depends on the data. The two took about the same time for 40,000 variants in 8,000 unrelated people, and
-HRATT took 2.8 times as long (2.5--3.3 over five rounds) for 160,000 variants in strong LD in 4,000 people. When strong structure remains after the covariates, HRATT refits
-each of the 22 chromosomes once per fold. With 2,000 undeclared sibling pairs among the 8,000 people this took 3.3 times as long as BOLT-style inf (1.9--3.4),
-and in three populations ($F_{ST}=0.05$) without principal components 23 times (20--25). With the pairs declared and with two components the ratios were
-0.7 and 0.9. These are medians of processor time over two to seven rounds.
+\paragraph{Haseman--Elston regression against REML.}
+Table~\ref{tab:he-against-reml} compares the two with ten folds. With components and pairs given, the mean null $\chi^2$ differed by at most 0.002.
+HE had 0.3--0.9\% less signal than REML for quantitative traits and the same to within 0.2\% for case-control traits. The rare variants of
+the two ancestry groups were rejected as often with either.
+
+Without components HE inflated the tests. In admixed people the mean null $\chi^2$ was 5.8 (95\% interval 2.7 to 8.9), against 0.99 with REML, and for the
+trait without ancestry 1.16 (1.00 to 1.32) against 1.03. The default therefore takes REML where the structure test of step~1 fires. The test also fires
+for siblings that were not declared, where HE was calibrated (1.01 and 1.00) and REML was not (1.07 and 1.05). It cannot tell relatives from ancestry.
+
+The default also takes REML where the moments do not identify the heritability. That happened in 11 of 36 null fits with 60 to 120 unrelated people and 20{,}000
+variants, and in none of 24 with 250 or 500 (not archived).
+
+The RegMap panel is strongly structured, so the default takes REML for all its traits. HE found the
+same six of seven trait--gene pairs there, with very different heritabilities in 84 to 166 accessions, such as 0.35 against 1.00 for \emph{avrRpt2} and 0.86 against
+0.47 for FRI expression.
 
 \begin{table}[htbp]
 \centering\footnotesize
-\caption{HRATT with five folds, as in the protocol, and with ten, the default since version 2.3.0.dev18, on the same 25 panels per row.
-Mean null $\chi^2$ and signal with half-widths of 95\% intervals, and the signal of ten relative to five folds.}
+\caption{HRATT with its defaults in the protocol, five folds and REML, and now, ten folds and HE, on the same 25 panels per row.
+Mean null $\chi^2$, signal, and the signal now relative to the protocol, with half-widths of 95\% intervals.}
 \label{tab:ten-folds}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
- & \multicolumn{2}{c}{Mean null $\chi^2$} & \multicolumn{2}{c}{Signal} & Ten over \\
+ & \multicolumn{2}{c}{Mean null $\chi^2$} & \multicolumn{2}{c}{Signal} & Signal, now \\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Panels and trait & Five & Ten & Five & Ten & five folds \\
+Panels and trait & Protocol & Now & Protocol & Now & over protocol \\
 \midrule
-\tabinput{tables/ten_folds.tex}
+\tabinput{tables/protocol_defaults.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{HRATT with its heritability from REML and from HE, ten folds in both, 25 panels per row. Mean null $\chi^2$ and the signal with HE relative
+to REML, with half-widths of 95\% intervals.}
+\label{tab:he-against-reml}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Mean null $\chi^2$} & Signal, \\
+\cmidrule(lr){2-3}
+Panels and trait & REML & HE & HE over REML \\
+\midrule
+\tabinput{tables/he_against_reml.tex}
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1911,13 +1962,14 @@ approximate LOCO and refitting the group.
 
 The comparison of Section~\ref{sec:program-results} says something about three of the parts.
 \begin{itemize}
- \item \emph{Cross-fitting} removed the 15--19\% shrinkage of effects that in-sample scores cause, and cost
- 0.02--0.04 of the signal, close to what Equation~\eqref{M-eq:cost} predicts. LDAK-KVIK keeps the signal of in-sample scores and rescales all effects
+ \item \emph{Cross-fitting} removed the 13--16\% shrinkage of effects that in-sample scores cause, and cost
+ 0.01--0.03 of the signal, close to what Equation~\eqref{M-eq:cost} predicts except in siblings. LDAK-KVIK keeps the signal of in-sample scores and rescales all effects
  by one factor, and its slopes were 0.99--1.00 as well. Cross-fitting is an alternative to
  that factor and here not a better one.
  \item \emph{The factor per LOCO group} calibrated the tests in siblings, with a mean null $\chi^2$ of 1.00--1.01 against 1.05--1.07
  without the pairs. The generalized least squares option was calibrated too and had more signal.
- \item \emph{HE and REML} gave the same calibration and the same signal to within 0.02.
+ \item \emph{HE and REML} gave the same calibration, and the same signal to within 0.01, with components and pairs given. Without components HE inflated the
+ tests (Table~\ref{tab:he-against-reml}).
 \end{itemize}
 Four parts have no comparison yet: a fitted slope of the score against a fixed offset, dropping a chromosome's share
 against refitting on a grid of structure strengths, a fitted frequency exponent against a fixed one, and the elastic net against
@@ -1932,7 +1984,7 @@ paper's conclusions.
 \paragraph{Do the results hold with more information and in real cohorts?}
 Our simulated samples have $nh^2/M_e$ near one. Biobanks reach three and more, where a
 polygenic score removes more variance and programs that fit different priors
-should separate further. Equation~\eqref{M-eq:cost} predicts that five folds would still cost 2--3\% there. The comparison of Section~\ref{sec:program-design}
+should separate further. Equation~\eqref{M-eq:cost} predicts that ten folds would still cost about 1\% there. The comparison of Section~\ref{sec:program-design}
 can be repeated with 20,000 to 50,000 people on more segments, with Quickdraws
 \citep{loya2025} on a GPU, and with held-out replication as the measure of
 signal in a multi-ancestry cohort. The marker-specific variance and the
@@ -1998,7 +2050,9 @@ README, the software versions and hashes of its records.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Experiments, their archives and what they leave open. All use
+\caption{Experiments, their archives and what they leave open. HRATT's results are in
+\code{20261229-hratt-defaults}, run with the code of 2.3.0.dev19, except its times on the quiet computer, its peaks of memory and
+its step~2 from a saved fit. The rest use
 mixmogam 2.3.0.dev15 or dev16, whose p-values are identical, unless a version is given.}
 \label{tab:evidence}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{.25\textwidth}>{\raggedright\arraybackslash}p{.31\textwidth}>{\raggedright\arraybackslash}X@{}}
@@ -2017,16 +2071,17 @@ One phenotype per Lanczos panel \\
 Weighted and case-control tests
 (Section~\ref{sec:weights-binary-results}) & same, \code{followups/} &
 Independent markers, discrete populations, unrelated people \\
-RegMap controls (Section~\ref{M-sec:atwell-results}) & same, \code{atwell/} & Large effects in 84 to
+RegMap controls (Section~\ref{M-sec:atwell-results}) & same, \code{atwell/}, and \code{20261017-atwell-controls} for the scan of
+$\log_{10}$ values (code of October, same $p$ with 2.3.0.dev19) & Large effects in 84 to
 166 accessions \\
 Time and memory (Section~\ref{sec:cost-results}) & same, \code{cost/} & One workstation, synthetic
 panels \\
 Compressed scores and shared fits (Section~\ref{sec:scalability}) & same, \code{scalability/} & Warm storage, 1,024 variants at 500,000 people \\
 Chromosome exclusion (Section~\ref{sec:dev13-checks}) & \code{20261220-dev13-checks}, run with 2.3.0.dev13 and
 reproduced identically with 2.3.0.dev15 & 384 people per panel \\
-Rare variants (Section~\ref{sec:rank-normal}) & \code{20261228-rank-normal} & Haplotypes from two chromosomes, known
+Rare variants (Section~\ref{sec:rank-normal}) & \code{20261228-rank-normal}, and \code{20261228-marker} for common variants & Haplotypes from two chromosomes, known
 ancestry, a fourfold variance ratio \\
-HRATT with ten folds (Section~\ref{sec:ten-folds}) & \code{20261229-ten-folds}, run with the code of 2.3.0.dev17 and ten folds & The panels and cases above, chosen after five folds were judged on them \\
+HRATT's defaults (Section~\ref{sec:ten-folds}) & \code{20261229-hratt-defaults}, and \code{20261229-ten-folds} for REML with ten folds (code of 2.3.0.dev17) & Chosen after the first run on the same panels \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -2034,7 +2089,7 @@ HRATT with ten folds (Section~\ref{sec:ten-folds}) & \code{20261229-ten-folds}, 
 \code{benchmarks/README.md} gives the command behind each archive, and
 \code{report/README.md} the scripts that draw the figures and tables from
 them. The report scripts read archived records and never fit a model.
-Archives of earlier versions remain in the repository with their original
+Other archives of earlier versions remain in the repository with their original
 source and are listed by \code{benchmarks/index.py}. No number in this report
 rests on them.
 

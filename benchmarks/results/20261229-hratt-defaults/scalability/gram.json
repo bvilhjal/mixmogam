@@ -1,0 +1,299 @@
+[
+  {
+    "task": "gram",
+    "mode": "partial",
+    "rep": 0,
+    "seconds": 0.7848293750430457,
+    "cache": {
+      "cv": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 46,
+        "retained_bytes": 1990144,
+        "disk_bytes": 0,
+        "ram_bytes": 1990144,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 46,
+        "sweep_gram_builds": 10
+      },
+      "loco": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 5,
+        "retained_bytes": 1932800,
+        "disk_bytes": 0,
+        "ram_bytes": 1932800,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 5,
+        "sweep_gram_builds": 215
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "ram",
+    "rep": 0,
+    "seconds": 0.4317879999871366,
+    "cache": {
+      "cv": {
+        "budget_bytes": 100000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 2076672,
+        "disk_bytes": 0,
+        "ram_bytes": 2076672,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      },
+      "loco": {
+        "budget_bytes": 100000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 18554880,
+        "disk_bytes": 0,
+        "ram_bytes": 18554880,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "spill",
+    "rep": 0,
+    "seconds": 0.4359716670005582,
+    "cache": {
+      "cv": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 2076672,
+        "disk_bytes": 86528,
+        "ram_bytes": 1990144,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      },
+      "loco": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 18554880,
+        "disk_bytes": 18554880,
+        "ram_bytes": 0,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "ram",
+    "rep": 1,
+    "seconds": 0.4281277079717256,
+    "cache": {
+      "cv": {
+        "budget_bytes": 100000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 2076672,
+        "disk_bytes": 0,
+        "ram_bytes": 2076672,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      },
+      "loco": {
+        "budget_bytes": 100000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 18554880,
+        "disk_bytes": 0,
+        "ram_bytes": 18554880,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "spill",
+    "rep": 1,
+    "seconds": 0.4773424580343999,
+    "cache": {
+      "cv": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 2076672,
+        "disk_bytes": 86528,
+        "ram_bytes": 1990144,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      },
+      "loco": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 18554880,
+        "disk_bytes": 18554880,
+        "ram_bytes": 0,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "partial",
+    "rep": 1,
+    "seconds": 0.7485087499953806,
+    "cache": {
+      "cv": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 46,
+        "retained_bytes": 1990144,
+        "disk_bytes": 0,
+        "ram_bytes": 1990144,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 46,
+        "sweep_gram_builds": 10
+      },
+      "loco": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 5,
+        "retained_bytes": 1932800,
+        "disk_bytes": 0,
+        "ram_bytes": 1932800,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 5,
+        "sweep_gram_builds": 215
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "spill",
+    "rep": 2,
+    "seconds": 0.4483845829963684,
+    "cache": {
+      "cv": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 2076672,
+        "disk_bytes": 86528,
+        "ram_bytes": 1990144,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      },
+      "loco": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 18554880,
+        "disk_bytes": 18554880,
+        "ram_bytes": 0,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "partial",
+    "rep": 2,
+    "seconds": 0.7764529590494931,
+    "cache": {
+      "cv": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 46,
+        "retained_bytes": 1990144,
+        "disk_bytes": 0,
+        "ram_bytes": 1990144,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 46,
+        "sweep_gram_builds": 10
+      },
+      "loco": {
+        "budget_bytes": 2000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 5,
+        "retained_bytes": 1932800,
+        "disk_bytes": 0,
+        "ram_bytes": 1932800,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 5,
+        "sweep_gram_builds": 215
+      }
+    },
+    "iterations": 5
+  },
+  {
+    "task": "gram",
+    "mode": "ram",
+    "rep": 2,
+    "seconds": 0.4205503749544732,
+    "cache": {
+      "cv": {
+        "budget_bytes": 100000000.0,
+        "required_bytes": 2076672,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 2076672,
+        "disk_bytes": 0,
+        "ram_bytes": 2076672,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      },
+      "loco": {
+        "budget_bytes": 100000000.0,
+        "required_bytes": 18554880,
+        "total_blocks": 48,
+        "cached_blocks": 48,
+        "retained_bytes": 18554880,
+        "disk_bytes": 0,
+        "ram_bytes": 18554880,
+        "joint_required_bytes": 20631552,
+        "cached_blocks_before_sweeps": 48,
+        "sweep_gram_builds": 0
+      }
+    },
+    "iterations": 5
+  }
+]

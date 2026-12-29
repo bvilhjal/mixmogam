@@ -242,7 +242,7 @@ def arms(p, traits, x, pcs, gt, d, tools, index, explore=False):
                 own(t, "HRATT, both options", design_matrix=np.column_stack([X["pcs"], p["ancestry"]]), **hratt,
                     transform="rank-normal", denominator="marker", variance_groups=p["ancestry"])
                 continue
-            own(t, "HRATT-HE", **hratt, **pairs, heritability_method="he")
+            own(t, "HRATT-REML", **hratt, **pairs, heritability_method="reml")
             own(t, "BOLT-style mixture", method="bolt")
             if pairs:
                 own(t, "HRATT, no pairs", **hratt)

@@ -92,8 +92,8 @@ Use enough components to span the ancestry structure, K - 1 for K discrete
 populations. In one simulated replicate of four populations with
 population-specific environments (1,000 x 10,000), two components left 58% of
 the environment in the trait and three left 0.3%. With three, every method
-converged and they agreed. With two, BOLT-style mixture (mixmogam), HRATT-HE and
-HRATT-REML hit their iteration caps and returned the statistics of failed
+converged and they agreed. With two, BOLT-style mixture (mixmogam) and HRATT, with
+HE or REML, hit their iteration caps and returned the statistics of failed
 fits, while the exact path and BOLT-style inf (mixmogam) converged
 ([archive](../benchmarks/results/20261025T201718Z-kvik-covariates-small/README.md)).
 `principal_components(..., return_info=True)` reports the
@@ -277,10 +277,11 @@ there were none. In 11.6 million nearly null tests of gene expression in
 
 Ranks also change which associations stand out. In HRATT scans of the bundled
 *Arabidopsis* panel, the smallest p-value near a known gene went from
-2 × 10⁻⁸ to 2 × 10⁻¹¹ for FRI expression and from 1 × 10⁻⁶ to 1 × 10⁻⁸ for
+1 × 10⁻⁸ to 9 × 10⁻¹² for FRI expression and from 4 × 10⁻⁷ to 2 × 10⁻⁸ for
 molybdenum (MOT1). For sodium (HKT1), where carriers have five of the ten
-highest values, it went from 5 × 10⁻⁹ to 5 × 10⁻⁷.
-[Simulations, real traits and power](../benchmarks/results/20261228-rank-normal/README.md)
+highest values, it went from 6 × 10⁻⁹ to 4 × 10⁻⁷.
+The archives have the [simulations and real traits](../benchmarks/results/20261228-rank-normal/README.md) and HRATT's present results on
+[rare variants](../benchmarks/results/20261229-hratt-defaults/README.md#rare-variants) and [*Arabidopsis*](../benchmarks/results/20261229-hratt-defaults/README.md#regmap).
 
 Effects are in SD units of the transformed trait. If you need raw units,
 fit the raw trait as well and take only the effect from it. The transform
@@ -355,10 +356,10 @@ Choose exactly one source. Each stratum needs at least two people.
 
 The marker variance does not limit extreme trait values, hence the
 [transform](#extreme-trait-values) in the example. In two groups whose
-trait variance differed fourfold, HRATT with both options found 31% of the
+trait variance differed fourfold, HRATT with both options found 34% of the
 true effects at 21 to 40 minor alleles at p < 5 × 10⁻⁸. It found 23% with the
-transform alone and 7% with neither
-([results](../benchmarks/results/20261228-rank-normal/README.md)).
+transform alone and 8% with neither
+([results](../benchmarks/results/20261229-hratt-defaults/README.md#rare-variants)).
 
 Both routes assume unrelated samples unless you supply pairs as above.
 `bolt-inf` keeps the effects of its constant calibration, and HRATT reports
@@ -389,7 +390,7 @@ result.extra["offset_slope"]   # each LOCO group's fitted score coefficient
 Without `trait="binary"`, a 0/1 (or other two-valued) phenotype is fitted as a
 Gaussian trait, and HRATT warns; use `trait="binary"` for case-control data, or
 filter `UserWarning` to silence the warning. Weights must be finite and positive (drop samples with zero weight) and
-are rescaled to mean one. With weights, `heritability_method="auto"` fits
+are rescaled to mean one. With weights HRATT always fits
 heritability by HE; REML is unavailable because the weights define no
 likelihood. Binary `beta` is a one-step log-odds approximation per counted
 allele, conditional on the polygenic score, and can be poor for large effects
@@ -401,11 +402,11 @@ use the called samples for that marker. Distinct missingness patterns
 can require separate logistic fits. An unavailable called-sample null
 gives missing results and sets `extra["null_converged"]` to false.
 
-In simulated samples of 5,000 people unweighted quantitative effects were within 2% of the
-target without selection on the outcome. Weighted effects were 5.4% low (Monte Carlo SE 2.1%)
-under selection on the outcome, where weighted least squares was 4.0% low (SE 2.9%), and 7.4% low (SE 2.8%) at
+In simulated samples of 5,000 people unweighted quantitative effects were within about 1% of the
+target without selection on the outcome. Weighted effects were 4.6% low (Monte Carlo SE 2.2%)
+under selection on the outcome, where weighted least squares was 4.0% low (SE 2.9%), and 7.8% low (SE 3.1%) at
 F_ST 0.05 without principal components. Binary effects were within about 3% (SE 4–9%)
-([suite](../benchmarks/results/20261228-benchmark-suite/README.md)). A one-step log odds ratio approaches
+([simulations](../benchmarks/results/20261229-hratt-defaults/README.md#weighted-and-case-control-tests)). A one-step log odds ratio approaches
 e^beta - 1 for a rare risk allele and a rare outcome, so it overstates larger effects. For a 5% allele at
 5% prevalence it was 18% above the fitted logistic effect at odds ratio 1.5 and 31% above at 2
 (review simulations of 16 November, not archived in this repo).
@@ -621,12 +622,12 @@ binary scans warn when any is flagged. Confirm such hits in an unrelated
 subset, or by gene-dropping through the pedigree.
 
 HRATT's LOCO predictors are trained on the other folds (`loco_folds=10`), while
-variance components and model selection use the whole trait. In the suite the slope of
-estimated on true effects was 0.99-1.00 with ten folds and with five, the default before 2.3.0.dev18, and 0.81-0.85
-with the in-sample scores of `loco_folds=1`. Ten folds had 1-3% less signal than in-sample scores and five folds 2-4% less.
-With 100,000 people ten folds took 3-6% longer than five. If strong structure remains after the covariates, HRATT refits
-every fold for each LOCO group. Ten folds then took 1.2-1.6 times as long as five, and HRATT 2-25 times as long as `bolt-inf`
-([timings](../benchmarks/results/20261229-ten-folds/README.md#time-and-memory)). Principal components and `relatedness=` avoid this.
+variance components and model selection use the whole trait. In [simulations](../benchmarks/results/20261229-hratt-defaults/README.md)
+the slope of estimated effects on those of the variant's own chromosome was 0.99-1.00 with ten folds and with five, and 0.84-0.87
+with the in-sample scores of `loco_folds=1`. Ten folds had 1-3% less signal than in-sample scores and five folds 2-5% less.
+With 100,000 people ten folds took 3-6% longer than five. If strong structure remains after the covariates, HRATT takes REML and refits
+every fold for each LOCO group. It then took 4 to 20 times as long as `bolt-inf`
+([timings](../benchmarks/results/20261229-hratt-defaults/README.md#time-and-memory)). Principal components and `relatedness=` avoid this.
 In-sample scores also separated cases from controls in some rare-outcome fits. With relatives
 `loco_folds=1` warns, since effects were about 0.2 of the truth in simulated sibships. With relatives, the folds
 keep families whole (`crossfit_folds` above).
@@ -660,11 +661,8 @@ VECLIB_MAXIMUM_THREADS=1 NUMBA_NUM_THREADS=8 python analysis.py
 In that script, after loading and aligning `y` and `gt`:
 
 ```python
-result = gwas(
-    y, gt, method="hratt", heritability_method="he",
-    n_threads=4, random_state=0,
-)
-print(result.extra["he_variance"])
+result = gwas(y, gt, method="hratt", n_threads=4, random_state=0)
+print(result.extra["heritability_method"], result.extra["h2"])
 print(result.extra["cv_converged"], result.extra["loco_converged"])
 ```
 
@@ -673,7 +671,7 @@ print(result.extra["cv_converged"], result.extra["loco_converged"])
 fits. A block takes about 360 KB plus 13 KB per covariate column (the
 intercept counts), so 2 GB hold about 680,000 variants with an intercept
 only and about 500,000 with ten principal components. By default each sweep
-rebuilds blocks that exceed the RAM budget. A fit that could keep 61% of its blocks took
+rebuilds blocks that exceed the RAM budget. A REML fit that could keep 61% of its blocks took
 1.7-2.0 times as long as one that kept them all ([timings](../benchmarks/results/20261229-ten-folds/README.md#time-and-memory)). Set `gram_cache_dir` to an
 existing writable scratch directory to compute the overflow blocks once and
 read them from temporary files for the rest of the fit. Both modes use the
@@ -694,19 +692,19 @@ avoid repeated Gram products; they do not remove the genotype passes
 required by the model.
 
 Pass aligned covariates as `X=X`, including ancestry PCs under population or
-environmental confounding; the intercept is added internally. REML (HE with
-sampling weights) and one thread are the defaults. `random_state` (default 0)
+environmental confounding; the intercept is added internally. One thread is the default. `random_state` (default 0)
 fixes the trace probes, the hold-out and the fold assignment. The same seed
 and thread setup reproduce p-values exactly; other seeds change them, more so
 at small n, so report the seed. `exact` is deterministic and takes none.
-`heritability_method="he"` switches to projected single-component randomized
-HE (one variance component, not a partitioned fit); it requires the default
-`alpha_method="he"`. Inspect its boundary and precision diagnostics and the
+Heritability comes from projected single-component randomized
+HE (one variance component, not a partitioned fit), or from REML when strong structure remains after the covariates or HE cannot
+identify it. `heritability_method="reml"` or `"he"` fixes the choice; `"he"` requires the default
+`alpha_method="he"` and warns under strong structure. Inspect the boundary and precision diagnostics in `result.extra["he_variance"]` and the
 CV/LOCO convergence flags before interpreting a fit; trace-probe uncertainty
 is not a confidence interval for heritability.
 
-Two settings trade accuracy for time. `slq_tol` (default 1e-6) stops the
-Lanczos REML once h2 has converged, after 8 to 24 passes over the genotypes;
+Two settings trade accuracy for time. Where HRATT takes REML, `slq_tol` (default 1e-6) stops the
+Lanczos iterations once h2 has converged, after 8 to 24 passes over the genotypes;
 `slq_tol=0` always runs 24, and the default moved log10 p by at most 4e-5 in
 tests. `cv_tol` (default `vb_tol`) loosens the tolerance of HRATT's hold-out
 grid fit alone; `cv_tol=1e-4` halves that fit's sweeps but can change the
@@ -786,7 +784,7 @@ from mixmogam.io.bgen import iter_bgen_dosages
 from mixmogam.steps import HrattStep1, hratt_step1, hratt_step2
 
 hm3 = Genotypes.load_plink("hm3", mmap=True).filter_samples(keep)  # stays mapped
-step1 = hratt_step1(y, hm3, X, heritability_method="he", n_threads=4)
+step1 = hratt_step1(y, hm3, X, n_threads=4)
 step1.save("height.npz")  # arrays and JSON, no pickles
 
 step1 = HrattStep1.load("height.npz")

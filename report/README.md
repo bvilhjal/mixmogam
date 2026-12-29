@@ -1,7 +1,7 @@
 # Research report
 
 The report is a [paper](mixmogam_report.pdf) of 21 pages and a
-[supplement](mixmogam_supplement.pdf) of 39 pages, built from
+[supplement](mixmogam_supplement.pdf) of 41 pages, built from
 [mixmogam_report.tex](mixmogam_report.tex) and
 [mixmogam_supplement.tex](mixmogam_supplement.tex). The
 [design notes](../docs/design.md) describe the methods as implemented and the
@@ -18,7 +18,8 @@ HRATT (S5), open questions (S6) and the evidence table (S7).
 **Table 1. Evidence for the displays.** The archives are directories under
 `benchmarks/results/`. The first is the
 [benchmark suite](../benchmarks/results/20261228-benchmark-suite/README.md) of
-28 December 2026, `20261228-benchmark-suite`.
+28 December 2026, `20261228-benchmark-suite`. HRATT's results come from the repeat of its runs with the present defaults,
+[`20261229-hratt-defaults`](../benchmarks/results/20261229-hratt-defaults/README.md), which has the same folders.
 
 | Display | Shows | Archive |
 |---|---|---|
@@ -28,18 +29,18 @@ HRATT (S5), open questions (S6) and the evidence table (S7).
 | Figure 4, Table S9, Section S4.8 | Rare variants when variance follows ancestry, and heavy tails | Suite, `programs/`, and [`20261228-rank-normal`](../benchmarks/results/20261228-rank-normal/README.md) |
 | Figure 5, Tables S10, S13 and S14 | Weighted and case-control tests | Suite, `followups/` and `programs/` |
 | Figure 6, Tables S1 and S8 | What one constant does to variants that follow structure | Suite, `geometry/` and `programs/` |
-| Table 2 | Known genes on the RegMap panel | Suite, `atwell/` |
-| Figure 7, Section S4.6 | Time and memory from 1,000 to 100,000 people | Suite, `cost/` |
+| Table 2, Section 3.6 | Known genes on the RegMap panel | Suite, `atwell/`, and [`20261017-atwell-controls`](../benchmarks/results/20261017-atwell-controls/README.md) for the scan of log₁₀ values |
+| Figure 7, Section S4.6 | Time and memory from 1,000 to 100,000 people | `20261229-hratt-defaults`, `cost/`. The peaks of memory and the exact scan are from the suite, `cost/` |
 | Figure S1 | The four tests of the package | Schematic |
 | Figure S2, Table S7 | Predicted and observed cost of cross-fitting | Suite, `programs/` |
-| Section S4.9, Table S19 | HRATT with ten folds, the default since 2.3.0.dev18 | [`20261229-ten-folds`](../benchmarks/results/20261229-ten-folds/README.md) |
+| Section S4.9, Tables S19 and S20 | HRATT's defaults in the protocols and now, HE against REML | Suite, `20261229-hratt-defaults`, and [`20261229-ten-folds`](../benchmarks/results/20261229-ten-folds/README.md) for REML with ten folds |
 | Section S4.2 | The exact scan against GCTA | Suite, `anchor/` |
 | Section S4.3 | Accuracy of the variance estimators | Suite, `estimators/` |
 | Section S4.5 | Compressed scores, shared fits and disk-backed products | Suite, `scalability/` |
 | Section S4.7 | How much variance a chromosome carries, sparse case-control tests, working memory | [`20261220-dev13-checks`](../benchmarks/results/20261220-dev13-checks/README.md) |
 
 [benchmarks/README.md](../benchmarks/README.md) gives the command behind each
-archive. Archives from earlier versions stay in the repository with their
+archive. Other archives from earlier versions stay in the repository with their
 sources, and no number in the report rests on them.
 
 ## Rebuild the paper and the supplement

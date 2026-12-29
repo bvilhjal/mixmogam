@@ -189,6 +189,6 @@ def test_two_step_methods_pass_slq_tol(monkeypatch):
     kwargs = dict(alphas=(-1.0, 0.0), grid=[(0.0, 1.0)], he_probes=3, n_calibration=8,
                   loco_folds=1, vb_max_iter=300, random_state=7, block=64)
     twostep.hratt(y, gt, alpha_method="reml", slq_tol=0, **kwargs)
-    twostep.hratt(y, gt, **kwargs)
+    twostep.hratt(y, gt, heritability_method="reml", **kwargs)
     twostep.bolt_inf(y, gt, n_calibration=8, random_state=2, block=64, slq_tol=0)
     assert seen == [0, 0, 1e-6, 0]

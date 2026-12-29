@@ -350,7 +350,7 @@ def test_covariate_reparametrisation_leaves_binary_results_unchanged(binary_prob
     second = twostep.hratt(y, gt, X @ np.array([[2.0, 0.5], [-1.0, 1.5]]) + 3.0, trait="binary",
                            **BINARY)
     np.testing.assert_allclose(second.p, first.p, rtol=1e-5)
-    np.testing.assert_allclose(second.beta, first.beta, rtol=1e-5, atol=1e-10)
+    np.testing.assert_allclose(second.beta, first.beta, rtol=1e-5, atol=1e-7 * np.abs(first.beta).max())
 
 
 def test_one_step_log_odds_ratios_track_the_logistic_mle(binary_problem):
@@ -379,7 +379,7 @@ def test_intercept_only_binary_step_one_is_the_quantitative_one(binary_problem):
     assert binary.extra["alpha"] == linear.extra["alpha"]
     np.testing.assert_allclose(binary.extra["alpha_scores"], linear.extra["alpha_scores"], rtol=1e-8)
     assert binary.extra["h2"] == pytest.approx(linear.extra["h2"], rel=1e-8)
-    assert binary.extra["heritability_method"] == "reml"
+    assert binary.extra["heritability_method"] == linear.extra["heritability_method"] == "he"
 
 
 def test_binary_score_uncertainty_is_independent_of_tail_rule_and_survives_export(binary_problem, tmp_path):

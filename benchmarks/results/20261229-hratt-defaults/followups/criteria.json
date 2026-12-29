@@ -1,0 +1,2921 @@
+{
+  "F1": {
+    "cells": [
+      {
+        "relative_bias": -0.0064402744542822795,
+        "replicates": 10,
+        "mcse": 0.006332059895909957,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "pass": true
+      },
+      {
+        "relative_bias": 0.008338125018353659,
+        "replicates": 10,
+        "mcse": 0.007503620707032564,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt",
+        "pass": true
+      },
+      {
+        "relative_bias": -0.004571187580703651,
+        "replicates": 10,
+        "mcse": 0.009828415972636229,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt",
+        "pass": true
+      },
+      {
+        "relative_bias": -0.008873896210887341,
+        "replicates": 8,
+        "mcse": 0.02341916778112052,
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "pass": true
+      },
+      {
+        "relative_bias": -0.006440274454282491,
+        "replicates": 10,
+        "mcse": 0.006332059895909933,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "pass": true
+      },
+      {
+        "relative_bias": 0.0026353885055702907,
+        "replicates": 10,
+        "mcse": 0.007626148205565994,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-w",
+        "pass": true
+      },
+      {
+        "relative_bias": -0.010954991724499551,
+        "replicates": 10,
+        "mcse": 0.01524845314875482,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-w",
+        "pass": true
+      },
+      {
+        "relative_bias": -0.04626740149493923,
+        "replicates": 10,
+        "mcse": 0.02152294057556403,
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-w",
+        "pass": true
+      },
+      {
+        "relative_bias": -0.001335471139154476,
+        "replicates": 10,
+        "mcse": 0.009165546307780137,
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "pass": true
+      }
+    ],
+    "pass": false,
+    "all_methods": [
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": -0.0064402744542822795,
+        "replicates": 10,
+        "mcse": 0.006332059895909957
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": -0.006443458670798219,
+        "replicates": 10,
+        "mcse": 0.0063303613429602406
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.32274431640694046,
+        "replicates": 10,
+        "mcse": 0.006763518663389253
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.3227470166886278,
+        "replicates": 10,
+        "mcse": 0.006756548111181076
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.006440274454282491,
+        "replicates": 10,
+        "mcse": 0.006332059895909933
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.0064434586707984185,
+        "replicates": 10,
+        "mcse": 0.006330361342960191
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.00777491839602612,
+        "replicates": 10,
+        "mcse": 0.007092146399859298
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.007778606283905487,
+        "replicates": 10,
+        "mcse": 0.007095153459189579
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": 0.008338125018353659,
+        "replicates": 10,
+        "mcse": 0.007503620707032564
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": 0.008337431561583675,
+        "replicates": 10,
+        "mcse": 0.007488830967114676
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.3435455288305308,
+        "replicates": 10,
+        "mcse": 0.013548893304860879
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.3435457481725013,
+        "replicates": 10,
+        "mcse": 0.013545067451041039
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": 0.0026353885055702907,
+        "replicates": 10,
+        "mcse": 0.007626148205565994
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": 0.0026356701908656797,
+        "replicates": 10,
+        "mcse": 0.00761184531452203
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": 0.00045225029996482925,
+        "replicates": 10,
+        "mcse": 0.010426245275094136
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": 0.00045245925389985063,
+        "replicates": 10,
+        "mcse": 0.010412628870899769
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-he",
+        "estimand": "population_slopes",
+        "relative_bias": 0.008338125018353659,
+        "replicates": 10,
+        "mcse": 0.007503620707032564
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-he",
+        "estimand": "within_slopes",
+        "relative_bias": 0.008337431561583675,
+        "replicates": 10,
+        "mcse": 0.007488830967114676
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": -0.004571187580703651,
+        "replicates": 10,
+        "mcse": 0.009828415972636229
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": -0.004575881858631425,
+        "replicates": 10,
+        "mcse": 0.009823082722395422
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.3280194486134739,
+        "replicates": 10,
+        "mcse": 0.024942728869399945
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.328022843360434,
+        "replicates": 10,
+        "mcse": 0.02494071439191923
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.010954991724499551,
+        "replicates": 10,
+        "mcse": 0.01524845314875482
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.010959214418000263,
+        "replicates": 10,
+        "mcse": 0.015241809267910326
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.012694781174650371,
+        "replicates": 10,
+        "mcse": 0.012862111914818973
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.012697946417469708,
+        "replicates": 10,
+        "mcse": 0.012858128379764553
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-he",
+        "estimand": "population_slopes",
+        "relative_bias": -0.004571187580703651,
+        "replicates": 10,
+        "mcse": 0.009828415972636229
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-he",
+        "estimand": "within_slopes",
+        "relative_bias": -0.004575881858631425,
+        "replicates": 10,
+        "mcse": 0.009823082722395422
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": -0.08023373349204363,
+        "replicates": 10,
+        "mcse": 0.01123745736901708
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": -0.08023101193934597,
+        "replicates": 10,
+        "mcse": 0.011258187174768702
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.36182828777075055,
+        "replicates": 10,
+        "mcse": 0.01967066439073442
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.3618249606119745,
+        "replicates": 10,
+        "mcse": 0.019680097297646908
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.04626740149493923,
+        "replicates": 10,
+        "mcse": 0.02152294057556403
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.04626614450605069,
+        "replicates": 10,
+        "mcse": 0.02153099174927166
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.04038930142077686,
+        "replicates": 10,
+        "mcse": 0.029470207193980358
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.0403918172549856,
+        "replicates": 10,
+        "mcse": 0.02947274322031388
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-he",
+        "estimand": "population_slopes",
+        "relative_bias": -0.08023373349204363,
+        "replicates": 10,
+        "mcse": 0.01123745736901708
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-he",
+        "estimand": "within_slopes",
+        "relative_bias": -0.08023101193934597,
+        "replicates": 10,
+        "mcse": 0.011258187174768702
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "estimand": "population_slopes",
+        "relative_bias": 1.3494398794571902,
+        "replicates": 10,
+        "mcse": 0.18340527991836472
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "estimand": "population_log_or",
+        "relative_bias": 0.009141036804448777,
+        "replicates": 10,
+        "mcse": 0.08967528892021252
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-insample",
+        "estimand": "population_slopes",
+        "relative_bias": 1.0032838921853817,
+        "replicates": 10,
+        "mcse": 0.1149136084519039
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-insample",
+        "estimand": "population_log_or",
+        "relative_bias": -0.14055963010205227,
+        "replicates": 10,
+        "mcse": 0.05786892644044591
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "estimand": "population_slopes",
+        "relative_bias": 1.3494398794571898,
+        "replicates": 10,
+        "mcse": 0.18340527991836447
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "estimand": "population_log_or",
+        "relative_bias": 0.009141036804448577,
+        "replicates": 10,
+        "mcse": 0.08967528892021238
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "logistic",
+        "estimand": "population_slopes",
+        "relative_bias": 1.267884972065301,
+        "replicates": 10,
+        "mcse": 0.1811855657190424
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "logistic",
+        "estimand": "population_log_or",
+        "relative_bias": -0.025745121743825917,
+        "replicates": 10,
+        "mcse": 0.08836375908540489
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "estimand": "population_slopes",
+        "relative_bias": 1.2676403886450176,
+        "replicates": 10,
+        "mcse": 0.07675314580865503
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "estimand": "population_log_or",
+        "relative_bias": -0.02834741142082755,
+        "replicates": 10,
+        "mcse": 0.04388335020775709
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin-insample",
+        "estimand": "population_slopes",
+        "relative_bias": 0.9275464541420553,
+        "replicates": 10,
+        "mcse": 0.03732180954466738
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin-insample",
+        "estimand": "population_log_or",
+        "relative_bias": -0.17516069546770788,
+        "replicates": 10,
+        "mcse": 0.025037218749855678
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "estimand": "population_slopes",
+        "relative_bias": 1.363423237072775,
+        "replicates": 10,
+        "mcse": 0.19423388688951423
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "estimand": "population_log_or",
+        "relative_bias": 0.015011763564423686,
+        "replicates": 10,
+        "mcse": 0.09460020698388116
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "logistic-w",
+        "estimand": "population_slopes",
+        "relative_bias": 1.3012330996715755,
+        "replicates": 10,
+        "mcse": 0.18433637342741688
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "logistic-w",
+        "estimand": "population_log_or",
+        "relative_bias": -0.01119637939632474,
+        "replicates": 10,
+        "mcse": 0.09052642122687098
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": 0.0014729313990945348,
+        "replicates": 10,
+        "mcse": 0.02647272171729899
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": -0.010231884426348314,
+        "replicates": 10,
+        "mcse": 0.011766588591252087
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.3239490087350171,
+        "replicates": 10,
+        "mcse": 0.029739203703870367
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.3327292608689553,
+        "replicates": 10,
+        "mcse": 0.0221020971963066
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": 0.0014729313990946348,
+        "replicates": 10,
+        "mcse": 0.026472721717299013
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.010231884426348214,
+        "replicates": 10,
+        "mcse": 0.0117665885912521
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": 0.008640029846106612,
+        "replicates": 10,
+        "mcse": 0.026666918438771146
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.0034826784560085477,
+        "replicates": 10,
+        "mcse": 0.012735153345558308
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": 0.006849631862863392,
+        "replicates": 10,
+        "mcse": 0.01962185989409246
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": -0.005069087601450739,
+        "replicates": 10,
+        "mcse": 0.006990327543541409
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.3096666974903517,
+        "replicates": 10,
+        "mcse": 0.02018838069226208
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.31835272056624453,
+        "replicates": 10,
+        "mcse": 0.013203748463135895
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": 0.010955563732281048,
+        "replicates": 10,
+        "mcse": 0.021564926003954103
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.001335471139154476,
+        "replicates": 10,
+        "mcse": 0.009165546307780137
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": 0.012658663191508612,
+        "replicates": 10,
+        "mcse": 0.021209378377696046
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.00040660993050792846,
+        "replicates": 10,
+        "mcse": 0.011426611816944635
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w-pooled",
+        "estimand": "population_slopes",
+        "relative_bias": 0.010955563732281048,
+        "replicates": 10,
+        "mcse": 0.021564926003954103
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w-pooled",
+        "estimand": "within_slopes",
+        "relative_bias": -0.001335471139154476,
+        "replicates": 10,
+        "mcse": 0.009165546307780137
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "population_slopes",
+        "relative_bias": -0.2718713892568343,
+        "replicates": 10,
+        "mcse": 0.025648990452003712
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "estimand": "within_slopes",
+        "relative_bias": -0.27978691182473636,
+        "replicates": 10,
+        "mcse": 0.021320075150065565
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.05621296459845875,
+        "replicates": 7,
+        "mcse": 0.028451853186050317
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.07770860489223727,
+        "replicates": 7,
+        "mcse": 0.031248072474196992
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "population_slopes",
+        "relative_bias": -0.0074437511902409,
+        "replicates": 10,
+        "mcse": 0.015836886721707907
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "wls-w",
+        "estimand": "within_slopes",
+        "relative_bias": -0.0349136641649473,
+        "replicates": 10,
+        "mcse": 0.022979035298052387
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "population_slopes",
+        "relative_bias": -0.0019359838806796426,
+        "replicates": 8,
+        "mcse": 0.02830427683043029
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "estimand": "within_slopes",
+        "relative_bias": -0.008873896210887341,
+        "replicates": 8,
+        "mcse": 0.02341916778112052
+      }
+    ],
+    "observed_pass": true
+  },
+  "F2": {
+    "cells": [
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.0105320381244447,
+        "mcse": 0.00379018015639627,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.2172959615522927,
+        "mcse": 0.024634884915621894,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.0121291632726979,
+        "mcse": 0.00479873008267577,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.2045535336262085,
+        "mcse": 0.023054167716948307,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.010236538637995,
+        "mcse": 0.0035624072261348696,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.2403092753684206,
+        "mcse": 0.033659913624405305,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.007775263694524,
+        "mcse": 0.0034504237211264587,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.2810167790658238,
+        "mcse": 0.03299808399354028,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "ratio": "hratt-bin/logistic",
+        "mean": 1.0347633237562306,
+        "mcse": 0.010292886542380886,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "ratio": "hratt-bin/hratt-bin-insample",
+        "mean": 0.9946482698000979,
+        "mcse": 0.0060720388901747465,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "ratio": "hratt-bin/hratt-bin-insample",
+        "mean": 0.9965978949500082,
+        "mcse": 0.0011897070489360758,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.0130771846334308,
+        "mcse": 0.003059687147007424,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.1982219857655558,
+        "mcse": 0.016356718789213676,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.0083863212619635,
+        "mcse": 0.003807670962347095,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.1969061780488126,
+        "mcse": 0.018676878609988217,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "ratio": "hratt/hratt-insample",
+        "mean": 1.0054963717624197,
+        "mcse": 0.0029987480461405535,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "ratio": "hratt-w/wls-w",
+        "mean": 1.1217523616045988,
+        "mcse": 0.03347693250205678,
+        "judged": false,
+        "pass": true
+      }
+    ],
+    "pass": false,
+    "observed_pass": true
+  },
+  "F3": {
+    "cells": [
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 1.0018849241764753,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9798240001607915,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.7369616411465784,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.0019098704603382,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.951350482207401,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.7202125129387016,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 0.9925706495163905,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.0316011588766265,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9713127794617586,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.0019572767885727,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9863848743154757,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.8038450588649038,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 1.0074255881728111,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.966633552068378,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9381538806902802,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.9942468138399417,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9297775067555455,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.7706264019955873,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 0.9991204328571093,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.0002647266780824,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.0890654478069572,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.0063295236809227,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9885363295478535,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.0052911825910373,
+            "pass": true
+          }
+        },
+        "pass": true
+      }
+    ],
+    "pass": false,
+    "observed_pass": true
+  },
+  "F4": {
+    "cells": [
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.01,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.0111176964588569,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.0300541322756993,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.138921642191017,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.5259138171293816,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0149801693643479,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.5694608210955087,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9714331653982207,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.01,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.0111176964224038,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.0300541322756993,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.138921642191017,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.5259138171293816,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0149801693643479,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.5694608210955087,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9714331653982207,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.0022025468149087,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.976439830035825,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.8541754945424884,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.8642246180076943,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9111205275119877,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.7034386425644024,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9379181900858699,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.0022025468194098,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.976439830035825,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.8541754945424884,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.8642246180076943,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9111205275119877,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.7034386425644024,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9379181900858699,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.2,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 0.9949131188855167,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9949365434832493,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9379873137215818,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9882366340995238,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9949365434832493,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.9379873137215818,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.904487766802954,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.2,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 0.9949131188890283,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9949365434832493,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9379873137215818,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9882366340995238,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9949365434832493,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.9379873137215818,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.904487766802954,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.008138183143033,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.0233408813795506,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.8541797864215561,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9781195985689977,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0116168450953333,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.7704366701057174,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9044256562110594,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.0054817509224578,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.004917395790066,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.071911888842737,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9948682218321654,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0082671204426996,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.6699449305267107,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 1.1724036284217438,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.0067566580053866,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.0302698301813777,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.038646007662527,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9046271679641366,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0755011885795847,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.8376177481149413,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9716365878133318,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.008391290748374,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.082202130564504,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.954884232851033,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9582347038434927,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0486974206399065,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 1.0051412977379295,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.8711224580395389,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.0041919965910948,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9833797102129093,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9213949584618399,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.8677865245149693,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.0252612992339019,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.7706212379862662,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 1.0051581365038256,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.0030122288037517,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9833797102129093,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9884055008954283,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9079928499751223,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9984570822604666,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.7706212379862662,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.9716528652870313,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S5-1:1",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.0005044845588182,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9451510733497561,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9384478742479847,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9350962746970992,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9518542724515275,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 1.1060278517922677,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 0.7373519011948453,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S5-1:1",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.0040042528808502,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9350962746970992,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 0.9049318787391283,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9384478742479849,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9216898764935565,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.8043838922125585,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 1.0725118562834113,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin",
+        "lambda": 1.0008270986562406,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 1.00488205196915,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.122118291365551,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9479387356908983,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 0.9948332314494587,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.9713859835701784,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 1.2393545307619518,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "null",
+          "binary",
+          0.05,
+          "S5-1:4",
+          "c"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 1.0020807051055656,
+        "lambda_pass": true,
+        "rates": {
+          "two_0.001": {
+            "ratio": 0.9948332314494587,
+            "pass": true
+          },
+          "two_0.0001": {
+            "ratio": 1.0718741887670935,
+            "pass": true
+          }
+        },
+        "doubled_tails": {
+          "up_0.001": {
+            "ratio": 0.9914836246095614,
+            "pass": true
+          },
+          "down_0.001": {
+            "ratio": 1.021630086168636,
+            "pass": true
+          },
+          "up_0.0001": {
+            "ratio": 0.9043938467722351,
+            "pass": true
+          },
+          "down_0.0001": {
+            "ratio": 1.105370257166065,
+            "pass": true
+          }
+        },
+        "pass": true
+      }
+    ],
+    "pass": false,
+    "observed_pass": true
+  },
+  "F5": {
+    "cells": [
+      {
+        "cell": [
+          0.05,
+          "null",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.002012076867117,
+        "low_maf_rate_1e-3": 0.8691606464510125,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "null",
+          "quantitative",
+          null,
+          "S1",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.005196954850031,
+        "low_maf_rate_1e-3": 1.1047519678394426,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "null",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.988565731660797,
+        "low_maf_rate_1e-3": 0.8241657929466013,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "null",
+          "binary",
+          0.05,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 0.9999058232759755,
+        "low_maf_rate_1e-3": 0.9918555367523377,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "null",
+          "binary",
+          0.05,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-bin-w",
+        "lambda": 0.9841218444767846,
+        "low_maf_rate_1e-3": 0.9712895173839936,
+        "pass": true
+      }
+    ],
+    "pass": false,
+    "observed_pass": true
+  },
+  "F6": {
+    "median_ratios": {
+      "hratt/hratt-insample": 1.155257169076727,
+      "hratt-bin/hratt-bin-insample": 1.1177468615319541,
+      "hratt-w/hratt-he": 1.8329130985924595
+    },
+    "limits": {
+      "hratt/hratt-insample": 1.25,
+      "hratt-bin/hratt-bin-insample": 1.25,
+      "hratt-w/hratt-he": 1.3
+    },
+    "pass": false,
+    "observed_pass": false
+  },
+  "F7": {
+    "cells": [
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 1.0165574704650577,
+        "lambda_mcse": 0.021329971445482834,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "lambda": 0.9995316549731019,
+        "lambda_mcse": 0.021798778448172157,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.0165449835242568,
+        "lambda_mcse": 0.021327694065929974,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 0.9534835143383074,
+        "lambda_mcse": 0.014461055610787145,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "lambda": 0.9569835060419214,
+        "lambda_mcse": 0.014902087128692522,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S1",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.9872937128071188,
+        "lambda_mcse": 0.025663859938859602,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 1.0206863884224648,
+        "lambda_mcse": 0.03039203712327699,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "lambda": 1.019471103516794,
+        "lambda_mcse": 0.028081094505347917,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S2",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 1.0354763812066472,
+        "lambda_mcse": 0.04042358885595651,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 1.009622984352052,
+        "lambda_mcse": 0.018741557174110423,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "lambda": 1.0026637931210416,
+        "lambda_mcse": 0.020718787131361546,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.0,
+          "mixed",
+          "quantitative",
+          null,
+          "S3",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.9708052575510419,
+        "lambda_mcse": 0.027727365368130738,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt",
+        "lambda": 0.9937408095383016,
+        "lambda_mcse": 0.021441674349476688,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-insample",
+        "lambda": 0.973870163097239,
+        "lambda_mcse": 0.018723276550581987,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.9748970755405609,
+        "lambda_mcse": 0.009266828099377738,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt",
+        "lambda": 0.9967205724866046,
+        "lambda_mcse": 0.017522171460678387,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-insample",
+        "lambda": 1.0098480839277666,
+        "lambda_mcse": 0.016644373667796697,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S0",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.9954655710050154,
+        "lambda_mcse": 0.017992995903160846,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt",
+        "lambda": 1.0092986579302425,
+        "lambda_mcse": 0.014829040843375246,
+        "judged": true,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-insample",
+        "lambda": 0.9929062678693352,
+        "lambda_mcse": 0.016758803428610036,
+        "judged": false,
+        "pass": true
+      },
+      {
+        "cell": [
+          0.05,
+          "mixed",
+          "quantitative",
+          null,
+          "S4",
+          "c+PCs"
+        ],
+        "method": "hratt-w",
+        "lambda": 0.9637771665282985,
+        "lambda_mcse": 0.016555951574425565,
+        "judged": false,
+        "pass": true
+      }
+    ],
+    "pass": false,
+    "observed_pass": true
+  },
+  "failed_methods": {
+    "(0.05, 'mixed', 'quantitative', None, 'S0', 'c')": {
+      "hratt": [
+        [
+          "fst0.05_rep01/mixed_quantitative_S0",
+          "loco_converged"
+        ],
+        [
+          "fst0.05_rep05/mixed_quantitative_S0",
+          "loco_converged"
+        ]
+      ],
+      "hratt-w": [
+        [
+          "fst0.05_rep05/mixed_quantitative_S0",
+          "loco_converged"
+        ],
+        [
+          "fst0.05_rep07/mixed_quantitative_S0",
+          "cv_converged,loco_converged"
+        ],
+        [
+          "fst0.05_rep08/mixed_quantitative_S0",
+          "cv_converged,loco_converged"
+        ]
+      ]
+    }
+  }
+}

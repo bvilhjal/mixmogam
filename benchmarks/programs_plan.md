@@ -203,3 +203,9 @@ The study is complete. Ten folds had more signal than five in the unplanned arms
 default since 2.3.0.dev18. We then repeated every HRATT run of this protocol with ten folds, on the same panels
 and seeds ([archive](results/20261229-ten-folds/README.md)). The suite's verdicts keep the five folds the criteria
 were written for. `--explore` now runs five folds in place of ten.
+
+Since 2.3.0.dev19 HRATT also takes its heritability from HE, and from REML only under strong structure or where HE cannot
+identify it. Its runs, the arms, the 25 further panels and its cost ran a second time with these defaults
+([archive](results/20261229-hratt-defaults/README.md)), and the paper reports that run for HRATT. The verdicts are still those of
+the first run. Every check came out the same in the second. The cost ladder shared the computer with other work this time. It had three repeats
+at every size. The five planned at 100,000 people were cut to three when more work arrived.

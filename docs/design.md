@@ -231,7 +231,7 @@ boundary. The Gaussian calculation also avoids division by tiny v.
   trace quadrature calculation. Each trait uses the rule at its own REML
   stopping point, followed by its own LOCO solves and prospective calibration.
   `trait_batch_size` bounds the simultaneous phenotype Lanczos vectors.
-- **Default variance fitting**: deflated stochastic Lanczos quadrature REML on
+- **REML**, for `bolt-inf` and `bolt` and where HRATT takes it (step 1b below): deflated stochastic Lanczos quadrature on
   the operator, with at most 24 Lanczos steps and 48 Rademacher probes. A pass
   over the genotypes costs about the same for 1 to 64 columns, and the
   phenotype rule and trace probes share batched products. 24 steps matched 96
@@ -253,17 +253,23 @@ boundary. The Gaussian calculation also avoids division by tiny v.
   panels.
 
 HRATT normally selects the frequency-weight exponent `alpha` by randomized
-single-component HE (Haseman & Elston 1972; Wu & Sankararaman 2018), then fits heritability by REML. Alpha is chosen from -1,
+single-component HE (Haseman & Elston 1972; Wu & Sankararaman 2018) and fits heritability from the same products. Alpha is chosen from -1,
 -0.75, -0.5, -0.25 and 0 by the HE fit score (the sum of y_i y_j K_ij over
 i != j, squared, over the sum of K_ij^2), with the second moment from
 `he_probes` = 32 Rademacher probes (Hutchinson 1990), all from one genotype pass.
-`heritability_method="he"` reuses the selected alpha's products to fit
-`vg K + ve (I - QQ')` with nonnegative variance components in the covariate
+The heritability fit is `vg K + ve (I - QQ')` with nonnegative variance components in the covariate
 residual space, a different estimator rather than a faster REML.
 `extra["he_variance"]` keeps the unconstrained estimates, boundary status and
-trace-probe precision (not sampling uncertainty in heritability), and
-unidentified or numerically invalid fits raise. HE fits report the
+trace-probe precision (not sampling uncertainty in heritability). HE fits report the
 variational noise floor of 0.001 on the unit-variance phenotype scale.
+
+`heritability_method="auto"` replaces HE by REML in two cases, for traits without sampling weights. HE weights each
+eigenvector of K by its squared eigenvalue, so under strong structure the leading ancestry axes decide the estimate.
+In admixed panels without principal components HE gave a mean null χ² of 5.8 for a trait that followed ancestry and 1.2 for one that
+did not, against 1.0 for both with REML ([archive](../benchmarks/results/20261229-hratt-defaults/README.md)). LDAK revises
+its HE estimate by REML there too. REML costs little in this case, since the refits per LOCO group take most of the time.
+The second case is a sample in which the HE moments do not identify h2. That was 11 of 36 null fits with 60 to 120 unrelated people
+and 20,000 variants, and none of 24 with 250 or 500 (unarchived). An explicit `"he"` raises there.
 
 ### Order of steps, prior selection and convergence
 
@@ -391,7 +397,7 @@ pilots, it reduced effect attenuation and extreme null offsets.
 
 The [supplement](../report/mixmogam_supplement.pdf) gives the effects with and
 without outcome selection. Under outcome selection (S3) unweighted HRATT was
-8.2% low and weighted HRATT 5.4% low (MCSE 2.1), failing criterion F1.
+8.0% low and weighted HRATT 4.6% low (MCSE 2.2).
 The REML median of 0.10 (up to 1.0) is archived in
 `20261005-hratt-weights-binary` (`null_binary0.01_S0`, `hratt-bin.extra.h2`,
 28 replicates, in-sample scores), as are the 2 separation failures.
@@ -417,7 +423,7 @@ been measured.
 The docstrings of `mixmogam.twostep` list each departure from the reference
 implementations: stochastic Lanczos REML instead of BOLT-LMM's Monte Carlo REML; HRATT's
 single-component HE rather than LDAK-KVIK's partitioned HE with large-effect
-exclusions, followed by REML h2 by default (`alpha_method="reml"` scans REML
+exclusions, and REML under strong structure (`alpha_method="reml"` scans REML
 likelihoods instead); no LD weights (Speed et al. 2012) in the frequency weights; a 1% relative
 gain in CV R^2 (pooled over folds) before BOLT-style mixture (mixmogam) uses
 the mixture. BOLT-LMM v2.5 instead requires a 1% relative reduction in
@@ -536,16 +542,17 @@ Plausibly new:
   (dropping a group's share of a genome-wide fit) and refitting each group.
   LDAK-KVIK switches other parts of its procedure on the same test.
 
-The [suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md)
-compares HRATT with LDAK-KVIK on the same panels and has ablations of 1, 6 and 7:
+The [suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md) and the
+[repeat of its HRATT runs](../benchmarks/results/20261229-hratt-defaults/README.md) with the present defaults
+compare HRATT with LDAK-KVIK on the same panels and have ablations of 1, 6 and 7:
 
 1. Cross-fitting against in-sample scores (`loco_folds=1`). It removes the
-   attenuation of effects (own-chromosome slopes 0.99–1.00 against 0.81–0.85). Where N·h²/M is 0.9, five folds,
-   the default before 2.3.0.dev18, cost 0.02–0.04 of the signal and ten folds 0.01–0.03. A score from four
-   fifths of the people predicts less, which should cost 0.027, and one from nine tenths 0.013 (S1.11 of the
+   attenuation of effects (own-chromosome slopes 0.99–1.00 against 0.84–0.87). Where N·h²/M is 0.9, ten folds
+   cost 0.01–0.03 of the signal and five folds 0.02–0.05. A score from nine
+   tenths of the people predicts less, which should cost 0.013, and one from four fifths 0.027 (S1.11 of the
    [supplement](../report/mixmogam_supplement.pdf)). Siblings lost most, because family folds also
    withhold the sibling's phenotype. Where
-   N·h²/M was 0.13 five folds cost nothing (paired QTL χ² ratio 0.999–1.009, predicted 0.995). LDAK-KVIK's effect
+   N·h²/M was 0.13 ten folds cost nothing (paired QTL χ² ratio 1.005–1.013, predicted 0.997). LDAK-KVIK's effect
    calibration reaches the same slopes (0.99–1.00) and keeps the signal, so in these
    data cross-fitting is an alternative to that calibration and not an improvement on it.
 2. Per-group kappa against `"gls"` with known siblings: the same null
@@ -556,15 +563,14 @@ compares HRATT with LDAK-KVIK on the same panels and has ablations of 1, 6 and 7
 
 Ablations needed before any of the rest is claimed as an improvement (each
 with null-chromosome calibration, power at matched error rates, the
-effect-size slope and replicate seeds). HE and REML gave the same calibration and
-signal within 0.01 in the suite; the others have no committed results:
+effect-size slope and replicate seeds). With principal components and known relatives HE and REML gave the same calibration, and HE had
+0.3–0.9% less signal for quantitative traits; the others have no committed results:
 
 2. fixed offset (coefficient one) against the fitted slope, with and without
    the [0, 1] clip;
 3. drop-share against per-group refit on a grid of structure strengths around
    the switch, with and without PCs;
-4. single-component HE against REML and partitioned randomized HE, for alpha
-   and h2;
+4. single-component against partitioned randomized HE, for alpha and h2;
 5. fitted alpha against alpha = -1 and a fixed alpha;
 6. per-group kappa against a global factor and the `"gls"` component, with
    close relatives present (the 16 November review simulations compared
@@ -638,7 +644,7 @@ step 1 is a weighted linear regression. Constant v leaves step 1 unscaled;
 unit sampling weights still select HE and the tests below. Preparation stores
 the scaled coefficients Q~'z~ and norms, and decoding multiplies rows by s.
 
-With weights, `heritability_method="auto"` uses HE. Its least-squares fit of
+With weights HRATT always uses HE. Its least-squares fit of
 yy' on `vg K + ve S D S` (D the weights) weights each diagonal moment by 1/D
 so that every moment is design-consistent; with unit weights it is the
 projected HE above. The structure test's n_eff follows v (step 1a above).
@@ -747,9 +753,10 @@ alpha/2 per tail, which discrete scores can undershoot. The
 5.75-fold at 1e-3 at Fst 0.05 when the weights depended on ancestry, and
 effects 32% attenuated by in-sample LOCO scores. The conditional-binomial
 tails, rho_j and cross-fitting were designed to fix those. In the
-[suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md) they passed five
+[suite of 28 December](../benchmarks/results/20261228-benchmark-suite/README.md), with five folds, they passed five
 of seven prespecified criteria, failing on weighted effects under selection on the outcome
-(5.4% low) and on weighted run time (1.7 times HRATT-HE against a 1.3 target).
+(5.4% low against a limit of 5%) and on weighted run time (1.7 times that of unweighted fits against 1.3). With ten folds the
+effects were 4.6% low and only the run time failed ([repeat](../benchmarks/results/20261229-hratt-defaults/README.md#weighted-and-case-control-tests)).
 
 ### Step 2 apart from step 1
 
@@ -1076,10 +1083,10 @@ cost 0.7% of the information if the sexes differed by 2 SD and 5% if they
 differed by 4 SD ([check](../benchmarks/results/20261228-rank-normal/information.csv)).
 The transform does not replace Equation (7), because the polygenic model can
 remove a different share of the variance in each group. With a pooled
-variance HRATT still rejected 1.48% and 0.57% of null rare variants private to
+variance HRATT still rejected 1.59% and 0.49% of null rare variants private to
 the more and the less variable group at the 1% level. With Equation (7) it
-rejected 0.96% of both
-([simulations](../benchmarks/results/20261228-rank-normal/README.md)).
+rejected 0.98% and 0.97%
+([simulations](../benchmarks/results/20261229-hratt-defaults/README.md#rare-variants)).
 
 ## Other analyses
 

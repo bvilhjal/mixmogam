@@ -1,0 +1,433 @@
+design,trait,test,transform,variants,role,panels,tests,p<0.01 count,p<0.001 count,p<0.0001 count,p<5e-08 count,p<0.01 percent,p<0.001 percent,p<0.0001 percent,p<5e-08 percent,p<0.01 half,p<0.001 half,p<0.0001 half,p<5e-08 half
+continuous,equal,hratt,,MAC 1,null,64,25248,238,22,1,0,0.9493,0.0883,0.0039,0.0000,0.1339,0.0420,0.0077,0.0000
+continuous,equal,hratt,,MAC 2-5,null,64,83826,826,82,8,0,0.9861,0.0986,0.0099,0.0000,0.0685,0.0267,0.0098,0.0000
+continuous,equal,hratt,,MAC 6-20,null,64,78319,817,89,16,0,1.0429,0.1135,0.0204,0.0000,0.0824,0.0261,0.0102,0.0000
+continuous,equal,hratt,,MAC 21-40,null,64,80733,783,70,3,0,0.9695,0.0866,0.0037,0.0000,0.0735,0.0248,0.0054,0.0000
+continuous,equal,hratt,,MAC 1-40,null,64,268126,2664,263,28,0,0.9936,0.0981,0.0105,0.0000,0.0423,0.0149,0.0041,0.0000
+continuous,equal,hratt,,common,null,64,96823,980,102,8,0,1.0121,0.1053,0.0083,0.0000,0.0623,0.0210,0.0055,0.0000
+continuous,equal,hratt,,"rare, A only",null,64,128554,1285,118,11,0,0.9998,0.0918,0.0086,0.0000,0.0557,0.0157,0.0065,0.0000
+continuous,equal,hratt,,"rare, B only",null,64,124337,1211,137,15,0,0.9742,0.1102,0.0121,0.0000,0.0707,0.0221,0.0064,0.0000
+continuous,equal,hratt,,"common, more variable in A",null,64,18897,192,22,1,0,1.0162,0.1165,0.0053,0.0000,0.1478,0.0483,0.0105,0.0000
+continuous,equal,hratt,,"common, more variable in B",null,64,36816,364,36,3,0,0.9887,0.0977,0.0082,0.0000,0.1101,0.0378,0.0093,0.0000
+continuous,gaussian,hratt,,MAC 1,null,64,25248,502,78,13,0,1.9939,0.3151,0.0517,0.0000,0.1812,0.0891,0.0342,0.0000
+continuous,gaussian,hratt,,MAC 2-5,null,64,83826,1248,211,32,0,1.4900,0.2524,0.0387,0.0000,0.0891,0.0326,0.0187,0.0000
+continuous,gaussian,hratt,,MAC 6-20,null,64,78319,818,118,18,0,1.0442,0.1502,0.0230,0.0000,0.0738,0.0322,0.0106,0.0000
+continuous,gaussian,hratt,,MAC 21-40,null,64,80733,688,62,5,0,0.8516,0.0767,0.0062,0.0000,0.0668,0.0219,0.0053,0.0000
+continuous,gaussian,hratt,,MAC 1-40,null,64,268126,3256,469,68,0,1.2146,0.1750,0.0254,0.0000,0.0434,0.0167,0.0071,0.0000
+continuous,gaussian,hratt,,common,null,64,96823,942,98,15,0,0.9728,0.1013,0.0155,0.0000,0.0660,0.0214,0.0082,0.0000
+continuous,gaussian,hratt,,"rare, A only",null,64,128554,2539,416,61,0,1.9751,0.3237,0.0475,0.0000,0.0838,0.0330,0.0141,0.0000
+continuous,gaussian,hratt,,"rare, B only",null,64,124337,577,45,5,0,0.4643,0.0362,0.0040,0.0000,0.0491,0.0116,0.0042,0.0000
+continuous,gaussian,hratt,,"common, more variable in A",null,64,18897,296,43,10,0,1.5674,0.2277,0.0530,0.0000,0.2051,0.0710,0.0345,0.0000
+continuous,gaussian,hratt,,"common, more variable in B",null,64,36816,195,16,0,0,0.5297,0.0435,0.0000,0.0000,0.0808,0.0257,0.0000,0.0000
+continuous,t5,hratt,,MAC 1,null,64,25248,590,222,105,19,2.3244,0.8772,0.4123,0.0748,0.2403,0.1284,0.0893,0.0350
+continuous,t5,hratt,,MAC 2-5,null,64,83826,1635,451,170,11,1.9512,0.5374,0.2019,0.0132,0.0925,0.0588,0.0361,0.0101
+continuous,t5,hratt,,MAC 6-20,null,64,78319,861,166,31,2,1.0997,0.2122,0.0395,0.0025,0.0764,0.0394,0.0178,0.0035
+continuous,t5,hratt,,MAC 21-40,null,64,80733,734,101,19,0,0.9083,0.1248,0.0235,0.0000,0.0777,0.0297,0.0121,0.0000
+continuous,t5,hratt,,MAC 1-40,null,64,268126,3820,940,325,32,1.4247,0.3505,0.1211,0.0119,0.0503,0.0297,0.0162,0.0049
+continuous,t5,hratt,,common,null,64,96823,895,94,9,1,0.9244,0.0971,0.0093,0.0010,0.0769,0.0184,0.0058,0.0021
+continuous,t5,hratt,,"rare, A only",null,64,128554,2933,776,284,27,2.2815,0.6036,0.2208,0.0210,0.0949,0.0523,0.0305,0.0085
+continuous,t5,hratt,,"rare, B only",null,64,124337,743,141,37,5,0.5979,0.1132,0.0297,0.0040,0.0516,0.0255,0.0137,0.0065
+continuous,t5,hratt,,"common, more variable in A",null,64,18897,297,45,6,1,1.5716,0.2382,0.0317,0.0053,0.2051,0.0651,0.0248,0.0106
+continuous,t5,hratt,,"common, more variable in B",null,64,36816,180,18,0,0,0.4889,0.0489,0.0000,0.0000,0.0745,0.0238,0.0000,0.0000
+continuous,polygenic gaussian,hratt,,MAC 1,null,64,8481,117,15,1,0,1.3923,0.1805,0.0117,0.0000,0.2401,0.0897,0.0233,0.0000
+continuous,polygenic gaussian,hratt,,MAC 2-5,null,64,28013,403,54,9,0,1.4370,0.1910,0.0322,0.0000,0.1503,0.0521,0.0224,0.0000
+continuous,polygenic gaussian,hratt,,MAC 6-20,null,64,26026,256,28,5,0,0.9807,0.1075,0.0194,0.0000,0.1136,0.0449,0.0168,0.0000
+continuous,polygenic gaussian,hratt,,MAC 21-40,null,64,26908,225,20,1,0,0.8414,0.0749,0.0037,0.0000,0.1138,0.0299,0.0075,0.0000
+continuous,polygenic gaussian,hratt,,MAC 21-40,target,64,512,461,376,256,37,90.0391,73.4375,50.0000,7.2266,3.0052,4.0310,3.8140,2.2117
+continuous,polygenic gaussian,hratt,,MAC 1-40,null,64,89428,1001,117,16,0,1.1196,0.1309,0.0179,0.0000,0.0749,0.0271,0.0090,0.0000
+continuous,polygenic gaussian,hratt,,common,null,64,32287,311,41,8,0,0.9636,0.1270,0.0247,0.0000,0.1253,0.0445,0.0187,0.0000
+continuous,polygenic gaussian,hratt,,common,target,64,512,398,259,150,4,77.7344,50.5859,29.2969,0.7812,3.4951,3.9897,3.8229,0.7618
+continuous,polygenic gaussian,hratt,,"rare, A only",null,64,42950,683,96,14,0,1.5893,0.2244,0.0328,0.0000,0.1187,0.0498,0.0183,0.0000
+continuous,polygenic gaussian,hratt,,"rare, B only",null,64,41368,269,18,2,0,0.6503,0.0435,0.0049,0.0000,0.0890,0.0254,0.0069,0.0000
+continuous,polygenic gaussian,hratt,,"common, more variable in A",null,64,6328,90,12,2,0,1.4338,0.1978,0.0316,0.0000,0.3201,0.1239,0.0444,0.0000
+continuous,polygenic gaussian,hratt,,"common, more variable in B",null,64,12191,79,10,2,0,0.6485,0.0805,0.0167,0.0000,0.1427,0.0471,0.0234,0.0000
+continuous,polygenic t5,hratt,,MAC 1,null,64,8481,148,58,32,7,1.7368,0.6813,0.3730,0.0845,0.2312,0.1648,0.1218,0.0609
+continuous,polygenic t5,hratt,,MAC 2-5,null,64,28013,471,110,36,4,1.6800,0.3926,0.1290,0.0142,0.1806,0.0690,0.0463,0.0171
+continuous,polygenic t5,hratt,,MAC 6-20,null,64,26026,258,36,7,0,0.9930,0.1386,0.0272,0.0000,0.1511,0.0410,0.0196,0.0000
+continuous,polygenic t5,hratt,,MAC 21-40,null,64,26908,231,25,7,0,0.8590,0.0925,0.0258,0.0000,0.1185,0.0447,0.0212,0.0000
+continuous,polygenic t5,hratt,,MAC 21-40,target,64,512,467,391,275,38,91.2109,76.3672,53.7109,7.4219,2.6494,3.9776,4.8077,2.5927
+continuous,polygenic t5,hratt,,MAC 1-40,null,64,89428,1108,229,82,11,1.2391,0.2562,0.0917,0.0123,0.0970,0.0318,0.0232,0.0093
+continuous,polygenic t5,hratt,,common,null,64,32287,345,38,6,0,1.0683,0.1176,0.0186,0.0000,0.1460,0.0382,0.0171,0.0000
+continuous,polygenic t5,hratt,,common,target,64,512,401,268,155,3,78.3203,52.3438,30.2734,0.5859,4.0973,4.7817,4.4089,0.6652
+continuous,polygenic t5,hratt,,"rare, A only",null,64,42950,768,189,72,10,1.7851,0.4398,0.1678,0.0233,0.1603,0.0607,0.0431,0.0166
+continuous,polygenic t5,hratt,,"rare, B only",null,64,41368,292,35,8,1,0.7050,0.0847,0.0193,0.0024,0.0876,0.0274,0.0128,0.0049
+continuous,polygenic t5,hratt,,"common, more variable in A",null,64,6328,84,8,2,0,1.3233,0.1216,0.0328,0.0000,0.3676,0.0812,0.0460,0.0000
+continuous,polygenic t5,hratt,,"common, more variable in B",null,64,12191,96,9,1,0,0.7820,0.0732,0.0091,0.0000,0.1892,0.0506,0.0182,0.0000
+continuous,equal,hratt,rank-normal,MAC 1,null,64,25248,241,24,0,0,0.9591,0.0967,0.0000,0.0000,0.1202,0.0443,0.0000,0.0000
+continuous,equal,hratt,rank-normal,MAC 2-5,null,64,83826,817,76,4,0,0.9758,0.0915,0.0049,0.0000,0.0717,0.0258,0.0060,0.0000
+continuous,equal,hratt,rank-normal,MAC 6-20,null,64,78319,814,91,20,0,1.0388,0.1161,0.0254,0.0000,0.0772,0.0261,0.0113,0.0000
+continuous,equal,hratt,rank-normal,MAC 21-40,null,64,80733,783,69,3,0,0.9696,0.0855,0.0036,0.0000,0.0773,0.0250,0.0054,0.0000
+continuous,equal,hratt,rank-normal,MAC 1-40,null,64,268126,2655,260,27,0,0.9902,0.0970,0.0101,0.0000,0.0404,0.0161,0.0038,0.0000
+continuous,equal,hratt,rank-normal,common,null,64,96823,1008,104,10,0,1.0410,0.1074,0.0103,0.0000,0.0678,0.0211,0.0067,0.0000
+continuous,equal,hratt,rank-normal,"rare, A only",null,64,128554,1293,116,9,0,1.0060,0.0903,0.0070,0.0000,0.0570,0.0180,0.0049,0.0000
+continuous,equal,hratt,rank-normal,"rare, B only",null,64,124337,1199,136,16,0,0.9645,0.1094,0.0129,0.0000,0.0666,0.0221,0.0069,0.0000
+continuous,equal,hratt,rank-normal,"common, more variable in A",null,64,18897,192,20,2,0,1.0161,0.1059,0.0106,0.0000,0.1523,0.0475,0.0149,0.0000
+continuous,equal,hratt,rank-normal,"common, more variable in B",null,64,36816,374,37,4,0,1.0159,0.1005,0.0109,0.0000,0.1095,0.0401,0.0106,0.0000
+continuous,gaussian,hratt,rank-normal,MAC 1,null,64,25248,223,26,0,0,0.8885,0.1038,0.0000,0.0000,0.1226,0.0391,0.0000,0.0000
+continuous,gaussian,hratt,rank-normal,MAC 2-5,null,64,83826,811,78,3,0,0.9682,0.0935,0.0035,0.0000,0.0714,0.0235,0.0040,0.0000
+continuous,gaussian,hratt,rank-normal,MAC 6-20,null,64,78319,814,98,17,0,1.0387,0.1249,0.0216,0.0000,0.0800,0.0273,0.0097,0.0000
+continuous,gaussian,hratt,rank-normal,MAC 21-40,null,64,80733,762,73,3,0,0.9438,0.0904,0.0036,0.0000,0.0716,0.0246,0.0054,0.0000
+continuous,gaussian,hratt,rank-normal,MAC 1-40,null,64,268126,2610,275,23,0,0.9735,0.1026,0.0086,0.0000,0.0428,0.0158,0.0034,0.0000
+continuous,gaussian,hratt,rank-normal,common,null,64,96823,993,103,8,0,1.0255,0.1064,0.0083,0.0000,0.0651,0.0205,0.0055,0.0000
+continuous,gaussian,hratt,rank-normal,"rare, A only",null,64,128554,1273,130,8,0,0.9904,0.1011,0.0062,0.0000,0.0588,0.0171,0.0041,0.0000
+continuous,gaussian,hratt,rank-normal,"rare, B only",null,64,124337,1181,137,13,0,0.9502,0.1102,0.0104,0.0000,0.0633,0.0235,0.0057,0.0000
+continuous,gaussian,hratt,rank-normal,"common, more variable in A",null,64,18897,191,19,1,0,1.0107,0.1006,0.0053,0.0000,0.1540,0.0470,0.0105,0.0000
+continuous,gaussian,hratt,rank-normal,"common, more variable in B",null,64,36816,373,38,3,0,1.0130,0.1031,0.0082,0.0000,0.1115,0.0377,0.0093,0.0000
+continuous,t5,hratt,rank-normal,MAC 1,null,64,25248,202,18,0,0,0.7951,0.0716,0.0000,0.0000,0.1216,0.0354,0.0000,0.0000
+continuous,t5,hratt,rank-normal,MAC 2-5,null,64,83826,771,53,2,0,0.9199,0.0634,0.0024,0.0000,0.0607,0.0176,0.0034,0.0000
+continuous,t5,hratt,rank-normal,MAC 6-20,null,64,78319,753,85,11,0,0.9616,0.1086,0.0141,0.0000,0.0745,0.0247,0.0078,0.0000
+continuous,t5,hratt,rank-normal,MAC 21-40,null,64,80733,795,78,5,0,0.9847,0.0966,0.0061,0.0000,0.0824,0.0254,0.0053,0.0000
+continuous,t5,hratt,rank-normal,MAC 1-40,null,64,268126,2521,234,18,0,0.9404,0.0872,0.0067,0.0000,0.0373,0.0116,0.0031,0.0000
+continuous,t5,hratt,rank-normal,common,null,64,96823,988,90,10,0,1.0205,0.0930,0.0103,0.0000,0.0767,0.0178,0.0060,0.0000
+continuous,t5,hratt,rank-normal,"rare, A only",null,64,128554,1152,97,8,0,0.8961,0.0753,0.0063,0.0000,0.0449,0.0156,0.0042,0.0000
+continuous,t5,hratt,rank-normal,"rare, B only",null,64,124337,1205,121,10,0,0.9695,0.0974,0.0080,0.0000,0.0555,0.0226,0.0052,0.0000
+continuous,t5,hratt,rank-normal,"common, more variable in A",null,64,18897,202,28,4,0,1.0691,0.1481,0.0210,0.0000,0.1558,0.0448,0.0205,0.0000
+continuous,t5,hratt,rank-normal,"common, more variable in B",null,64,36816,346,29,4,0,0.9403,0.0788,0.0108,0.0000,0.1128,0.0300,0.0106,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,MAC 1,null,64,8481,80,6,0,0,0.9521,0.0703,0.0000,0.0000,0.1965,0.0552,0.0000,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,MAC 2-5,null,64,28013,320,29,7,0,1.1425,0.1026,0.0244,0.0000,0.1192,0.0398,0.0199,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,MAC 6-20,null,64,26026,264,28,3,0,1.0131,0.1076,0.0114,0.0000,0.1096,0.0436,0.0129,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,MAC 21-40,null,64,26908,248,22,1,0,0.9243,0.0828,0.0037,0.0000,0.1007,0.0326,0.0074,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,MAC 21-40,target,64,512,467,392,289,47,91.2109,76.5625,56.4453,9.1797,2.9793,4.2913,4.5535,2.5030
+continuous,polygenic gaussian,hratt,rank-normal,MAC 1-40,null,64,89428,912,85,11,0,1.0200,0.0951,0.0123,0.0000,0.0618,0.0214,0.0075,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,common,null,64,32287,318,35,6,0,0.9853,0.1084,0.0186,0.0000,0.1206,0.0404,0.0170,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,common,target,64,512,405,279,159,4,79.1016,54.4922,31.0547,0.7812,3.5646,4.1021,3.5619,0.7618
+continuous,polygenic gaussian,hratt,rank-normal,"rare, A only",null,64,42950,493,50,7,0,1.1475,0.1170,0.0165,0.0000,0.1019,0.0317,0.0137,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,"rare, B only",null,64,41368,368,34,4,0,0.8895,0.0827,0.0098,0.0000,0.0926,0.0347,0.0096,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,"common, more variable in A",null,64,6328,70,7,1,0,1.1047,0.1156,0.0164,0.0000,0.3141,0.0938,0.0329,0.0000
+continuous,polygenic gaussian,hratt,rank-normal,"common, more variable in B",null,64,12191,107,11,1,0,0.8787,0.0891,0.0085,0.0000,0.1906,0.0493,0.0171,0.0000
+continuous,polygenic t5,hratt,rank-normal,MAC 1,null,64,8481,103,19,1,0,1.2113,0.2220,0.0128,0.0000,0.2005,0.1134,0.0256,0.0000
+continuous,polygenic t5,hratt,rank-normal,MAC 2-5,null,64,28013,319,34,3,0,1.1327,0.1198,0.0105,0.0000,0.1409,0.0358,0.0120,0.0000
+continuous,polygenic t5,hratt,rank-normal,MAC 6-20,null,64,26026,258,23,1,0,0.9924,0.0887,0.0041,0.0000,0.1467,0.0383,0.0082,0.0000
+continuous,polygenic t5,hratt,rank-normal,MAC 21-40,null,64,26908,244,21,6,0,0.9082,0.0774,0.0221,0.0000,0.1370,0.0361,0.0173,0.0000
+continuous,polygenic t5,hratt,rank-normal,MAC 21-40,target,64,512,474,406,314,59,92.5781,79.2969,61.3281,11.5234,2.4704,4.1341,4.6784,2.9071
+continuous,polygenic t5,hratt,rank-normal,MAC 1-40,null,64,89428,924,97,11,0,1.0331,0.1083,0.0123,0.0000,0.0885,0.0250,0.0075,0.0000
+continuous,polygenic t5,hratt,rank-normal,common,null,64,32287,358,36,4,0,1.1082,0.1115,0.0124,0.0000,0.1574,0.0473,0.0121,0.0000
+continuous,polygenic t5,hratt,rank-normal,common,target,64,512,424,304,186,4,82.8125,59.3750,36.3281,0.7812,3.8343,4.7858,4.3706,0.7618
+continuous,polygenic t5,hratt,rank-normal,"rare, A only",null,64,42950,511,59,5,0,1.1881,0.1374,0.0119,0.0000,0.1124,0.0365,0.0103,0.0000
+continuous,polygenic t5,hratt,rank-normal,"rare, B only",null,64,41368,365,34,5,0,0.8811,0.0820,0.0120,0.0000,0.1100,0.0290,0.0104,0.0000
+continuous,polygenic t5,hratt,rank-normal,"common, more variable in A",null,64,6328,74,8,1,0,1.1602,0.1226,0.0158,0.0000,0.3169,0.0934,0.0315,0.0000
+continuous,polygenic t5,hratt,rank-normal,"common, more variable in B",null,64,12191,127,10,1,0,1.0310,0.0806,0.0091,0.0000,0.2184,0.0603,0.0182,0.0000
+continuous,equal,hratt marker,,MAC 1,null,64,25248,225,20,1,0,0.8959,0.0806,0.0040,0.0000,0.1259,0.0380,0.0080,0.0000
+continuous,equal,hratt marker,,MAC 2-5,null,64,83826,821,78,5,0,0.9798,0.0934,0.0061,0.0000,0.0727,0.0238,0.0064,0.0000
+continuous,equal,hratt marker,,MAC 6-20,null,64,78319,827,91,14,0,1.0556,0.1161,0.0179,0.0000,0.0818,0.0261,0.0092,0.0000
+continuous,equal,hratt marker,,MAC 21-40,null,64,80733,772,69,2,0,0.9560,0.0853,0.0024,0.0000,0.0728,0.0233,0.0048,0.0000
+continuous,equal,hratt marker,,MAC 1-40,null,64,268126,2645,258,22,0,0.9865,0.0962,0.0082,0.0000,0.0446,0.0141,0.0036,0.0000
+continuous,equal,hratt marker,,common,null,64,96823,985,106,8,0,1.0173,0.1095,0.0083,0.0000,0.0627,0.0217,0.0055,0.0000
+continuous,equal,hratt marker,,"rare, A only",null,64,128554,1258,119,9,0,0.9786,0.0925,0.0070,0.0000,0.0613,0.0141,0.0054,0.0000
+continuous,equal,hratt marker,,"rare, B only",null,64,124337,1226,132,11,0,0.9866,0.1062,0.0088,0.0000,0.0674,0.0228,0.0054,0.0000
+continuous,equal,hratt marker,,"common, more variable in A",null,64,18897,190,21,1,0,1.0057,0.1112,0.0053,0.0000,0.1462,0.0479,0.0105,0.0000
+continuous,equal,hratt marker,,"common, more variable in B",null,64,36816,369,38,3,0,1.0022,0.1031,0.0082,0.0000,0.1055,0.0401,0.0093,0.0000
+continuous,gaussian,hratt marker,,MAC 1,null,64,25248,226,22,1,0,0.9007,0.0889,0.0040,0.0000,0.1319,0.0386,0.0080,0.0000
+continuous,gaussian,hratt marker,,MAC 2-5,null,64,83826,833,85,3,0,0.9940,0.1018,0.0037,0.0000,0.0663,0.0238,0.0056,0.0000
+continuous,gaussian,hratt marker,,MAC 6-20,null,64,78319,827,92,16,0,1.0547,0.1173,0.0205,0.0000,0.0770,0.0258,0.0096,0.0000
+continuous,gaussian,hratt marker,,MAC 21-40,null,64,80733,793,69,2,0,0.9820,0.0853,0.0025,0.0000,0.0774,0.0241,0.0034,0.0000
+continuous,gaussian,hratt marker,,MAC 1-40,null,64,268126,2679,268,22,0,0.9991,0.0999,0.0082,0.0000,0.0428,0.0142,0.0039,0.0000
+continuous,gaussian,hratt marker,,common,null,64,96823,995,103,5,0,1.0275,0.1064,0.0052,0.0000,0.0641,0.0235,0.0045,0.0000
+continuous,gaussian,hratt marker,,"rare, A only",null,64,128554,1266,129,8,0,0.9847,0.1003,0.0062,0.0000,0.0595,0.0147,0.0052,0.0000
+continuous,gaussian,hratt marker,,"rare, B only",null,64,124337,1242,128,12,0,0.9993,0.1029,0.0097,0.0000,0.0678,0.0205,0.0051,0.0000
+continuous,gaussian,hratt marker,,"common, more variable in A",null,64,18897,195,22,1,0,1.0320,0.1166,0.0053,0.0000,0.1459,0.0528,0.0105,0.0000
+continuous,gaussian,hratt marker,,"common, more variable in B",null,64,36816,359,41,1,0,0.9745,0.1114,0.0027,0.0000,0.1126,0.0398,0.0054,0.0000
+continuous,t5,hratt marker,,MAC 1,null,64,25248,397,133,63,4,1.5634,0.5250,0.2483,0.0164,0.1725,0.0912,0.0599,0.0160
+continuous,t5,hratt marker,,MAC 2-5,null,64,83826,1146,267,80,8,1.3673,0.3185,0.0955,0.0096,0.0872,0.0438,0.0258,0.0094
+continuous,t5,hratt marker,,MAC 6-20,null,64,78319,936,148,31,0,1.1953,0.1886,0.0394,0.0000,0.0886,0.0365,0.0149,0.0000
+continuous,t5,hratt marker,,MAC 21-40,null,64,80733,871,105,12,0,1.0787,0.1301,0.0149,0.0000,0.0935,0.0282,0.0078,0.0000
+continuous,t5,hratt marker,,MAC 1-40,null,64,268126,3350,653,186,12,1.2494,0.2434,0.0693,0.0045,0.0501,0.0255,0.0126,0.0032
+continuous,t5,hratt marker,,common,null,64,96823,953,87,11,0,0.9843,0.0899,0.0114,0.0000,0.0716,0.0187,0.0075,0.0000
+continuous,t5,hratt marker,,"rare, A only",null,64,128554,1693,376,120,8,1.3169,0.2922,0.0933,0.0062,0.0718,0.0371,0.0208,0.0047
+continuous,t5,hratt marker,,"rare, B only",null,64,124337,1478,246,61,4,1.1892,0.1978,0.0490,0.0032,0.0644,0.0309,0.0130,0.0050
+continuous,t5,hratt marker,,"common, more variable in A",null,64,18897,195,21,5,0,1.0327,0.1110,0.0264,0.0000,0.1685,0.0477,0.0229,0.0000
+continuous,t5,hratt marker,,"common, more variable in B",null,64,36816,343,35,3,0,0.9317,0.0952,0.0083,0.0000,0.1072,0.0346,0.0122,0.0000
+continuous,polygenic gaussian,hratt marker,,MAC 1,null,64,8481,66,7,0,0,0.7860,0.0829,0.0000,0.0000,0.1858,0.0596,0.0000,0.0000
+continuous,polygenic gaussian,hratt marker,,MAC 2-5,null,64,28013,315,21,6,0,1.1245,0.0748,0.0212,0.0000,0.1219,0.0337,0.0194,0.0000
+continuous,polygenic gaussian,hratt marker,,MAC 6-20,null,64,26026,276,31,3,0,1.0564,0.1191,0.0111,0.0000,0.1243,0.0515,0.0126,0.0000
+continuous,polygenic gaussian,hratt marker,,MAC 21-40,null,64,26908,263,25,1,0,0.9816,0.0931,0.0037,0.0000,0.1159,0.0330,0.0074,0.0000
+continuous,polygenic gaussian,hratt marker,,MAC 21-40,target,64,512,466,386,279,47,91.0156,75.3906,54.4922,9.1797,2.8622,4.1991,4.2865,2.2421
+continuous,polygenic gaussian,hratt marker,,MAC 1-40,null,64,89428,920,84,10,0,1.0288,0.0940,0.0112,0.0000,0.0690,0.0225,0.0073,0.0000
+continuous,polygenic gaussian,hratt marker,,common,null,64,32287,322,38,9,0,0.9977,0.1177,0.0278,0.0000,0.1355,0.0411,0.0194,0.0000
+continuous,polygenic gaussian,hratt marker,,common,target,64,512,401,266,151,4,78.3203,51.9531,29.4922,0.7812,3.6584,4.2449,3.6637,0.7618
+continuous,polygenic gaussian,hratt marker,,"rare, A only",null,64,42950,443,37,7,0,1.0313,0.0866,0.0164,0.0000,0.1032,0.0334,0.0135,0.0000
+continuous,polygenic gaussian,hratt marker,,"rare, B only",null,64,41368,424,44,3,0,1.0249,0.1067,0.0072,0.0000,0.1030,0.0411,0.0082,0.0000
+continuous,polygenic gaussian,hratt marker,,"common, more variable in A",null,64,6328,66,8,1,0,1.0462,0.1330,0.0164,0.0000,0.2894,0.0987,0.0329,0.0000
+continuous,polygenic gaussian,hratt marker,,"common, more variable in B",null,64,12191,114,12,3,0,0.9338,0.0972,0.0247,0.0000,0.1964,0.0510,0.0281,0.0000
+continuous,polygenic t5,hratt marker,,MAC 1,null,64,8481,110,39,17,2,1.2831,0.4565,0.2024,0.0254,0.2360,0.1323,0.0901,0.0356
+continuous,polygenic t5,hratt marker,,MAC 2-5,null,64,28013,367,71,16,2,1.3109,0.2539,0.0574,0.0070,0.1325,0.0660,0.0380,0.0099
+continuous,polygenic t5,hratt marker,,MAC 6-20,null,64,26026,298,38,6,1,1.1437,0.1463,0.0233,0.0039,0.1577,0.0482,0.0182,0.0078
+continuous,polygenic t5,hratt marker,,MAC 21-40,null,64,26908,256,32,6,0,0.9511,0.1181,0.0220,0.0000,0.1214,0.0486,0.0200,0.0000
+continuous,polygenic t5,hratt marker,,MAC 21-40,target,64,512,469,396,292,63,91.6016,77.3438,57.0312,12.3047,2.6712,3.8894,5.4757,3.0721
+continuous,polygenic t5,hratt marker,,MAC 1-40,null,64,89428,1031,180,45,5,1.1528,0.2013,0.0503,0.0056,0.0791,0.0319,0.0190,0.0058
+continuous,polygenic t5,hratt marker,,common,null,64,32287,377,41,4,0,1.1675,0.1269,0.0124,0.0000,0.1494,0.0426,0.0121,0.0000
+continuous,polygenic t5,hratt marker,,common,target,64,512,410,279,163,4,80.0781,54.4922,31.8359,0.7812,4.0009,4.4634,4.3068,0.7618
+continuous,polygenic t5,hratt marker,,"rare, A only",null,64,42950,520,112,35,3,1.2097,0.2614,0.0819,0.0070,0.1026,0.0520,0.0331,0.0079
+continuous,polygenic t5,hratt marker,,"rare, B only",null,64,41368,448,60,9,2,1.0825,0.1454,0.0215,0.0049,0.1164,0.0360,0.0149,0.0068
+continuous,polygenic t5,hratt marker,,"common, more variable in A",null,64,6328,69,6,1,0,1.0927,0.0918,0.0158,0.0000,0.2886,0.0721,0.0315,0.0000
+continuous,polygenic t5,hratt marker,,"common, more variable in B",null,64,12191,142,13,1,0,1.1536,0.1049,0.0091,0.0000,0.2346,0.0682,0.0182,0.0000
+continuous,equal,hratt marker,rank-normal,MAC 1,null,64,25248,189,14,0,0,0.7511,0.0556,0.0000,0.0000,0.1126,0.0332,0.0000,0.0000
+continuous,equal,hratt marker,rank-normal,MAC 2-5,null,64,83826,798,67,2,0,0.9522,0.0805,0.0023,0.0000,0.0730,0.0218,0.0033,0.0000
+continuous,equal,hratt marker,rank-normal,MAC 6-20,null,64,78319,815,91,16,0,1.0402,0.1162,0.0204,0.0000,0.0816,0.0254,0.0103,0.0000
+continuous,equal,hratt marker,rank-normal,MAC 21-40,null,64,80733,767,69,3,0,0.9500,0.0854,0.0036,0.0000,0.0731,0.0226,0.0054,0.0000
+continuous,equal,hratt marker,rank-normal,MAC 1-40,null,64,268126,2569,241,21,0,0.9582,0.0899,0.0078,0.0000,0.0417,0.0139,0.0034,0.0000
+continuous,equal,hratt marker,rank-normal,common,null,64,96823,1004,108,9,0,1.0369,0.1115,0.0093,0.0000,0.0675,0.0212,0.0065,0.0000
+continuous,equal,hratt marker,rank-normal,"rare, A only",null,64,128554,1206,104,6,0,0.9381,0.0809,0.0047,0.0000,0.0596,0.0145,0.0037,0.0000
+continuous,equal,hratt marker,rank-normal,"rare, B only",null,64,124337,1200,129,13,0,0.9656,0.1038,0.0104,0.0000,0.0622,0.0223,0.0057,0.0000
+continuous,equal,hratt marker,rank-normal,"common, more variable in A",null,64,18897,185,20,1,0,0.9791,0.1059,0.0053,0.0000,0.1478,0.0475,0.0105,0.0000
+continuous,equal,hratt marker,rank-normal,"common, more variable in B",null,64,36816,377,39,4,0,1.0240,0.1058,0.0109,0.0000,0.1091,0.0400,0.0106,0.0000
+continuous,gaussian,hratt marker,rank-normal,MAC 1,null,64,25248,195,15,0,0,0.7770,0.0603,0.0000,0.0000,0.1048,0.0320,0.0000,0.0000
+continuous,gaussian,hratt marker,rank-normal,MAC 2-5,null,64,83826,797,66,3,0,0.9512,0.0792,0.0035,0.0000,0.0750,0.0215,0.0040,0.0000
+continuous,gaussian,hratt marker,rank-normal,MAC 6-20,null,64,78319,807,90,17,0,1.0299,0.1149,0.0216,0.0000,0.0808,0.0253,0.0104,0.0000
+continuous,gaussian,hratt marker,rank-normal,MAC 21-40,null,64,80733,762,70,2,0,0.9437,0.0866,0.0024,0.0000,0.0715,0.0224,0.0048,0.0000
+continuous,gaussian,hratt marker,rank-normal,MAC 1-40,null,64,268126,2561,241,22,0,0.9552,0.0899,0.0082,0.0000,0.0443,0.0138,0.0035,0.0000
+continuous,gaussian,hratt marker,rank-normal,common,null,64,96823,996,104,8,0,1.0287,0.1074,0.0083,0.0000,0.0637,0.0207,0.0055,0.0000
+continuous,gaussian,hratt marker,rank-normal,"rare, A only",null,64,128554,1212,108,8,0,0.9428,0.0840,0.0062,0.0000,0.0592,0.0145,0.0041,0.0000
+continuous,gaussian,hratt marker,rank-normal,"rare, B only",null,64,124337,1192,125,12,0,0.9592,0.1006,0.0096,0.0000,0.0634,0.0210,0.0055,0.0000
+continuous,gaussian,hratt marker,rank-normal,"common, more variable in A",null,64,18897,189,19,1,0,1.0001,0.1006,0.0053,0.0000,0.1532,0.0470,0.0105,0.0000
+continuous,gaussian,hratt marker,rank-normal,"common, more variable in B",null,64,36816,375,38,3,0,1.0186,0.1031,0.0082,0.0000,0.1080,0.0377,0.0093,0.0000
+continuous,t5,hratt marker,rank-normal,MAC 1,null,64,25248,197,5,0,0,0.7764,0.0198,0.0000,0.0000,0.1219,0.0206,0.0000,0.0000
+continuous,t5,hratt marker,rank-normal,MAC 2-5,null,64,83826,740,50,3,0,0.8835,0.0599,0.0036,0.0000,0.0632,0.0180,0.0041,0.0000
+continuous,t5,hratt marker,rank-normal,MAC 6-20,null,64,78319,754,82,9,0,0.9628,0.1048,0.0114,0.0000,0.0711,0.0267,0.0071,0.0000
+continuous,t5,hratt marker,rank-normal,MAC 21-40,null,64,80733,798,84,5,0,0.9885,0.1040,0.0061,0.0000,0.0835,0.0252,0.0053,0.0000
+continuous,t5,hratt marker,rank-normal,MAC 1-40,null,64,268126,2489,221,17,0,0.9285,0.0824,0.0063,0.0000,0.0399,0.0110,0.0030,0.0000
+continuous,t5,hratt marker,rank-normal,common,null,64,96823,994,90,10,0,1.0266,0.0930,0.0103,0.0000,0.0775,0.0181,0.0060,0.0000
+continuous,t5,hratt marker,rank-normal,"rare, A only",null,64,128554,1091,76,6,0,0.8487,0.0591,0.0047,0.0000,0.0476,0.0148,0.0037,0.0000
+continuous,t5,hratt marker,rank-normal,"rare, B only",null,64,124337,1236,128,10,0,0.9944,0.1030,0.0081,0.0000,0.0570,0.0213,0.0052,0.0000
+continuous,t5,hratt marker,rank-normal,"common, more variable in A",null,64,18897,200,28,4,0,1.0583,0.1481,0.0210,0.0000,0.1537,0.0448,0.0205,0.0000
+continuous,t5,hratt marker,rank-normal,"common, more variable in B",null,64,36816,354,29,4,0,0.9619,0.0788,0.0108,0.0000,0.1132,0.0300,0.0106,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,MAC 1,null,64,8481,63,5,0,0,0.7530,0.0562,0.0000,0.0000,0.1767,0.0486,0.0000,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,MAC 2-5,null,64,28013,298,21,4,0,1.0640,0.0743,0.0140,0.0000,0.1254,0.0335,0.0136,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,MAC 6-20,null,64,26026,257,30,3,0,0.9858,0.1153,0.0111,0.0000,0.1223,0.0503,0.0126,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,MAC 21-40,null,64,26908,265,27,1,0,0.9881,0.1015,0.0037,0.0000,0.1157,0.0367,0.0074,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,MAC 21-40,target,64,512,470,392,295,52,91.7969,76.5625,57.6172,10.1562,2.9025,4.1818,4.1861,2.6020
+continuous,polygenic gaussian,hratt marker,rank-normal,MAC 1-40,null,64,89428,883,83,8,0,0.9874,0.0929,0.0089,0.0000,0.0639,0.0218,0.0060,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,common,null,64,32287,325,35,7,0,1.0069,0.1084,0.0217,0.0000,0.1184,0.0404,0.0179,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,common,target,64,512,404,281,160,4,78.9062,54.8828,31.2500,0.7812,3.6001,4.1115,3.6903,0.7618
+continuous,polygenic gaussian,hratt marker,rank-normal,"rare, A only",null,64,42950,420,38,5,0,0.9774,0.0888,0.0117,0.0000,0.1053,0.0265,0.0101,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,"rare, B only",null,64,41368,410,43,3,0,0.9906,0.1042,0.0072,0.0000,0.0996,0.0386,0.0082,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,"common, more variable in A",null,64,6328,65,7,1,0,1.0263,0.1156,0.0164,0.0000,0.3135,0.0938,0.0329,0.0000
+continuous,polygenic gaussian,hratt marker,rank-normal,"common, more variable in B",null,64,12191,119,11,2,0,0.9750,0.0891,0.0166,0.0000,0.2034,0.0493,0.0233,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,MAC 1,null,64,8481,97,16,0,0,1.1384,0.1869,0.0000,0.0000,0.2228,0.1148,0.0000,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,MAC 2-5,null,64,28013,287,20,2,0,1.0210,0.0706,0.0070,0.0000,0.1288,0.0300,0.0098,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,MAC 6-20,null,64,26026,273,26,1,0,1.0512,0.1000,0.0041,0.0000,0.1468,0.0371,0.0082,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,MAC 21-40,null,64,26908,265,26,5,0,0.9860,0.0957,0.0183,0.0000,0.1428,0.0386,0.0159,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,MAC 21-40,target,64,512,471,408,315,63,91.9922,79.6875,61.5234,12.3047,2.5716,3.6268,4.5641,2.9696
+continuous,polygenic t5,hratt marker,rank-normal,MAC 1-40,null,64,89428,922,88,8,0,1.0309,0.0983,0.0090,0.0000,0.0846,0.0226,0.0068,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,common,null,64,32287,358,36,5,0,1.1082,0.1115,0.0155,0.0000,0.1544,0.0490,0.0134,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,common,target,64,512,425,306,190,5,83.0078,59.7656,37.1094,0.9766,3.7883,4.8649,4.3082,0.8446
+continuous,polygenic t5,hratt marker,rank-normal,"rare, A only",null,64,42950,447,40,3,0,1.0399,0.0932,0.0071,0.0000,0.1053,0.0314,0.0080,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,"rare, B only",null,64,41368,421,42,4,0,1.0165,0.1014,0.0095,0.0000,0.1114,0.0284,0.0093,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,"common, more variable in A",null,64,6328,65,7,1,0,1.0203,0.1075,0.0158,0.0000,0.2986,0.0895,0.0315,0.0000
+continuous,polygenic t5,hratt marker,rank-normal,"common, more variable in B",null,64,12191,132,11,2,0,1.0702,0.0897,0.0181,0.0000,0.2271,0.0674,0.0254,0.0000
+discrete,equal,hratt,,MAC 1,null,64,25098,209,15,0,0,0.8320,0.0602,0.0000,0.0000,0.1351,0.0423,0.0000,0.0000
+discrete,equal,hratt,,MAC 2-5,null,64,84512,820,87,10,0,0.9697,0.1031,0.0118,0.0000,0.0681,0.0221,0.0076,0.0000
+discrete,equal,hratt,,MAC 6-20,null,64,77643,770,79,9,0,0.9910,0.1020,0.0116,0.0000,0.0712,0.0223,0.0072,0.0000
+discrete,equal,hratt,,MAC 21-40,null,64,81119,777,58,3,0,0.9566,0.0713,0.0037,0.0000,0.0800,0.0200,0.0042,0.0000
+discrete,equal,hratt,,MAC 1-40,null,64,268372,2576,239,22,0,0.9598,0.0891,0.0082,0.0000,0.0394,0.0123,0.0032,0.0000
+discrete,equal,hratt,,common,null,64,96856,946,98,7,0,0.9769,0.1012,0.0072,0.0000,0.0615,0.0204,0.0052,0.0000
+discrete,equal,hratt,,"rare, A only",null,64,128555,1247,123,13,0,0.9698,0.0957,0.0101,0.0000,0.0682,0.0217,0.0055,0.0000
+discrete,equal,hratt,,"rare, B only",null,64,124602,1176,103,8,0,0.9440,0.0826,0.0064,0.0000,0.0596,0.0166,0.0043,0.0000
+discrete,equal,hratt,,"common, more variable in A",null,64,18958,199,21,1,0,1.0494,0.1107,0.0052,0.0000,0.1545,0.0476,0.0104,0.0000
+discrete,equal,hratt,,"common, more variable in B",null,64,36783,337,38,4,0,0.9164,0.1033,0.0109,0.0000,0.1132,0.0378,0.0107,0.0000
+discrete,gaussian,hratt,,MAC 1,null,64,25098,875,179,36,0,3.4875,0.7133,0.1430,0.0000,0.2370,0.1229,0.0591,0.0000
+discrete,gaussian,hratt,,MAC 2-5,null,64,84512,2493,537,134,2,2.9499,0.6350,0.1584,0.0023,0.1320,0.0476,0.0289,0.0033
+discrete,gaussian,hratt,,MAC 6-20,null,64,77643,1143,260,53,1,1.4712,0.3347,0.0683,0.0013,0.0829,0.0400,0.0189,0.0025
+discrete,gaussian,hratt,,MAC 21-40,null,64,81119,922,181,34,0,1.1370,0.2226,0.0419,0.0000,0.0805,0.0340,0.0136,0.0000
+discrete,gaussian,hratt,,MAC 1-40,null,64,268372,5433,1157,257,3,2.0244,0.4311,0.0957,0.0011,0.0621,0.0269,0.0150,0.0013
+discrete,gaussian,hratt,,common,null,64,96856,1069,165,19,0,1.1039,0.1704,0.0196,0.0000,0.0687,0.0265,0.0104,0.0000
+discrete,gaussian,hratt,,"rare, A only",null,64,128555,5350,1148,256,3,4.1614,0.8930,0.1991,0.0023,0.1285,0.0557,0.0310,0.0026
+discrete,gaussian,hratt,,"rare, B only",null,64,124602,4,0,0,0,0.0032,0.0000,0.0000,0.0000,0.0031,0.0000,0.0000,0.0000
+discrete,gaussian,hratt,,"common, more variable in A",null,64,18958,620,123,18,0,3.2683,0.6483,0.0949,0.0000,0.2799,0.1301,0.0532,0.0000
+discrete,gaussian,hratt,,"common, more variable in B",null,64,36783,25,0,0,0,0.0681,0.0000,0.0000,0.0000,0.0326,0.0000,0.0000,0.0000
+discrete,t5,hratt,,MAC 1,null,64,25098,945,392,185,35,3.7731,1.5683,0.7385,0.1386,0.2534,0.1635,0.1004,0.0498
+discrete,t5,hratt,,MAC 2-5,null,64,84512,2623,848,355,39,3.1045,1.0032,0.4205,0.0461,0.1235,0.0821,0.0495,0.0191
+discrete,t5,hratt,,MAC 6-20,null,64,77643,1184,340,92,2,1.5263,0.4390,0.1186,0.0026,0.1003,0.0547,0.0261,0.0037
+discrete,t5,hratt,,MAC 21-40,null,64,81119,975,221,55,0,1.2012,0.2723,0.0679,0.0000,0.0858,0.0426,0.0182,0.0000
+discrete,t5,hratt,,MAC 1-40,null,64,268372,5727,1801,687,76,2.1340,0.6711,0.2560,0.0283,0.0617,0.0382,0.0215,0.0086
+discrete,t5,hratt,,common,null,64,96856,1039,177,39,1,1.0728,0.1827,0.0403,0.0010,0.0753,0.0309,0.0137,0.0021
+discrete,t5,hratt,,"rare, A only",null,64,128555,5565,1773,679,76,4.3290,1.3793,0.5282,0.0590,0.1298,0.0807,0.0444,0.0179
+discrete,t5,hratt,,"rare, B only",null,64,124602,52,11,3,0,0.0418,0.0088,0.0024,0.0000,0.0193,0.0071,0.0027,0.0000
+discrete,t5,hratt,,"common, more variable in A",null,64,18958,546,127,31,1,2.8802,0.6701,0.1636,0.0053,0.2684,0.1342,0.0620,0.0106
+discrete,t5,hratt,,"common, more variable in B",null,64,36783,34,2,0,0,0.0924,0.0054,0.0000,0.0000,0.0337,0.0076,0.0000,0.0000
+discrete,polygenic gaussian,hratt,,MAC 1,null,64,8358,187,27,4,0,2.2387,0.3244,0.0457,0.0000,0.3107,0.1273,0.0548,0.0000
+discrete,polygenic gaussian,hratt,,MAC 2-5,null,64,28136,571,104,10,0,2.0272,0.3707,0.0352,0.0000,0.1826,0.0639,0.0206,0.0000
+discrete,polygenic gaussian,hratt,,MAC 6-20,null,64,25863,258,49,6,0,0.9988,0.1905,0.0235,0.0000,0.1224,0.0540,0.0184,0.0000
+discrete,polygenic gaussian,hratt,,MAC 21-40,null,64,27062,253,38,3,0,0.9360,0.1406,0.0111,0.0000,0.1179,0.0430,0.0126,0.0000
+discrete,polygenic gaussian,hratt,,MAC 21-40,target,64,512,475,401,309,39,92.7734,78.3203,60.3516,7.6172,2.0670,4.0973,3.6716,2.3351
+discrete,polygenic gaussian,hratt,,MAC 1-40,null,64,89419,1269,218,23,0,1.4196,0.2439,0.0257,0.0000,0.0845,0.0332,0.0112,0.0000
+discrete,polygenic gaussian,hratt,,common,null,64,32267,296,32,9,0,0.9177,0.0993,0.0280,0.0000,0.1193,0.0531,0.0385,0.0000
+discrete,polygenic gaussian,hratt,,common,target,64,512,358,228,121,9,69.9219,44.5312,23.6328,1.7578,3.7617,4.2687,3.9385,1.0940
+discrete,polygenic gaussian,hratt,,"rare, A only",null,64,42736,1195,215,23,0,2.7982,0.5022,0.0537,0.0000,0.1787,0.0686,0.0233,0.0000
+discrete,polygenic gaussian,hratt,,"rare, B only",null,64,41617,39,1,0,0,0.0939,0.0024,0.0000,0.0000,0.0339,0.0048,0.0000,0.0000
+discrete,polygenic gaussian,hratt,,"common, more variable in A",null,64,6381,130,23,8,0,2.0376,0.3627,0.1293,0.0000,0.4524,0.2600,0.2026,0.0000
+discrete,polygenic gaussian,hratt,,"common, more variable in B",null,64,12136,36,0,0,0,0.2927,0.0000,0.0000,0.0000,0.0896,0.0000,0.0000,0.0000
+discrete,polygenic t5,hratt,,MAC 1,null,64,8358,229,66,29,5,2.7458,0.7934,0.3454,0.0582,0.3601,0.2142,0.1116,0.0593
+discrete,polygenic t5,hratt,,MAC 2-5,null,64,28136,604,150,45,3,2.1446,0.5315,0.1581,0.0106,0.1895,0.0821,0.0534,0.0121
+discrete,polygenic t5,hratt,,MAC 6-20,null,64,25863,304,66,22,0,1.1784,0.2557,0.0849,0.0000,0.1245,0.0584,0.0384,0.0000
+discrete,polygenic t5,hratt,,MAC 21-40,null,64,27062,234,41,9,0,0.8647,0.1511,0.0340,0.0000,0.1081,0.0482,0.0239,0.0000
+discrete,polygenic t5,hratt,,MAC 21-40,target,64,512,492,401,289,38,96.0938,78.3203,56.4453,7.4219,1.5612,3.6158,4.1629,2.4070
+discrete,polygenic t5,hratt,,MAC 1-40,null,64,89419,1371,323,105,8,1.5325,0.3611,0.1174,0.0090,0.0876,0.0432,0.0247,0.0068
+discrete,polygenic t5,hratt,,common,null,64,32267,361,41,6,0,1.1187,0.1271,0.0186,0.0000,0.1142,0.0436,0.0146,0.0000
+discrete,polygenic t5,hratt,,common,target,64,512,354,221,121,4,69.1406,43.1641,23.6328,0.7812,4.1247,4.4482,4.0926,0.7618
+discrete,polygenic t5,hratt,,"rare, A only",null,64,42736,1283,313,101,8,3.0029,0.7338,0.2369,0.0189,0.1880,0.0894,0.0521,0.0144
+discrete,polygenic t5,hratt,,"rare, B only",null,64,41617,53,4,1,0,0.1270,0.0095,0.0023,0.0000,0.0393,0.0092,0.0046,0.0000
+discrete,polygenic t5,hratt,,"common, more variable in A",null,64,6381,188,27,5,0,2.9492,0.4281,0.0777,0.0000,0.4605,0.2030,0.0672,0.0000
+discrete,polygenic t5,hratt,,"common, more variable in B",null,64,12136,19,1,0,0,0.1594,0.0090,0.0000,0.0000,0.0705,0.0179,0.0000,0.0000
+discrete,equal,hratt,rank-normal,MAC 1,null,64,25098,209,21,0,0,0.8327,0.0824,0.0000,0.0000,0.1306,0.0384,0.0000,0.0000
+discrete,equal,hratt,rank-normal,MAC 2-5,null,64,84512,815,90,10,0,0.9636,0.1065,0.0118,0.0000,0.0669,0.0209,0.0076,0.0000
+discrete,equal,hratt,rank-normal,MAC 6-20,null,64,77643,757,75,9,0,0.9747,0.0966,0.0117,0.0000,0.0706,0.0214,0.0082,0.0000
+discrete,equal,hratt,rank-normal,MAC 21-40,null,64,81119,764,58,4,0,0.9411,0.0713,0.0049,0.0000,0.0780,0.0187,0.0048,0.0000
+discrete,equal,hratt,rank-normal,MAC 1-40,null,64,268372,2545,244,23,0,0.9482,0.0909,0.0086,0.0000,0.0392,0.0121,0.0037,0.0000
+discrete,equal,hratt,rank-normal,common,null,64,96856,948,98,6,0,0.9789,0.1012,0.0062,0.0000,0.0620,0.0193,0.0049,0.0000
+discrete,equal,hratt,rank-normal,"rare, A only",null,64,128555,1239,128,12,0,0.9636,0.0995,0.0093,0.0000,0.0584,0.0193,0.0058,0.0000
+discrete,equal,hratt,rank-normal,"rare, B only",null,64,124602,1154,105,9,0,0.9264,0.0842,0.0072,0.0000,0.0624,0.0176,0.0050,0.0000
+discrete,equal,hratt,rank-normal,"common, more variable in A",null,64,18958,199,20,1,0,1.0494,0.1054,0.0052,0.0000,0.1568,0.0447,0.0104,0.0000
+discrete,equal,hratt,rank-normal,"common, more variable in B",null,64,36783,337,40,3,0,0.9162,0.1088,0.0082,0.0000,0.1139,0.0376,0.0093,0.0000
+discrete,gaussian,hratt,rank-normal,MAC 1,null,64,25098,260,35,0,0,1.0352,0.1405,0.0000,0.0000,0.1470,0.0550,0.0000,0.0000
+discrete,gaussian,hratt,rank-normal,MAC 2-5,null,64,84512,858,98,12,0,1.0149,0.1159,0.0141,0.0000,0.0689,0.0232,0.0081,0.0000
+discrete,gaussian,hratt,rank-normal,MAC 6-20,null,64,77643,761,69,9,0,0.9802,0.0889,0.0116,0.0000,0.0638,0.0192,0.0081,0.0000
+discrete,gaussian,hratt,rank-normal,MAC 21-40,null,64,81119,805,59,4,0,0.9915,0.0726,0.0049,0.0000,0.0801,0.0217,0.0048,0.0000
+discrete,gaussian,hratt,rank-normal,MAC 1-40,null,64,268372,2684,261,25,0,1.0000,0.0973,0.0093,0.0000,0.0409,0.0118,0.0036,0.0000
+discrete,gaussian,hratt,rank-normal,common,null,64,96856,965,95,8,0,0.9965,0.0981,0.0083,0.0000,0.0659,0.0200,0.0055,0.0000
+discrete,gaussian,hratt,rank-normal,"rare, A only",null,64,128555,1344,154,15,0,1.0453,0.1197,0.0117,0.0000,0.0608,0.0223,0.0062,0.0000
+discrete,gaussian,hratt,rank-normal,"rare, B only",null,64,124602,1198,96,8,0,0.9616,0.0770,0.0064,0.0000,0.0498,0.0167,0.0048,0.0000
+discrete,gaussian,hratt,rank-normal,"common, more variable in A",null,64,18958,200,20,1,0,1.0546,0.1054,0.0052,0.0000,0.1633,0.0447,0.0104,0.0000
+discrete,gaussian,hratt,rank-normal,"common, more variable in B",null,64,36783,349,39,3,0,0.9485,0.1060,0.0082,0.0000,0.1165,0.0360,0.0093,0.0000
+discrete,t5,hratt,rank-normal,MAC 1,null,64,25098,216,13,0,0,0.8607,0.0507,0.0000,0.0000,0.1194,0.0276,0.0000,0.0000
+discrete,t5,hratt,rank-normal,MAC 2-5,null,64,84512,814,91,7,0,0.9634,0.1081,0.0082,0.0000,0.0676,0.0228,0.0059,0.0000
+discrete,t5,hratt,rank-normal,MAC 6-20,null,64,77643,803,86,11,0,1.0360,0.1106,0.0140,0.0000,0.0812,0.0232,0.0106,0.0000
+discrete,t5,hratt,rank-normal,MAC 21-40,null,64,81119,797,70,4,0,0.9824,0.0862,0.0050,0.0000,0.0669,0.0191,0.0048,0.0000
+discrete,t5,hratt,rank-normal,MAC 1-40,null,64,268372,2630,260,22,0,0.9800,0.0969,0.0082,0.0000,0.0376,0.0109,0.0039,0.0000
+discrete,t5,hratt,rank-normal,common,null,64,96856,970,120,8,0,1.0016,0.1239,0.0083,0.0000,0.0654,0.0227,0.0062,0.0000
+discrete,t5,hratt,rank-normal,"rare, A only",null,64,128555,1273,122,7,0,0.9902,0.0950,0.0054,0.0000,0.0637,0.0183,0.0045,0.0000
+discrete,t5,hratt,rank-normal,"rare, B only",null,64,124602,1204,126,14,0,0.9664,0.1011,0.0112,0.0000,0.0546,0.0169,0.0074,0.0000
+discrete,t5,hratt,rank-normal,"common, more variable in A",null,64,18958,187,26,5,0,0.9868,0.1373,0.0264,0.0000,0.1522,0.0577,0.0228,0.0000
+discrete,t5,hratt,rank-normal,"common, more variable in B",null,64,36783,382,39,1,0,1.0387,0.1061,0.0027,0.0000,0.0995,0.0296,0.0054,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,MAC 1,null,64,8358,99,9,0,0,1.1861,0.1114,0.0000,0.0000,0.2684,0.0774,0.0000,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,MAC 2-5,null,64,28136,371,42,5,0,1.3167,0.1490,0.0174,0.0000,0.1312,0.0418,0.0150,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,MAC 6-20,null,64,25863,217,26,2,0,0.8408,0.1014,0.0077,0.0000,0.0987,0.0456,0.0108,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,MAC 21-40,null,64,27062,230,17,2,0,0.8512,0.0626,0.0073,0.0000,0.1139,0.0353,0.0103,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,MAC 21-40,target,64,512,487,442,384,120,95.1172,86.3281,75.0000,23.4375,1.8128,2.8757,3.7320,3.9535
+discrete,polygenic gaussian,hratt,rank-normal,MAC 1-40,null,64,89419,917,94,9,0,1.0252,0.1051,0.0101,0.0000,0.0573,0.0222,0.0063,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,common,null,64,32267,283,30,1,0,0.8775,0.0930,0.0031,0.0000,0.1151,0.0460,0.0062,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,common,target,64,512,410,291,186,16,80.0781,56.8359,36.3281,3.1250,3.5062,4.1976,4.1153,1.4719
+discrete,polygenic gaussian,hratt,rank-normal,"rare, A only",null,64,42736,679,79,8,0,1.5888,0.1848,0.0189,0.0000,0.1149,0.0383,0.0126,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,"rare, B only",null,64,41617,202,12,1,0,0.4859,0.0289,0.0023,0.0000,0.0693,0.0166,0.0047,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,"common, more variable in A",null,64,6381,85,14,0,0,1.3422,0.2213,0.0000,0.0000,0.3526,0.2160,0.0000,0.0000
+discrete,polygenic gaussian,hratt,rank-normal,"common, more variable in B",null,64,12136,79,5,0,0,0.6520,0.0403,0.0000,0.0000,0.1156,0.0349,0.0000,0.0000
+discrete,polygenic t5,hratt,rank-normal,MAC 1,null,64,8358,118,21,4,1,1.4106,0.2494,0.0461,0.0110,0.2364,0.1075,0.0549,0.0220
+discrete,polygenic t5,hratt,rank-normal,MAC 2-5,null,64,28136,352,43,5,0,1.2504,0.1522,0.0175,0.0000,0.1400,0.0403,0.0152,0.0000
+discrete,polygenic t5,hratt,rank-normal,MAC 6-20,null,64,25863,230,31,4,0,0.8891,0.1208,0.0154,0.0000,0.1057,0.0492,0.0150,0.0000
+discrete,polygenic t5,hratt,rank-normal,MAC 21-40,null,64,27062,219,25,3,0,0.8076,0.0924,0.0109,0.0000,0.1211,0.0355,0.0124,0.0000
+discrete,polygenic t5,hratt,rank-normal,MAC 21-40,target,64,512,492,444,379,115,96.0938,86.7188,74.0234,22.4609,1.7482,3.0913,3.7857,3.7806
+discrete,polygenic t5,hratt,rank-normal,MAC 1-40,null,64,89419,919,120,16,1,1.0274,0.1342,0.0179,0.0011,0.0772,0.0246,0.0090,0.0023
+discrete,polygenic t5,hratt,rank-normal,common,null,64,32267,311,31,1,0,0.9637,0.0961,0.0031,0.0000,0.1076,0.0374,0.0061,0.0000
+discrete,polygenic t5,hratt,rank-normal,common,target,64,512,407,296,179,13,79.4922,57.8125,34.9609,2.5391,4.0259,4.6712,4.4569,1.2662
+discrete,polygenic t5,hratt,rank-normal,"rare, A only",null,64,42736,649,89,12,1,1.5198,0.2087,0.0282,0.0024,0.1106,0.0437,0.0175,0.0048
+discrete,polygenic t5,hratt,rank-normal,"rare, B only",null,64,41617,222,27,3,0,0.5332,0.0645,0.0070,0.0000,0.0862,0.0278,0.0080,0.0000
+discrete,polygenic t5,hratt,rank-normal,"common, more variable in A",null,64,6381,110,16,1,0,1.7321,0.2524,0.0153,0.0000,0.3924,0.1687,0.0306,0.0000
+discrete,polygenic t5,hratt,rank-normal,"common, more variable in B",null,64,12136,63,2,0,0,0.5203,0.0177,0.0000,0.0000,0.1370,0.0248,0.0000,0.0000
+discrete,equal,hratt marker,,MAC 1,null,64,25098,211,9,0,0,0.8404,0.0363,0.0000,0.0000,0.1393,0.0324,0.0000,0.0000
+discrete,equal,hratt marker,,MAC 2-5,null,64,84512,829,88,10,0,0.9800,0.1042,0.0118,0.0000,0.0631,0.0205,0.0076,0.0000
+discrete,equal,hratt marker,,MAC 6-20,null,64,77643,762,75,8,0,0.9811,0.0969,0.0103,0.0000,0.0694,0.0213,0.0069,0.0000
+discrete,equal,hratt marker,,MAC 21-40,null,64,81119,772,59,4,0,0.9508,0.0726,0.0049,0.0000,0.0787,0.0203,0.0048,0.0000
+discrete,equal,hratt marker,,MAC 1-40,null,64,268372,2574,231,22,0,0.9591,0.0861,0.0082,0.0000,0.0379,0.0112,0.0034,0.0000
+discrete,equal,hratt marker,,common,null,64,96856,951,98,7,0,0.9820,0.1012,0.0072,0.0000,0.0623,0.0202,0.0052,0.0000
+discrete,equal,hratt marker,,"rare, A only",null,64,128555,1243,116,12,0,0.9669,0.0902,0.0093,0.0000,0.0592,0.0183,0.0054,0.0000
+discrete,equal,hratt marker,,"rare, B only",null,64,124602,1180,102,9,0,0.9473,0.0818,0.0072,0.0000,0.0515,0.0156,0.0050,0.0000
+discrete,equal,hratt marker,,"common, more variable in A",null,64,18958,200,21,1,0,1.0547,0.1107,0.0052,0.0000,0.1481,0.0476,0.0104,0.0000
+discrete,equal,hratt marker,,"common, more variable in B",null,64,36783,343,37,4,0,0.9324,0.1006,0.0109,0.0000,0.1175,0.0362,0.0106,0.0000
+discrete,gaussian,hratt marker,,MAC 1,null,64,25098,210,9,0,0,0.8362,0.0364,0.0000,0.0000,0.1386,0.0324,0.0000,0.0000
+discrete,gaussian,hratt marker,,MAC 2-5,null,64,84512,824,87,10,0,0.9742,0.1030,0.0118,0.0000,0.0627,0.0207,0.0076,0.0000
+discrete,gaussian,hratt marker,,MAC 6-20,null,64,77643,757,76,9,0,0.9747,0.0982,0.0116,0.0000,0.0703,0.0211,0.0072,0.0000
+discrete,gaussian,hratt marker,,MAC 21-40,null,64,81119,776,57,5,0,0.9556,0.0701,0.0061,0.0000,0.0802,0.0202,0.0053,0.0000
+discrete,gaussian,hratt marker,,MAC 1-40,null,64,268372,2567,229,24,0,0.9564,0.0853,0.0090,0.0000,0.0373,0.0113,0.0034,0.0000
+discrete,gaussian,hratt marker,,common,null,64,96856,988,92,9,0,1.0203,0.0950,0.0093,0.0000,0.0677,0.0199,0.0058,0.0000
+discrete,gaussian,hratt marker,,"rare, A only",null,64,128555,1239,115,12,0,0.9638,0.0894,0.0093,0.0000,0.0594,0.0184,0.0054,0.0000
+discrete,gaussian,hratt marker,,"rare, B only",null,64,124602,1182,101,9,0,0.9489,0.0810,0.0072,0.0000,0.0502,0.0151,0.0050,0.0000
+discrete,gaussian,hratt marker,,"common, more variable in A",null,64,18958,199,18,2,0,1.0492,0.0949,0.0105,0.0000,0.1544,0.0437,0.0147,0.0000
+discrete,gaussian,hratt marker,,"common, more variable in B",null,64,36783,365,38,6,0,0.9922,0.1035,0.0163,0.0000,0.1086,0.0378,0.0128,0.0000
+discrete,t5,hratt marker,,MAC 1,null,64,25098,444,138,62,12,1.7757,0.5500,0.2461,0.0481,0.1687,0.0981,0.0625,0.0298
+discrete,t5,hratt marker,,MAC 2-5,null,64,84512,1239,326,114,9,1.4668,0.3870,0.1355,0.0106,0.0852,0.0487,0.0302,0.0081
+discrete,t5,hratt marker,,MAC 6-20,null,64,77643,953,148,32,1,1.2279,0.1901,0.0409,0.0013,0.0793,0.0362,0.0178,0.0027
+discrete,t5,hratt marker,,MAC 21-40,null,64,81119,873,94,10,0,1.0772,0.1158,0.0124,0.0000,0.0825,0.0267,0.0072,0.0000
+discrete,t5,hratt marker,,MAC 1-40,null,64,268372,3509,706,218,22,1.3076,0.2631,0.0812,0.0082,0.0444,0.0217,0.0144,0.0044
+discrete,t5,hratt marker,,common,null,64,96856,1008,120,13,0,1.0408,0.1239,0.0134,0.0000,0.0780,0.0250,0.0073,0.0000
+discrete,t5,hratt marker,,"rare, A only",null,64,128555,1865,439,153,18,1.4508,0.3415,0.1189,0.0140,0.0739,0.0372,0.0241,0.0081
+discrete,t5,hratt marker,,"rare, B only",null,64,124602,1474,244,61,4,1.1833,0.1959,0.0490,0.0032,0.0765,0.0312,0.0175,0.0039
+discrete,t5,hratt marker,,"common, more variable in A",null,64,18958,185,30,6,0,0.9760,0.1584,0.0317,0.0000,0.1708,0.0620,0.0248,0.0000
+discrete,t5,hratt marker,,"common, more variable in B",null,64,36783,373,39,3,0,1.0142,0.1059,0.0082,0.0000,0.1150,0.0342,0.0093,0.0000
+discrete,polygenic gaussian,hratt marker,,MAC 1,null,64,8358,63,4,0,0,0.7626,0.0457,0.0000,0.0000,0.2071,0.0549,0.0000,0.0000
+discrete,polygenic gaussian,hratt marker,,MAC 2-5,null,64,28136,286,17,3,0,1.0162,0.0600,0.0100,0.0000,0.1237,0.0268,0.0147,0.0000
+discrete,polygenic gaussian,hratt marker,,MAC 6-20,null,64,25863,271,25,4,0,1.0468,0.0984,0.0159,0.0000,0.1103,0.0414,0.0155,0.0000
+discrete,polygenic gaussian,hratt marker,,MAC 21-40,null,64,27062,277,16,3,0,1.0225,0.0587,0.0111,0.0000,0.1348,0.0296,0.0126,0.0000
+discrete,polygenic gaussian,hratt marker,,MAC 21-40,target,64,512,476,431,372,146,92.9688,84.1797,72.6562,28.5156,2.2854,3.1590,4.1212,4.5357
+discrete,polygenic gaussian,hratt marker,,MAC 1-40,null,64,89419,897,62,10,0,1.0026,0.0693,0.0112,0.0000,0.0604,0.0186,0.0073,0.0000
+discrete,polygenic gaussian,hratt marker,,common,null,64,32267,301,37,1,0,0.9337,0.1148,0.0031,0.0000,0.1193,0.0499,0.0062,0.0000
+discrete,polygenic gaussian,hratt marker,,common,target,64,512,384,256,160,20,75.0000,50.0000,31.2500,3.9062,3.6903,4.0502,3.9339,1.8346
+discrete,polygenic gaussian,hratt marker,,"rare, A only",null,64,42736,421,25,4,0,0.9847,0.0582,0.0094,0.0000,0.0957,0.0225,0.0091,0.0000
+discrete,polygenic gaussian,hratt marker,,"rare, B only",null,64,41617,425,34,6,0,1.0213,0.0820,0.0143,0.0000,0.1051,0.0292,0.0112,0.0000
+discrete,polygenic gaussian,hratt marker,,"common, more variable in A",null,64,6381,55,10,0,0,0.8734,0.1602,0.0000,0.0000,0.3162,0.2060,0.0000,0.0000
+discrete,polygenic gaussian,hratt marker,,"common, more variable in B",null,64,12136,124,18,0,0,1.0185,0.1458,0.0000,0.0000,0.1781,0.0634,0.0000,0.0000
+discrete,polygenic t5,hratt marker,,MAC 1,null,64,8358,108,33,12,3,1.2982,0.3938,0.1427,0.0340,0.2546,0.1168,0.0877,0.0498
+discrete,polygenic t5,hratt marker,,MAC 2-5,null,64,28136,338,50,12,2,1.1986,0.1761,0.0422,0.0067,0.1173,0.0493,0.0243,0.0095
+discrete,polygenic t5,hratt marker,,MAC 6-20,null,64,25863,274,42,5,0,1.0613,0.1626,0.0193,0.0000,0.1348,0.0478,0.0167,0.0000
+discrete,polygenic t5,hratt marker,,MAC 21-40,null,64,27062,261,31,6,0,0.9654,0.1150,0.0221,0.0000,0.1227,0.0396,0.0173,0.0000
+discrete,polygenic t5,hratt marker,,MAC 21-40,target,64,512,481,426,359,137,93.9453,83.2031,70.1172,26.7578,2.0810,3.3481,3.9581,4.7490
+discrete,polygenic t5,hratt marker,,MAC 1-40,null,64,89419,981,156,35,5,1.0966,0.1744,0.0391,0.0056,0.0744,0.0264,0.0139,0.0058
+discrete,polygenic t5,hratt marker,,common,null,64,32267,352,29,1,0,1.0907,0.0898,0.0031,0.0000,0.1150,0.0263,0.0062,0.0000
+discrete,polygenic t5,hratt marker,,common,target,64,512,369,255,155,12,72.0703,49.8047,30.2734,2.3438,4.1162,4.3979,4.1185,1.2283
+discrete,polygenic t5,hratt marker,,"rare, A only",null,64,42736,510,97,26,4,1.1940,0.2271,0.0610,0.0095,0.0981,0.0446,0.0248,0.0116
+discrete,polygenic t5,hratt marker,,"rare, B only",null,64,41617,418,50,6,1,1.0042,0.1197,0.0144,0.0023,0.1126,0.0342,0.0113,0.0046
+discrete,polygenic t5,hratt marker,,"common, more variable in A",null,64,6381,86,10,1,0,1.3587,0.1565,0.0158,0.0000,0.3536,0.0918,0.0315,0.0000
+discrete,polygenic t5,hratt marker,,"common, more variable in B",null,64,12136,110,7,0,0,0.9093,0.0589,0.0000,0.0000,0.1665,0.0423,0.0000,0.0000
+discrete,equal,hratt marker,rank-normal,MAC 1,null,64,25098,206,18,0,0,0.8200,0.0708,0.0000,0.0000,0.1299,0.0324,0.0000,0.0000
+discrete,equal,hratt marker,rank-normal,MAC 2-5,null,64,84512,814,89,9,0,0.9623,0.1052,0.0106,0.0000,0.0699,0.0201,0.0073,0.0000
+discrete,equal,hratt marker,rank-normal,MAC 6-20,null,64,77643,758,69,8,0,0.9760,0.0889,0.0103,0.0000,0.0682,0.0211,0.0078,0.0000
+discrete,equal,hratt marker,rank-normal,MAC 21-40,null,64,81119,769,53,4,0,0.9471,0.0652,0.0049,0.0000,0.0779,0.0177,0.0048,0.0000
+discrete,equal,hratt marker,rank-normal,MAC 1-40,null,64,268372,2547,229,21,0,0.9489,0.0853,0.0078,0.0000,0.0396,0.0111,0.0035,0.0000
+discrete,equal,hratt marker,rank-normal,common,null,64,96856,953,97,5,0,0.9841,0.1001,0.0052,0.0000,0.0629,0.0176,0.0045,0.0000
+discrete,equal,hratt marker,rank-normal,"rare, A only",null,64,128555,1231,121,12,0,0.9574,0.0941,0.0093,0.0000,0.0556,0.0176,0.0058,0.0000
+discrete,equal,hratt marker,rank-normal,"rare, B only",null,64,124602,1168,97,7,0,0.9376,0.0778,0.0056,0.0000,0.0547,0.0148,0.0046,0.0000
+discrete,equal,hratt marker,rank-normal,"common, more variable in A",null,64,18958,200,20,1,0,1.0548,0.1054,0.0052,0.0000,0.1497,0.0447,0.0104,0.0000
+discrete,equal,hratt marker,rank-normal,"common, more variable in B",null,64,36783,340,39,2,0,0.9243,0.1060,0.0055,0.0000,0.1168,0.0325,0.0077,0.0000
+discrete,gaussian,hratt marker,rank-normal,MAC 1,null,64,25098,270,35,0,0,1.0758,0.1405,0.0000,0.0000,0.1456,0.0550,0.0000,0.0000
+discrete,gaussian,hratt marker,rank-normal,MAC 2-5,null,64,84512,866,99,12,0,1.0244,0.1172,0.0141,0.0000,0.0676,0.0232,0.0081,0.0000
+discrete,gaussian,hratt marker,rank-normal,MAC 6-20,null,64,77643,764,66,9,0,0.9841,0.0851,0.0116,0.0000,0.0701,0.0201,0.0081,0.0000
+discrete,gaussian,hratt marker,rank-normal,MAC 21-40,null,64,81119,804,58,4,0,0.9903,0.0714,0.0049,0.0000,0.0805,0.0215,0.0048,0.0000
+discrete,gaussian,hratt marker,rank-normal,MAC 1-40,null,64,268372,2704,258,25,0,1.0075,0.0961,0.0093,0.0000,0.0412,0.0123,0.0036,0.0000
+discrete,gaussian,hratt marker,rank-normal,common,null,64,96856,966,94,8,0,0.9975,0.0971,0.0083,0.0000,0.0661,0.0200,0.0055,0.0000
+discrete,gaussian,hratt marker,rank-normal,"rare, A only",null,64,128555,1392,157,15,0,1.0827,0.1220,0.0117,0.0000,0.0629,0.0219,0.0062,0.0000
+discrete,gaussian,hratt marker,rank-normal,"rare, B only",null,64,124602,1167,90,8,0,0.9367,0.0722,0.0064,0.0000,0.0496,0.0172,0.0048,0.0000
+discrete,gaussian,hratt marker,rank-normal,"common, more variable in A",null,64,18958,206,20,1,0,1.0864,0.1054,0.0052,0.0000,0.1605,0.0447,0.0104,0.0000
+discrete,gaussian,hratt marker,rank-normal,"common, more variable in B",null,64,36783,345,38,3,0,0.9376,0.1033,0.0082,0.0000,0.1164,0.0361,0.0093,0.0000
+discrete,t5,hratt marker,rank-normal,MAC 1,null,64,25098,217,13,0,0,0.8646,0.0507,0.0000,0.0000,0.1200,0.0276,0.0000,0.0000
+discrete,t5,hratt marker,rank-normal,MAC 2-5,null,64,84512,821,94,7,0,0.9719,0.1117,0.0082,0.0000,0.0677,0.0231,0.0059,0.0000
+discrete,t5,hratt marker,rank-normal,MAC 6-20,null,64,77643,803,84,11,0,1.0358,0.1081,0.0140,0.0000,0.0809,0.0234,0.0106,0.0000
+discrete,t5,hratt marker,rank-normal,MAC 21-40,null,64,81119,788,71,4,0,0.9713,0.0874,0.0050,0.0000,0.0654,0.0186,0.0048,0.0000
+discrete,t5,hratt marker,rank-normal,MAC 1-40,null,64,268372,2629,262,22,0,0.9796,0.0977,0.0082,0.0000,0.0379,0.0107,0.0039,0.0000
+discrete,t5,hratt marker,rank-normal,common,null,64,96856,967,119,8,0,0.9985,0.1228,0.0083,0.0000,0.0660,0.0231,0.0062,0.0000
+discrete,t5,hratt marker,rank-normal,"rare, A only",null,64,128555,1299,127,7,0,1.0105,0.0989,0.0054,0.0000,0.0649,0.0190,0.0045,0.0000
+discrete,t5,hratt marker,rank-normal,"rare, B only",null,64,124602,1177,123,14,0,0.9448,0.0987,0.0112,0.0000,0.0545,0.0160,0.0074,0.0000
+discrete,t5,hratt marker,rank-normal,"common, more variable in A",null,64,18958,188,27,5,0,0.9921,0.1425,0.0264,0.0000,0.1533,0.0579,0.0228,0.0000
+discrete,t5,hratt marker,rank-normal,"common, more variable in B",null,64,36783,378,37,1,0,1.0278,0.1005,0.0027,0.0000,0.0997,0.0287,0.0054,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,MAC 1,null,64,8358,67,2,0,0,0.8098,0.0238,0.0000,0.0000,0.2273,0.0333,0.0000,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,MAC 2-5,null,64,28136,274,19,1,0,0.9714,0.0666,0.0033,0.0000,0.1111,0.0307,0.0065,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,MAC 6-20,null,64,25863,257,24,2,0,0.9942,0.0932,0.0079,0.0000,0.1157,0.0408,0.0111,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,MAC 21-40,null,64,27062,267,16,2,0,0.9865,0.0588,0.0073,0.0000,0.1289,0.0314,0.0102,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,MAC 21-40,target,64,512,483,438,385,173,94.3359,85.5469,75.1953,33.7891,1.8392,3.0072,4.2183,4.1513
+discrete,polygenic gaussian,hratt marker,rank-normal,MAC 1-40,null,64,89419,865,61,5,0,0.9672,0.0682,0.0056,0.0000,0.0619,0.0178,0.0048,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,common,null,64,32267,307,39,1,0,0.9521,0.1209,0.0031,0.0000,0.1309,0.0520,0.0062,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,common,target,64,512,413,297,186,24,80.6641,58.0078,36.3281,4.6875,3.6451,4.1396,4.3351,1.9669
+discrete,polygenic gaussian,hratt marker,rank-normal,"rare, A only",null,64,42736,417,27,2,0,0.9759,0.0632,0.0047,0.0000,0.0856,0.0238,0.0065,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,"rare, B only",null,64,41617,402,30,3,0,0.9656,0.0722,0.0071,0.0000,0.1004,0.0256,0.0081,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,"common, more variable in A",null,64,6381,65,12,0,0,1.0257,0.1910,0.0000,0.0000,0.3437,0.2135,0.0000,0.0000
+discrete,polygenic gaussian,hratt marker,rank-normal,"common, more variable in B",null,64,12136,124,15,0,0,1.0254,0.1210,0.0000,0.0000,0.1731,0.0639,0.0000,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,MAC 1,null,64,8358,83,7,2,0,0.9997,0.0801,0.0231,0.0000,0.2014,0.0657,0.0324,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,MAC 2-5,null,64,28136,260,28,5,0,0.9213,0.0999,0.0176,0.0000,0.1111,0.0365,0.0152,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,MAC 6-20,null,64,25863,261,30,3,0,1.0089,0.1159,0.0117,0.0000,0.1306,0.0499,0.0133,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,MAC 21-40,null,64,27062,252,31,4,0,0.9293,0.1148,0.0146,0.0000,0.1103,0.0349,0.0143,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,MAC 21-40,target,64,512,484,437,385,158,94.5312,85.3516,75.1953,30.8594,2.1457,3.2226,3.7523,4.5866
+discrete,polygenic t5,hratt marker,rank-normal,MAC 1-40,null,64,89419,856,96,14,0,0.9569,0.1074,0.0156,0.0000,0.0685,0.0239,0.0093,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,common,null,64,32267,318,24,0,0,0.9853,0.0743,0.0000,0.0000,0.1017,0.0286,0.0000,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,common,target,64,512,413,303,197,20,80.6641,59.1797,38.4766,3.9062,4.0091,4.4242,4.6314,1.7482
+discrete,polygenic t5,hratt marker,rank-normal,"rare, A only",null,64,42736,392,43,5,0,0.9187,0.1010,0.0116,0.0000,0.0817,0.0322,0.0120,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,"rare, B only",null,64,41617,401,48,8,0,0.9634,0.1151,0.0189,0.0000,0.1071,0.0334,0.0143,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,"common, more variable in A",null,64,6381,80,8,0,0,1.2676,0.1239,0.0000,0.0000,0.3500,0.0936,0.0000,0.0000
+discrete,polygenic t5,hratt marker,rank-normal,"common, more variable in B",null,64,12136,100,4,0,0,0.8251,0.0330,0.0000,0.0000,0.1640,0.0323,0.0000,0.0000
