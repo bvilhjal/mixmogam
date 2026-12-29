@@ -93,18 +93,17 @@ for method in ["exact", "bolt-inf", "bolt", "hratt"]:
 
 | method | time | λ_GC | Bonferroni hits | QTL found | hits far from a QTL |
 |---|---|---|---|---|---|
-| `exact` | 2.3 s | 1.042 | 5 | 5/8 | 0 |
-| `bolt-inf` | 1.0 s | 1.051 | 5 | 5/8 | 0 |
-| `bolt` | 20.5 s | 1.136 | 6 | 6/8 | 0 |
-| `hratt` | 20.6 s | 0.999 | 5 | 5/8 | 0 |
+| `exact` | 1.8 s | 1.042 | 5 | 5/8 | 0 |
+| `bolt-inf` | 0.5 s | 1.051 | 5 | 5/8 | 0 |
+| `bolt` | 11.7 s | 1.136 | 6 | 6/8 | 0 |
+| `hratt` | 8.8 s | 0.999 | 5 | 5/8 | 0 |
 
 ![QQ plots by method](tutorial/fig3_methods_qq.png)
 
 - `exact` is the reference at this size, and `method="auto"` picks it up to
   5,000 samples (`bolt-inf` above). The other engines avoid the O(n³)
-  factorizations, which pays at larger n. In the single timed run at
-  n = 1,500, `bolt-inf` took 1.0 s against 2.3 s for `exact`, while `bolt` and
-  `hratt` took about 20 s.
+  factorizations, which pays at larger n. The times are medians of three
+  runs with one BLAS thread on an Apple M2 Pro.
 - `bolt` and `hratt` give larger −log10 p at the strongest QTL than `exact`
   (57-61 against 43). Read nothing into that here: neither fit converged (next
   point), and their retrospective score tests are a different statistic from

@@ -10,16 +10,9 @@
 \usepackage{placeins}
 \usepackage{enumitem}
 \setlist[enumerate]{itemsep=2.5pt,parsep=0pt,topsep=5pt}
-\usepackage{tikz}
-\usetikzlibrary{positioning,calc,arrows.meta}
-\definecolor{oiblue}{HTML}{0072B2}
-\definecolor{oigreen}{HTML}{009E73}
-\definecolor{oiorange}{HTML}{E69F00}
-\definecolor{oipink}{HTML}{CC79A7}
-\definecolor{oivermillion}{HTML}{D55E00}
 \usepackage{xr-hyper}
 \usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
-\hypersetup{pdftitle={Mixed-model association under population structure},pdfauthor={mixmogam contributors}}
+\hypersetup{pdftitle={HRATT: calibrated two-step mixed-model association with unbiased effects and sampling weights},pdfauthor={mixmogam contributors}}
 \newcommand{\y}{\mathbf{y}}
 \newcommand{\z}{\mathbf{z}}
 \newcommand{\w}{\mathbf{w}}
@@ -46,8 +39,8 @@
 \renewcommand{\textfraction}{.1}
 \renewcommand{\floatpagefraction}{.8}
 
-\title{Mixed-model association under population structure:\\
-per-variant calibration and a cross-fitted two-step test in mixmogam}
+\title{HRATT: calibrated two-step mixed-model association\\
+with unbiased effects and sampling weights}
 \author{mixmogam contributors}
 \date{29 December 2026}
 
@@ -58,52 +51,36 @@ per-variant calibration and a cross-fitted two-step test in mixmogam}
 \maketitle
 
 \begin{abstract}
-Mixed-model association methods for large cohorts, such as BOLT-LMM and
-LDAK-KVIK, scale a cheap statistic by one calibration constant instead of
-computing each variant's test denominator, and judge the constant by
-genome-wide summaries. We asked what this does to individual variants,
-and we extended a two-step test to effect estimation,
-sampling weights and case-control outcomes. The exact denominator depends on
-how a variant loads on the eigenvectors of the background covariance, so a
-constant can be right on average and wrong in opposite directions for
-different variants. We tested this with a known covariance and in LDAK-KVIK,
-BOLT-LMM, REGENIE, fastGWA and SAIGE on 125 simulated panels of
-6,144 people with 1000 Genomes haplotypes. In admixed people without principal
-components (PCs), BOLT-LMM's mean null $\chi^2$ was 1.00, but 13\% lower in the
-fifth of variants most correlated with ancestry than in the least
-correlated fifth. PCs removed the gradient. When residual variance differed
-fourfold between two ancestry groups, every program rejected about 3\% of the
-rare null variants seen only in the more variable group and 0.1\% of those
-seen only in the other, at a nominal 1\%. HRATT, our two-step test after
-LDAK-KVIK, rejected 1.0\% of both with a genotype variance per ancestry group
-and a rank transform of the trait. It was calibrated in unrelated, sibling and
-admixed people, with 93--98\% of LDAK-KVIK's signal. Part of the difference is
-the price of cross-fitting its polygenic scores, which brought effects from
-15--19\% too small to within 1\% of the truth. Under selection on the outcome
-weighted effects stayed 5\% too small, and at $10^{-3}$ a retrospective variance
-with a saddlepoint tail gave 0.97 times the nominal rate at minor allele
-frequency 1--5\%, against 17 for the sandwich variance. On the
-\emph{Arabidopsis thaliana} RegMap panel four methods each recovered six of
-seven known trait--gene pairs. On one thread HRATT scanned 20,000 variants in
-100,000 people in 25 seconds with a moment estimator of heritability, and LDAK-KVIK in 48. Nearly all calibration evidence is
-simulated, and only three of the eight claims we had fixed for the comparison
-held in full.
+Two-step mixed-model tests such as BOLT-LMM, REGENIE and LDAK-KVIK made genome-wide association feasible in
+biobanks. They fit a polygenic score and then test each variant against what the score leaves. Three needs
+remain. A score fitted on the tested samples absorbs part of each effect, one variance for everybody misjudges the rare
+variants of an ancestry group that varies more than the others, and sampling weights change the variance of the test.
+HRATT follows the design of LDAK-KVIK, cross-fits the score and takes the
+variance of each test from the genotypes given the residuals, a construction that covers weights, case-control outcomes,
+relatives and ancestry groups. We compared it with LDAK-KVIK, BOLT-LMM, REGENIE, fastGWA and SAIGE on 125
+simulated panels of 6,144 people with 1000 Genomes haplotypes. HRATT was calibrated in unrelated, sibling and
+admixed people (mean null $\chi^2$ 1.00--1.02) and had 93--98\% of LDAK-KVIK's signal. Its effects were within 1\% of those
+that the variant's own chromosome implies, and the rescaled effects of LDAK-KVIK and BOLT-LMM within 1.5\%. Against the
+whole-genome target we had prespecified, all three were 2--5\% low. Cross-fitting cost 2--4\% of the signal, where
+theory predicts 3\%, and without it effects were 15--19\% too small. When residual variance differed fourfold between two
+ancestry groups, every program we tested rejected about 3\% of the rare null variants seen only in the more variable group and
+0.1\% of those seen only in the other, at a nominal 1\%. With a variance per group and the trait on ranks, HRATT rejected
+1.0\% of both. Under selection on the outcome, weighted tests of low-frequency variants rejected 0.97 times the
+nominal $10^{-3}$, against 17 times with the sandwich variance, but effects stayed 5\% too small.
+On one thread HRATT scanned 20,000 variants in 100,000 people in 48 seconds, as LDAK-KVIK did, and in 25 with its moment
+estimator, with two to two and a half times the memory. In the \emph{Arabidopsis thaliana} RegMap panel it recovered six of seven known
+trait--gene pairs. Nearly all calibration evidence is simulated, and three of our eight prespecified claims held in full.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
 
-A mixed-model association test asks whether a candidate variant explains
-phenotypic variation beyond specified covariates and a model of the
-genetic background. Its appeal is that one relationship matrix can
-describe close relatives, cryptic relatedness and broad population
-structure. Efficient implementations made the approach practical in model
-organisms and in human studies
-\citep{kang2008,kang2010,lippert2011,zhou2012}. The test is nevertheless
-conditional on assumptions about the phenotype mean, the background
-covariance and the way nuisance parameters are fitted. An accurate matrix
-calculation does not repair a misspecified mean, and a good prediction
-model is not by itself a valid association test.
+Genome-wide association studies are run in samples that are rarely simple. A large cohort includes relatives,
+people of several ancestries and volunteers who differ from those who declined \citep{schoeler2023}, and its effect
+estimates go on to polygenic scores and meta-analyses. Mixed models are the usual answer to relatedness and
+structure. They test a variant beyond the covariates and a model of the genetic background, in which one relationship
+matrix describes close relatives, cryptic relatedness and broad population structure
+\citep{kang2008,kang2010,lippert2011,zhou2012}.
 
 Cohort size has changed how these tests are computed. Dense methods
 factorize an $n\times n$ covariance matrix and reuse the factorization
@@ -116,10 +93,7 @@ LDAK-KVIK fits an elastic net \citep{hof2025} and Quickdraws uses
 variational inference \citep{loya2025}. The exact denominator of a
 variant's statistic needs a solve per variant, which these methods avoid.
 BOLT-LMM and LDAK-KVIK scale a cheaper statistic by one constant, as
-GRAMMAR-Gamma does \citep{svishcheva2012}. Fitting and testing differ
-between the programs, so a finding about one denominator approximation
-applies to that approximation and not to every two-step method.
-
+GRAMMAR-Gamma does \citep{svishcheva2012}. 
 Two statistical choices cut across these designs and are well understood.
 First, a candidate variant and its neighbours can contribute to the
 background predictor they are tested against. This proximal contamination
@@ -130,140 +104,47 @@ covariance and adjusting the phenotype mean with principal components
 (PCs) address different parts of that problem
 \citep{price2006,vilhjalmsson2013}.
 
-Three questions are less settled, and they motivate this work.
+Three needs are less well served, and they motivate this work.
 \begin{enumerate}
- \item \emph{What does one calibration constant do to an individual
- variant?} Calibration is usually reported as a genome-wide inflation
- factor or an LD-score intercept. Both average over variants. What a
- user needs is the rejection probability of a variant, or of a
- prespecified class of variants, under a stated null. Under structure the
- exact denominator differs between variants of the same norm, so an
- average can look right while one class of variants is inflated and
- another deflated. Rare variants raise the question again in samples of
- mixed ancestry. Many occur in one ancestry only, and the trait's variance
- in that group need not match the average \citep{sofer2021}.
- \item \emph{Can a two-step test also report unbiased effects?} A score
- fitted on all samples absorbs part of each tested variant's effect, the
- bias that GRAMMAR-Gamma was designed to correct
- \citep{aulchenko2007,svishcheva2012}. LDAK-KVIK corrects effects with
- one genome-wide factor, and REGENIE avoids the problem by predicting
- each sample out of fold. To our knowledge, out-of-fold prediction has
- not been evaluated for an elastic-net predictor of the LDAK-KVIK type.
- \item \emph{How should a two-step test handle sampling weights and
- case-control outcomes?} Inverse-probability weights can correct for
- selective participation \citep{schoeler2023}, but they change the
- variance of the score. The robust sandwich variance that usually
- accompanies weighted regression was not designed for the tail of a
- genome-wide test at low allele frequency. The model-based variance of
- logistic score tests with saddlepoint tails \citep{dey2017,zhou2018}
- relies on fitted probabilities, which an in-sample polygenic offset can
- overfit when cases are few.
+ \item \emph{Unbiased effects.} A score fitted on all samples absorbs part of each tested variant's effect,
+ the bias that GRAMMAR-Gamma was designed to correct \citep{aulchenko2007,svishcheva2012}. LDAK-KVIK corrects effects
+ with one genome-wide factor, and REGENIE avoids the problem by predicting each sample out of fold. To our knowledge,
+ out-of-fold prediction has not been evaluated for an elastic-net predictor of the LDAK-KVIK type.
+ \item \emph{Tests that hold for the individual variant.} Calibration is usually reported as a genome-wide inflation
+ factor or an LD-score intercept. Both average over variants, whereas a user needs the rejection probability of
+ a variant, or of a prespecified class of variants. Two-step tests give all variants the same residual variance, and BOLT-LMM and
+ LDAK-KVIK also one calibration constant. Both can be right on average and wrong for some variants. Many rare
+ variants occur in one ancestry only, and the trait's variance in that group need not match the average \citep{sofer2021}.
+ Under structure the exact denominator also differs between variants of the same norm.
+ \item \emph{Sampling weights and case-control outcomes.} Inverse-probability weights can correct for
+ selective participation \citep{schoeler2023}, but they change the variance of the score. The robust sandwich variance
+ that usually accompanies weighted regression was not designed for the tail of a genome-wide test at low allele
+ frequency. The model-based variance of logistic score tests with saddlepoint tails \citep{dey2017,zhou2018}
+ relies on fitted probabilities, which an in-sample polygenic offset can overfit when cases are few.
 \end{enumerate}
 
-We address the three questions with mixmogam, an open Python package that
-began with multi-locus mixed-model association \citep{segura2012} and now
-provides an exact dense LOCO scan, two BOLT-style tests and the
-Heritability-weighted Residual Association Two-step Test (HRATT), our
-implementation of the LDAK-KVIK design (Figure~\ref{fig:overview}a). We
-make four contributions. First, we write the exact denominator in the
-eigenbasis of the background covariance and derive the exact rejection
-probability of a test with an approximate denominator
-(Figure~\ref{fig:overview}b). A known-covariance experiment with held-out
-variants then measures the error of one constant and of a low-rank
-correction. Second, we run mixmogam and the official programs on the same files, in
-unrelated people, siblings and admixed people, and we
-measure and correct what unequal residual variance and heavy-tailed traits
-do to tests of rare variants. Third,
-we add cross-fitted LOCO scores to HRATT and measure their effect on
-effect estimates, power and calibration. Fourth, we extend HRATT to
-sampling weights and case-control outcomes with a retrospective variance,
-a saddlepoint tail and covariate-specific genotype distributions, and
-validate the extension in prespecified simulations with selection. We
-also check the methods against known major genes on the RegMap panel
-\citep{atwell2010,horton2012} and report time and memory up to 100,000
-samples.
+We address them with the Heritability-weighted Residual Association Two-step Test (HRATT, Figure~\ref{fig:overview}).
+HRATT follows the design of LDAK-KVIK but is a separate implementation with three changes. It cross-fits the elastic-net
+score. It takes the variance of each test from the genotypes given the residuals, a construction that covers sampling weights, case-control
+outcomes, relatives and ancestry groups of unequal variance. And it can analyse a trait
+on the scale of its ranks. HRATT is part of mixmogam, an open Python package that began with multi-locus mixed-model
+association \citep{segura2012} and also provides an exact dense scan and two BOLT-style tests, which serve as references here.
+
+We ran HRATT and the official programs on the same files, in unrelated people, siblings and admixed people, with
+criteria fixed before the runs. We measured what cross-fitting does to effects and to the signal, what unequal
+variance and heavy tails do to tests of rare variants, and whether weighted and case-control tests hold under
+selection. We also asked what one calibration constant does to an individual variant, and derive the exact rejection
+probability of a test with an approximate denominator. Known major genes on the RegMap panel
+\citep{atwell2010,horton2012} check the tests on real data, and we report time and memory up to 100,000 people.
 
 \begin{figure}[tbp]
 \centering
-\begin{tikzpicture}[
-  font=\scriptsize, >={Stealth[length=3.5pt]},
-  box/.style={draw=black!50, rounded corners=1.5pt, align=flush left, inner sep=2.5pt,
-    fill=white, execute at begin node={\hyphenpenalty=10000\setlength{\baselineskip}{8.4pt}}},
-  grey/.style={box, fill=black!4},
-  inbox/.style={grey, text width=25mm},
-  prep/.style={grey, text width=29mm},
-  meth/.style={box, text width=59mm},
-  outb/.style={grey, text width=19mm},
-  lab/.style={font=\footnotesize\bfseries, anchor=south west, inner sep=0pt},
-  flow/.style={->, draw=black!55, semithick},
-  line/.style={draw=black!55, semithick},
-]
-\newcommand{\secref}[1]{\hfill{\color{black!50}\S#1}}
-% ---------- panel (a): pipeline ----------
-\node[lab] at (0,1mm) {(a) One scan, four ways to form the test};
-\node[inbox, anchor=north west] (geno) at (0,-1mm) {\textbf{Genotypes} $\mathbf Z$\\ BED, PGEN, BGEN or VCF; hard calls 0, 1, 2};
-\node[inbox, below=2mm of geno] (pheno) {\textbf{Phenotype} $\y$\\ quantitative. HRATT also accepts binary traits and weights.};
-\node[inbox, below=2mm of pheno] (cov) {\textbf{Covariates} $\X$\\ intercept and ancestry PCs};
-\node[prep, anchor=north west] (std) at (30mm,-1mm) {\textbf{Standardize markers}\\ mean-impute missing calls};
-\node[prep, below=3.5mm of std] (loco) {\textbf{LOCO background}\\ exclude the candidate's chromosome group $g$ from the background covariance or predictor};
-\node[prep, below=3.5mm of loco] (null) {\textbf{Null variance fit}\\ $\delta=\sigma_e^2/\sigma_g^2$ by REML. HRATT also offers HE.};
-\draw[flow] (std) -- (loco);
-\draw[flow] (loco) -- (null);
-\node[meth, anchor=north west] (exact) at (66mm,-1mm) {\textbf{\code{exact}}\ \ dense\secref{\ref{sec:exact}}\\
- REML refit per LOCO group by Cholesky; GLS $F$ test with the exact denominator $\z_j^\top\Pm_H\z_j$ for every variant. Default up to 5,000 samples.};
-\node[meth, below=1.5mm of exact] (inf) {\textbf{\code{bolt-inf}}\ \ BOLT-style inf\secref{\ref{sec:scalar}}\\
- One variance fit and conjugate-gradient solves. The retrospective statistic is scaled by one constant fitted to 30 exact statistics, or by the spectral option. Default above 5,000 samples.};
-\node[meth, below=1.5mm of inf] (mix) {\textbf{\code{bolt}}\ \ adaptive mixture\secref{\ref{S-sec:spectral-production}}\\
- Cross-validation selects a two-Gaussian prior or \code{bolt-inf}. Recalibrate the mixture by LD-score intercepts or medians. Fall back to \code{bolt-inf} if calibration fails.};
-\node[meth, below=1.5mm of mix] (hratt) {\textbf{\code{hratt}}\ \ two steps, after LDAK-KVIK\secref{\ref{sec:hratt}}\\
- Cross-fit elastic-net LOCO scores. Test each variant against the adjusted residual. Use a saddlepoint tail for large binary or weighted scores.};
-\foreach \n/\c in {exact/oiblue, inf/oigreen, mix/oiorange, hratt/oipink}{
-  \fill[\c] ([xshift=0.3pt,yshift=-1.2pt]\n.north west) rectangle ([xshift=2.4pt,yshift=1.2pt]\n.south west);
-}
-\coordinate (gather) at ($(exact.east)+(2.5mm,0)$);
-\node[outb, anchor=west] (res) at ($(gather|-inf.north)+(2.5mm,0)$) {\textbf{Per variant}\\ effect, standard error, $p$ value};
-\node[outb, below=3mm of res] (diag) {\textbf{Per fit}\\ convergence, calibration spread, $\lambda_{\mathrm{GC}}$};
-\draw[flow] (geno.east) -- ++(1.2mm,0) |- (std.west);
-\draw[flow] (pheno.east) -- ++(1.2mm,0) |- ([yshift=0.8mm]null.west);
-\draw[flow] (cov.east) -- ++(1.2mm,0) |- ([yshift=-0.8mm]null.west);
-\coordinate (fan) at ($(null.east)+(1.8mm,0)$);
-\draw[line] (null.east) -- (fan);
-\draw[line] (fan|-exact.west) -- (fan|-hratt.west);
-\foreach \n in {exact,inf,mix,hratt}{ \draw[flow] (fan|-\n.west) -- (\n.west); \draw[line] (\n.east) -- (gather|-\n.east); }
-\draw[line] (gather|-exact.east) -- (gather|-hratt.east);
-\draw[flow] (gather|-res.west) -- (res.west);
-\draw[flow] (gather|-diag.west) -- (diag.west);
-
-% ---------- panel (b): why the denominator matters ----------
-\path (hratt.south) ++(0,-6mm) coordinate (btop);
-\begin{scope}[shift={(0,0|-btop)}]
-\node[lab] at (0,0) {(b) Equal norms, different denominators};
-\def\bw{2.2mm}
-\newcommand{\minibars}[4]{% x offset, colour, heights, title
- \begin{scope}[xshift=#1, yshift=-23mm]
-  \draw[black!55] (0,0) -- (23mm,0); \draw[black!55] (0,0) -- (0,14mm);
-  \foreach \h [count=\i] in {#3}{\fill[#2] ({(\i-1)*\bw+0.35mm},0) rectangle ({\i*\bw},\h mm);}
-  \node[anchor=north, inner sep=1.5pt] at (11.5mm,0) {eigenvector $\ell$};
-  \node[anchor=south, inner sep=1pt, align=center] at (11.5mm,14.5mm) {#4};
- \end{scope}}
-\minibars{0mm}{black!35}{13,8.5,5.6,3.9,3.0,2.5,2.2,2.0,1.9,1.8}{background variance\\$\lambda_\ell+\delta$}
-\minibars{30mm}{oivermillion}{11,6.5,3,1.5,1,.8,.6,.5,.4,.4}{variant A\\loads on structure}
-\minibars{60mm}{oiblue}{.6,.8,1.4,2.5,3.1,3.4,3.4,3.5,3.5,3.5}{variant B\\loads on the bulk}
-\node[anchor=north west, text width=66mm, align=flush left, inner sep=0pt,
-  execute at begin node={\setlength{\baselineskip}{8.6pt}}] at (93mm,-3.5mm) {%
- After projecting out covariates, bars show squared loadings $a_{\ell j}^2$ on the background eigenvectors (\S\ref{sec:scalar}). Both variants have the same norm. The exact denominator $q_j=\sum_\ell a_{\ell j}^2/(\lambda_\ell+\delta)$ is smaller for A. Using the average deflates the test for A and inflates it for B. Restoring leading eigenvectors reduces the gap (Figure~\ref{fig:geometry}).};
-\end{scope}
-\end{tikzpicture}
-\caption{Association tests in mixmogam. (a) Each method excludes the
-candidate's chromosome group from the background (LOCO). Methods differ
-in variance fitting, prediction and calibration. Only \code{exact} computes
-the prospective denominator for every variant. The other paths scale a
-retrospective statistic. Even when \code{bolt} selects the mixture,
-effects and standard errors come from \code{bolt-inf}.
-(b) In this schematic two variants with the same norm load on
-different eigenvectors of the background covariance, so one constant cannot
-match both denominators. Figure~\ref{fig:geometry} measures the
-consequence.}
+\includegraphics{figures/fig1_overview.pdf}
+\caption{HRATT in brief (schematic). (a) Step~1 fits a polygenic score. Marker effects come from four folds of the
+people and leave out the chromosome of the tested variant (hatched). They predict the fifth fold (pink), so
+neither a person's own phenotype nor the tested variant enters that person's score. (b) Step~2 tests the variant
+against the phenotype minus the score. The bars are made-up residuals of people from two ancestry groups, and red dots
+mark the carriers of a rare variant. (c) What HRATT changes, and the figure that measures the effect of each change.}
 \label{fig:overview}
 \end{figure}
 
@@ -311,7 +192,7 @@ $S_0=\y^\top\Pm_H\y$, generalized least squares gives
  F_j=\frac{U_j^2/q_j}{(S_0-U_j^2/q_j)/(n-p-1)}.
  \label{eq:f}
 \end{equation}
-The quantity $q_j$ is the denominator this paper is about. It is the
+The denominator $q_j$ is the
 squared length of the candidate after the covariates are removed, measured
 in the metric of the background precision. Under a Gaussian null with a
 fixed and correct covariance shape, $F_j\sim F_{1,n-p-1}$. In practice
@@ -333,106 +214,6 @@ We use this known-covariance statistic as the reference in
 Section~\ref{sec:res-geometry}, because it separates an error in the
 denominator from uncertainty in the estimated variance components.
 
-\subsection{One calibration constant and the spectrum of the denominator}
-\label{sec:scalar}
-
-Computing $q_j$ needs a solve with $\Hm$ for every variant. Large-sample
-methods avoid this. We work in orthonormal coordinates of the complement
-of $\X$, with $d=n-p$ dimensions, and keep the symbols $\y$, $\z_j$ and
-$\K$ for the projected quantities. The infinitesimal solve
-$\w=(\K+\delta\I)^{-1}\y$ is computed once. A retrospective statistic
-divides $(\z_j^\top\w)^2$ by
-$D_j^{\mathrm{ret}}=(\z_j^\top\z_j/d)\|\w\|^2$, which needs only the norm
-of the variant. The matching prospective denominator is
-$D_j^{\mathrm{pro}}=\sigma_g^2q_j$ with
-$q_j=\z_j^\top(\K+\delta\I)^{-1}\z_j$. A calibration factor is the average
-of $D_j^{\mathrm{pro}}/D_j^{\mathrm{ret}}$ over a few selected markers,
-30 by default in mixmogam's BOLT-style infinitesimal test. One factor
-reproduces the prospective statistic for every marker only if these
-ratios are constant.
-
-They are not constant under structure. Write
-$\K=\U\Lambda\U^\top$ and $a_{\ell j}=\U_\ell^\top\z_j$ for the loading of
-variant $j$ on eigenvector $\ell$. Then
-\begin{equation}
- q_j=\sum_{\ell=1}^{d}\frac{a_{\ell j}^2}{\lambda_\ell+\delta},
- \qquad
- \|\z_j\|^2=\sum_{\ell=1}^{d}a_{\ell j}^2.
- \label{eq:spectrum}
-\end{equation}
-In words, the exact denominator weights each squared loading by the
-precision of its direction, whereas the norm weights all directions
-equally. A direction with high background variance has low precision. Two
-variants of equal norm therefore have different $q_j$
-(Figure~\ref{fig:overview}b). A denominator calibrated to the average is
-too large for variants that load on the leading, high-variance
-eigenvectors, which deflates their test, and too small for variants that
-load on the bulk, which inflates theirs.
-
-The consequence for type-I error can be written exactly. For known
-covariance and a deterministic approximate denominator $\widehat q_j$, put
-$r_j=q_j/\widehat q_j$. The approximate statistic is
-$\widetilde T_j=r_jT_j$, and
-\begin{equation}
- \Pr(\widetilde T_j>c_\alpha\mid\mathbf Z)
- =\overline F_{\chi^2_1}\!\left(\frac{c_\alpha}{r_j}\right),
- \qquad c_\alpha=F^{-1}_{\chi^2_1}(1-\alpha).
- \label{eq:tail}
-\end{equation}
-The rejection probability of a variant thus depends only on the ratio
-$r_j$ and the threshold. Because the $\chi^2_1$ tail falls steeply, an
-error in $r_j$ that looks modest at $\alpha=0.01$ matters much more at
-$5\times10^{-8}$. Averaging Equation~\eqref{eq:tail} over a group of
-variants gives the group's expected rejection fraction without assuming
-that variants are independent. It is a marginal rejection probability and
-not the family-wise probability of at least one discovery.
-
-\label{sec:spectral}Equation~\eqref{eq:spectrum} also suggests a
-correction. Keeping the leading $k$ eigenpairs and replacing the rest by
-their mean $\bar\lambda_{>k}$ gives
-\begin{equation}
- q_j^{(k)}=\sum_{\ell\leq k}\frac{a_{\ell j}^2}{\lambda_\ell+\delta}
- +\frac{\|\z_j\|^2-\sum_{\ell\leq k}a_{\ell j}^2}
-       {\bar\lambda_{>k}+\delta},\qquad
- \widehat q_j=c_k q_j^{(k)},
- \label{eq:spectral}
-\end{equation}
-where the scalar $c_k$ corrects the average remaining error. The
-correction costs $k$ inner products per variant. It cannot remove
-arbitrary variation in the spectral tail, and for a LOCO analysis each
-approximation should target the covariance used by that group's test.
-mixmogam offers Equation~\eqref{eq:spectral} as an option for its
-BOLT-style infinitesimal test, with approximate eigenpairs from randomized
-subspace iteration \citep{halko2011}. For mixture-prior and elastic-net
-residuals the infinitesimal factor is transferred before further
-calibration, which is a heuristic, because a residual that is a nonlinear
-function of $\y$ no longer has the null law of Equation~\eqref{eq:score}
-(\supp{sec:spectral-production}).
-
-\subsection{An omitted environmental mean}
-\label{sec:environment}
-
-A correct denominator does not protect against a wrong mean. For a null
-marker, suppose the phenotype has an omitted exposure $\mathbf d$ with
-effect $\gamma$, so that
-$\E(\y\mid\mathbf Z,\mathbf d)=\X\boldsymbol\beta+\mathbf d\gamma$. Even
-with the covariance $\V$ known, the numerator of
-Equation~\eqref{eq:score} then has mean
-$\z_j^\top\Pm_V\mathbf d\gamma$, and
-\begin{equation}
- T_j\sim\chi^2_1(\eta_j),\qquad
- \eta_j=\frac{(\z_j^\top\Pm_V\mathbf d\gamma)^2}
-                  {\z_j^\top\Pm_V\z_j}.
- \label{eq:noncentral}
-\end{equation}
-The noncentrality $\eta_j$ is large for variants whose
-precision-weighted genotype is correlated with the exposure. A kinship
-matrix can assign large variance to an ancestry direction, but it does not
-place an environmental mean shift in $\X$. Covariates that span
-$\mathbf d$ make the numerator mean zero. Estimated PCs only approximate
-that span, and neither the number of PCs needed nor their cost in power
-follows from this identity \citep{price2010,sul2018,yang2014}.
-
 \subsection{HRATT: a two-step test with cross-fitted scores}
 \label{sec:hratt}
 
@@ -450,10 +231,9 @@ on $\X$. The statistic is
       {\|\z_{j\perp}\|^2\,\|\w_g\|^2},
  \label{eq:hratt-stat}
 \end{equation}
-with $n_{\mathrm{eff}}=n-p$ for an unweighted quantitative trait. This is
-a retrospective statistic in the sense of Section~\ref{sec:scalar}: its
-denominator uses the norm of the variant, and the factor $c$ is one
-constant. The fit proceeds in five steps.
+with $n_{\mathrm{eff}}=n-p$ for an unweighted quantitative trait. This is a retrospective statistic. It holds the residual fixed and treats the genotype as
+random, so its denominator needs only the norm of the variant, and the factor $c$ is the same
+for every variant (Section~\ref{sec:scalar}). The fit proceeds in five steps.
 \begin{enumerate}
  \item Structure test. Up to 512 evenly spread variants on different
  chromosomes are correlated with each other. Structure is called strong
@@ -477,7 +257,8 @@ constant. The fit proceeds in five steps.
  every variant. The factor $c$ is one unless structure is strong, when
  it is matched to GRAMMAR-Gamma-calibrated ridge statistics as in
  LDAK-KVIK. With close relatives a per-group retrospective factor
- replaces it \citep{jakobsdottir2013}.
+ replaces it \citep{jakobsdottir2013}. As an option, generalized least squares by family uses the relatives'
+ residuals to sharpen the test (\supp{sec:crossfit}).
 \end{enumerate}
 
 Step~4 is where HRATT departs from LDAK-KVIK, and the reason is effect
@@ -492,7 +273,8 @@ effect $\beta_j$ has
 \end{equation}
 so the slope $\z_j^\top\mathbf r_g/\z_j^\top\z_j$ is attenuated by about
 $\tr S_g/n$, the effective number of parameters of the score per sample.
-This is the bias that GRAMMAR-Gamma corrects \citep{svishcheva2012}. A
+This is the bias that GRAMMAR-Gamma corrects \citep{svishcheva2012} and for which LDAK-KVIK rescales
+all effects by one factor. A
 uniform rescaling of the residual cancels in the standardized statistic,
 which is why the bias is easy to miss when only $p$ values are examined.
 We follow REGENIE's step~1 instead \citep{mbatchou2021}: samples are split
@@ -507,12 +289,24 @@ keep families together, because a score that reads a relative's phenotype
 carries the tested variant through shared alleles
 (\supp{sec:crossfit}).
 
+Cross-fitting has a price, because each score learns from fewer people. The signal of a causal variant, its expected
+statistic minus one, is proportional to $1/(1-R^2)$, where $R^2$ is the share of the trait's variance that the score predicts in people it
+was not fitted on. For a trait with heritability $h^2$ spread over $M_e$ independent segments, a score from $n$ people
+has \citep{daetwyler2008}
+\begin{equation}
+ R^2(n)\approx h^2\,\frac{nh^2}{nh^2+M_e},
+ \qquad
+ \frac{\text{signal with $k$ folds}}{\text{signal without folds}}\approx
+ \frac{1-R^2(n)}{1-R^2\big(n-n/k\big)} .
+ \label{eq:cost}
+\end{equation}
+In words, the test loses as much as the score loses accuracy by learning from $n-n/k$ people. For the panels of this
+paper the loss should be 3\% with five folds and 1\% with ten.
+
 Dropping a group's share of a genome-wide fit costs $k$ fits in place of
 $k$ per group, but it is valid only without structure, because a genome-wide
-fit spreads the ancestry signal over every chromosome. In prototypes at
-$F_{ST}=0.15$ without PCs, the null chromosome's $\lgc$ was 1.5--4.4 with
-dropped shares against 0.9--1.1 with refits. HRATT therefore refits each
-group when the structure test of step~1 fires. The inflation that remains
+fit spreads the ancestry signal over every chromosome. HRATT therefore refits each
+group when the structure test of step~1 fires (\supp{sec:crossfit}). The inflation that remains
 below that threshold has not been measured.
 
 \subsection{Unequal variance and extreme trait values}
@@ -544,7 +338,8 @@ replaced by normal scores of its ranks \citep{mccaw2020}. We rank the trait,
 adjust for the covariates, divide by a standard deviation that may depend on
 them, and rank and adjust once more. The largest value is then about 3.4
 standard deviations with 2,000 samples and 4.7 with 500,000, while a single
-carrier needs 5.45 to reach $5\times10^{-8}$. Both options are off by default.
+carrier needs 5.45 to reach $5\times10^{-8}$. Both options are for quantitative traits without sampling weights, and both are off
+by default.
 
 \subsection{Case-control outcomes and sampling weights}
 \label{sec:m-weights}
@@ -578,7 +373,7 @@ residual, and the weights enter only through $\mathbf a_g$. For an
 unweighted quantitative trait this reproduces the ordinary statistic. In
 weighted and binary analyses a few samples can carry most of
 $\|\mathbf a_g\|^2$, and the score of a low-frequency variant is then far
-from normal. In the archived analyses a saddlepoint approximation replaced
+from normal. In these analyses a saddlepoint approximation replaces
 the normal tail above $|z|=2$. It treats the called genotypes as independent draws given
 $\mathbf a_g$, the retrospective counterpart of the empirical saddlepoint
 of SPACox \citep{bi2020}, and adds both tails at $\pm|u|$ as SAIGE and
@@ -601,18 +396,95 @@ the covariates do not predict the genotype. The saddlepoint uses the same
 model, with each called genotype a Binomial$(2,p_{ij})$ draw. Ancestry PCs
 must therefore be among the covariates, and the package computes them from
 a thinned marker panel. Two common alternatives failed in pilots and are
-not used: the Huber--White sandwich variance, and the model-based logistic
-variance of score tests with saddlepoint tails
-(Section~\ref{sec:res-weights}). Sparse tables can be evaluated exactly under
-the conditions in \supp{sec:dev13-checks}.
+not used. The Huber--White sandwich variance fails when a few samples carry the weights (Section~\ref{sec:res-weights}), and the
+model-based logistic variance failed with in-sample scores and few cases (\supp{sec:weights-binary}).
 Quantitative effects are weighted least-squares
 slopes, and binary effects are one-step log odds ratios
 (\supp{sec:weights-binary}).
 
+\subsection{What one calibration constant does to a variant}
+\label{sec:scalar}
+
+HRATT's factor $c$ and the calibration factors of BOLT-LMM and LDAK-KVIK are the same for every variant. The exact
+denominator $q_j$ of Equation~\eqref{eq:f} would need a solve with $\Hm$ for each one, which these methods avoid. To see what
+the constant does we work in orthonormal coordinates of the complement
+of $\X$, with $d=n-p$ dimensions, and keep the symbols $\y$, $\z_j$ and
+$\K$ for the projected quantities. The infinitesimal solve
+$\w=(\K+\delta\I)^{-1}\y$ is computed once. A retrospective statistic
+divides $(\z_j^\top\w)^2$ by
+$D_j^{\mathrm{ret}}=(\z_j^\top\z_j/d)\|\w\|^2$, which needs only the norm
+of the variant. The matching prospective denominator is
+$D_j^{\mathrm{pro}}=\sigma_g^2q_j$ with
+$q_j=\z_j^\top(\K+\delta\I)^{-1}\z_j$. The retrospective denominator is multiplied by the average
+of $D_j^{\mathrm{pro}}/D_j^{\mathrm{ret}}$ over a few selected markers,
+30 by default in mixmogam's BOLT-style infinitesimal test. A factor such as $c$, which multiplies the statistic, is the reciprocal. One factor
+reproduces the prospective statistic for every marker only if these
+ratios are constant.
+
+They are not constant under structure. Write
+$\K=\U\Lambda\U^\top$ and $a_{\ell j}=\U_\ell^\top\z_j$ for the loading of
+variant $j$ on eigenvector $\ell$. Then
+\begin{equation}
+ q_j=\sum_{\ell=1}^{d}\frac{a_{\ell j}^2}{\lambda_\ell+\delta},
+ \qquad
+ \|\z_j\|^2=\sum_{\ell=1}^{d}a_{\ell j}^2.
+ \label{eq:spectrum}
+\end{equation}
+In words, the exact denominator weights each squared loading by the
+precision of its direction, whereas the norm weights all directions
+equally. A direction with high background variance has low precision. Two
+variants of equal norm therefore have different $q_j$
+(Supplementary Figure~\ref{S-fig:methods}b). A denominator calibrated to the average is
+too large for variants that load on the leading, high-variance
+eigenvectors, which deflates their test, and too small for variants that
+load on the bulk, which inflates theirs.
+
+The consequence for type-I error can be written exactly. For known
+covariance and a deterministic approximate denominator $\widehat q_j$, put
+$r_j=q_j/\widehat q_j$. The approximate statistic is
+$\widetilde T_j=r_jT_j$, and
+\begin{equation}
+ \Pr(\widetilde T_j>c_\alpha\mid\mathbf Z)
+ =\overline F_{\chi^2_1}\!\left(\frac{c_\alpha}{r_j}\right),
+ \qquad c_\alpha=F^{-1}_{\chi^2_1}(1-\alpha).
+ \label{eq:tail}
+\end{equation}
+The rejection probability of a variant thus depends only on the ratio
+$r_j$ and the threshold. Because the $\chi^2_1$ tail falls steeply, an
+error in $r_j$ that looks modest at $\alpha=0.01$ matters much more at
+$5\times10^{-8}$. Averaging Equation~\eqref{eq:tail} over a group of
+variants gives the group's expected rejection fraction without assuming
+that variants are independent. It is a marginal rejection probability and
+not the family-wise probability of at least one discovery.
+
+\label{sec:spectral}Equation~\eqref{eq:spectrum} also suggests a
+correction. Keeping the leading $L$ eigenpairs and replacing the rest by
+their mean $\bar\lambda_{>L}$ gives
+\begin{equation}
+ q_j^{(L)}=\sum_{\ell\leq L}\frac{a_{\ell j}^2}{\lambda_\ell+\delta}
+ +\frac{\|\z_j\|^2-\sum_{\ell\leq L}a_{\ell j}^2}
+       {\bar\lambda_{>L}+\delta},\qquad
+ \widehat q_j=c_L q_j^{(L)},
+ \label{eq:spectral}
+\end{equation}
+where the scalar $c_L$ corrects the average remaining error. The
+correction costs $L$ inner products per variant. It cannot remove
+arbitrary variation in the spectral tail, and for a LOCO analysis each
+approximation should target the covariance used by that group's test.
+mixmogam offers Equation~\eqref{eq:spectral} as an option for its
+BOLT-style infinitesimal test, with approximate eigenpairs from randomized
+subspace iteration \citep{halko2011} (\supp{sec:spectral-production}).
+
+No denominator protects against a wrong mean. An omitted exposure that follows ancestry shifts the numerator of the
+test, and only covariates can remove that shift (\supp{sec:environment}).
+
 \subsection{Implementation}
 \label{sec:m-implementation}
 
-All four methods share genotype handling. Hard calls are stored two bits
+HRATT shares its genotype handling with the three reference tests of the package (Supplementary Figure~\ref{S-fig:methods}).
+\code{exact} refits REML for every LOCO group and computes the exact denominator of every variant. BOLT-style inf
+makes one variance fit and scales a retrospective statistic by one constant, or by Equation~\eqref{eq:spectral}. BOLT-style mixture adds a
+two-Gaussian prior where cross-validation prefers it. Hard calls are stored two bits
 each, as PLINK BED rows, in memory or memory-mapped, and products with the
 standardized, covariate-projected genotype matrix decode them by table
 lookup in bounded slices (\supp{sec:streaming-methods}). The exact scan
@@ -636,66 +508,45 @@ Table~\ref{tab:design} lists the six primary experiments.
 in the RegMap panel and for the expression traits of
 Section~\ref{sec:res-rare}.}
 \label{tab:design}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{.17\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{.23\textwidth}>{\raggedright\arraybackslash}p{.19\textwidth}@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{.23\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{.26\textwidth}@{}}
 \toprule
-Experiment & Data & Replication & Measured \\
+Experiment & Data & Replication \\
 \midrule
-Known covariance (Section~\ref{sec:res-geometry}) &
-256 samples in four populations; 2,000 background and 1,000 candidate
-markers; frequency dispersion $\theta\in\{0,0.05,0.20\}$; $\delta=1$ &
-100 panels per $\theta$ &
-Analytic rejection probability by loading quintile \\
-\addlinespace
-Official programs (Sections~\ref{sec:res-geometry}, \ref{sec:res-programs},
-\ref{sec:res-rare} and~\ref{sec:res-weights}) &
+Official programs (Sections~\ref{sec:res-programs}--\ref{sec:res-geometry}) &
 6,144 people and about 19,700 variants on 1000 Genomes haplotypes; unrelated
 people, siblings, continuous admixture or two ancestry groups; heritability
 0.4 &
-25 panels per design; protocol frozen before the runs &
-Null $\chi^2$, calibrated signal, effect slopes, false associations \\
+25 panels per design; protocol frozen before the runs \\
 \addlinespace
 Rare variants (Section~\ref{sec:res-rare}) &
 2,048 people, 6,144 variants on 1000 Genomes haplotypes; two ancestry groups
 or continuous admixture; fourfold ratio of residual variances &
-64 panels per design; 206 million further null tests &
-Rejection by ancestry of the variant, false associations, detection \\
+64 panels per design; 206 million further null tests \\
 \addlinespace
 Weights and case-control (Sections~\ref{sec:res-effects}
 and~\ref{sec:res-weights}) &
 About 5,000 participants from populations of 40,000; 20,000 independent
 markers, half at minor allele frequency 1--5\%; six selection scenarios;
 prevalence 1, 5 and 20\% &
-30 null and 10 mixed replicates per cell; protocols frozen before the runs &
-Tail rejection by frequency, effect bias, QTL $\chi^2$ \\
+30 null and 10 mixed replicates per cell; protocol frozen before the runs \\
+\addlinespace
+Known covariance (Section~\ref{sec:res-geometry}) &
+256 samples in four populations; 2,000 background and 1,000 candidate
+markers; frequency dispersion $\theta\in\{0,0.05,0.20\}$; $\delta=1$ &
+100 panels per $\theta$ \\
 \addlinespace
 RegMap (Section~\ref{sec:atwell-results}) &
 1,307 \emph{A.~thaliana} accessions, 214,051 SNPs; seven traits with a
 known major gene, 84 to 163 accessions each &
-One prespecified analysis &
-Recovery at $0.05/m$ within 50~kb \\
+One prespecified analysis \\
 \addlinespace
 Cost (Section~\ref{sec:res-cost}) &
 Synthetic panels of 1,000 to 100,000 samples and 20,000 markers; a
 500,000-sample PGEN panel of 1,024 variants &
-Three fits per size, five at 100,000 &
-Wall time, peak resident memory \\
+Three fits per size, five at 100,000 \\
 \bottomrule
 \end{tabularx}
 \end{table}
-
-\paragraph{Known covariance.}
-This experiment isolates Equation~\eqref{eq:tail} and does not call a
-complete scan. Population allele frequencies are drawn around an ancestral
-frequency with dispersion $\theta$, which we do not report as a measured
-$F_{ST}$. We remove an intercept, set $\delta=1$ and use a full
-eigendecomposition, so the covariance is known. Thirty randomly selected
-candidates calibrate each approximation. The other 970 are held out and
-divided into quintiles by the share of their squared norm on the three leading
-eigenvectors. The spectral width is the first
-$k\in\{4,8,16,32,64,128\}$ whose calibration ratios have a coefficient of
-variation of at most 3\%, which is $k=4$ in all 300 panels. Rejection
-probabilities are analytic, and simulated Gaussian phenotypes check them at
-1\%.
 
 \paragraph{Official programs.}
 We ran LDAK-KVIK~7.01, BOLT-LMM~2.5, REGENIE~4.1.3.1, fastGWA
@@ -729,6 +580,20 @@ model (S2), selection on the outcome (S3), selection on ancestry (S4) and
 case-control sampling (S5). Seven criteria were fixed before this design was first
 run (\supp{sec:weights-binary-results}).
 
+\paragraph{Known covariance.}
+This experiment isolates Equation~\eqref{eq:tail} and does not call a
+complete scan. Population allele frequencies are drawn around an ancestral
+frequency with dispersion $\theta$, which we do not report as a measured
+$F_{ST}$. We remove an intercept, set $\delta=1$ and use a full
+eigendecomposition, so the covariance is known. Thirty randomly selected
+candidates calibrate each approximation. The other 970 are held out and
+divided into quintiles by the share of their squared norm on the three leading
+eigenvectors. The spectral width is the first
+$L\in\{4,8,16,32,64,128\}$ whose calibration ratios have a coefficient of
+variation of at most 3\%, which is $L=4$ in all 300 panels. Rejection
+probabilities are analytic, and simulated Gaussian phenotypes check them at
+1\%.
+
 \paragraph{RegMap.}
 Before the first fit we fixed the seven trait--gene pairs of
 \citet{atwell2010}, raw phenotype values, a window of 50~kb around each
@@ -745,80 +610,18 @@ show the noise between equal runs (\supp{sec:cost-design}).
 \section{Results}
 \label{sec:results}
 
-\subsection{A constant that is right on average is wrong for individual variants}
-\label{sec:res-geometry}
-
-With no frequency differentiation, the scalar approximation is close to
-the known-covariance test. Its rejection probability at a nominal 1\% averages
-1.00\% over 100 panels, with 1.01\% and 0.98\% in the extreme loading
-quintiles (Figure~\ref{fig:geometry}, Supplementary Table~\ref{S-tab:geometry}). At
-$\theta=0.05$ the average over all variants is still 1.01\%, but the extreme quintiles separate to
-1.20\% (95\% interval 1.19 to 1.21) and 0.74\% (0.74 to 0.75). The average looks right because
-deviations in opposite directions cancel.
-
-At $\theta=0.20$ the scalar approximation rejects 1.13\% overall, with
-2.02\% in the lowest loading quintile and 0.27\% in the highest. At a
-nominal $5\times10^{-8}$ the same two quintiles reject at 20 and 0.016
-times the nominal rate on average, and in nine panels of ten the first factor is between 9
-and 35. These tail ratios follow from
-Equation~\eqref{eq:tail}, and they show why a denominator should be
-assessed at the threshold that will be used.
-
-\begin{figure}[tbp]
-\centering
-\includegraphics{figures/fig2_geometry.pdf}
-\caption{A constant that is right on average is wrong for individual
-variants under structure. (a) Analytic rejection probability at a nominal
-1\% for held-out variants, in quintiles of their loading on the
-three leading background eigenvectors. (b) The same at a nominal
-$5\times10^{-8}$, relative to nominal, on a log scale. Points are means over
-100 panels of 256 samples, and bars span the 5th to the 95th percentile of the
-panels. The spectral method uses four exact eigenvectors and a flat bulk.
-Symbols are offset within quintiles for visibility. Dashed lines mark nominal
-calibration.
-Archive \code{20261228-benchmark-suite}.}
-\label{fig:geometry}
-\end{figure}
-
-The rank-four correction of Equation~\eqref{eq:spectral} removes the
-gradient. All its quintile averages lie between 0.996\% and 1.001\% at a nominal
-1\%, and between 1.00 and 1.02 times nominal at $5\times10^{-8}$. Simulated
-phenotypes agree with the analytic probabilities. With the exact denominator
-they rejected 1.00\% at every level of structure.
-
-Complete scans by an official program show the same gradient. We simulated admixed people
-whose trait does not depend on ancestry and left the PCs out. In BOLT-LMM's infinitesimal test the mean null
-$\chi^2$ was 1.00 over all common variants. In the fifth of variants most correlated with
-ancestry it was 0.87 times (95\% interval 0.84 to 0.91) that in the fifth least correlated
-(Supplementary Table~\ref{S-tab:programs-loading}). BOLT-style inf gave 0.88 with one constant
-and 1.01 with the spectral denominator, and the exact scan 1.02 (0.90 to 1.16, five panels).
-REGENIE and linear regression were inflated instead, because part of the
-ancestry signal stays in their residuals. Four PCs brought the ratio to 1.00--1.02 in BOLT-LMM, REGENIE,
-HRATT and BOLT-style inf. In LDAK-KVIK and in GCTA's linear regression, which remove
-covariates from the trait and not from the variants, it was 0.90 and 0.89.
-
-The constant also depends on how much of the genome each LOCO fit leaves out. In a
-separate simulation of BOLT-style inf, rejection of markers in blocks without causal variants
-fell from 2.44\% with two equal groups to 1.16\% with sixteen at a nominal 1\%.
-Correcting for the excluded share of markers reduced this error in some designs and
-cost 9.57 percentage points of detection (Monte Carlo SE 1.30) when the largest
-effects clustered on the smallest of four chromosomes, so the package only reports
-the change in scale (\supp{sec:dev13-checks}).
-
-\subsection{HRATT is calibrated, with slightly less signal than LDAK-KVIK}
+\subsection{HRATT is calibrated and keeps 93--98\% of LDAK-KVIK's signal}
 \label{sec:res-programs}
 
-Figure~\ref{fig:programs} compares the programs on the same files. HRATT was calibrated in all six
-settings. With PCs, and in siblings with the known pairs, its mean null $\chi^2$
-was 1.00--1.02. BOLT-style inf reproduced the infinitesimal test of BOLT-LMM, with mean
-$\chi^2$ within 1\% of it at null sites and at sites with effects. Siblings inflated linear
-regression by 7--8\%, BOLT-LMM's infinitesimal test by 4--5\% and HRATT without
-the pairs by 5--7\%.
+Figure~\ref{fig:programs} compares the programs on the same files, in three designs with two traits each. HRATT was calibrated
+in all six settings. With PCs, and in siblings with the known pairs, its mean null $\chi^2$ was 1.00--1.02. Siblings inflated linear regression by 7--8\%, BOLT-LMM's infinitesimal test by 4--5\% and
+HRATT without the pairs by 5--7\%. BOLT-style inf reproduced the infinitesimal test of BOLT-LMM, with mean
+$\chi^2$ within 1\% of it at null sites and at sites with effects.
 
 \begin{figure}[tbp]
 \centering
-\includegraphics{figures/fig3_programs.pdf}
-\caption{HRATT is calibrated and has slightly less signal than LDAK-KVIK.
+\includegraphics{figures/fig2_programs.pdf}
+\caption{HRATT is calibrated and keeps most of LDAK-KVIK's signal.
 (a) Mean $\chi^2$ of common null variants, with four PCs. The grey band is the range of 0.95 to
 1.05 that we had set for HRATT. (b) Calibrated signal relative to LDAK-KVIK. Filled symbols show the
 polygenic trait and open symbols the sparse trait with one causal site per window. Circles are official
@@ -829,18 +632,10 @@ Archive \code{20261228-benchmark-suite}.}
 \end{figure}
 
 HRATT had 0.93--0.98 times the calibrated signal of LDAK-KVIK. We had asked for 0.98, so
-this claim fails in five settings and is undecided for the polygenic trait in unrelated people, where 25
-further panels moved the estimate from 0.980 to 0.979 (95\% interval 0.973 to 0.985). Cross-fitting explains most of the gap. With in-sample scores HRATT
-reached 0.96--1.00, but its effects were 15--19\% too small. With five folds the slope of
-estimated on true effects was 0.99--1.00 (Supplementary Table~\ref{S-tab:programs-folds}). Ten folds kept
-0.95--0.99 of the signal without the bias, and in siblings generalized least squares raised it from
-0.95 to 0.98--0.99. We had not planned these variants of HRATT.
-
-The slopes compare each estimate with the effect that the genetic values of the variant's own chromosome imply. We had
-fixed another target, the values of the whole genome, and against it HRATT gave 0.97 and
-failed our limit of 0.98. That target includes chance correlation with other
-chromosomes, which leaving a chromosome out removes on purpose. LDAK-KVIK, BOLT-LMM and
-REGENIE fell to 0.94--0.98 against it.
+this claim (one of eight, Supplementary Table~\ref{S-tab:programs-claims}) fails in five settings and is undecided for the polygenic trait in unrelated people, where 25
+further panels moved the estimate from 0.980 to 0.979 (95\% interval 0.973 to 0.985). Cross-fitting accounts for most of
+the gap in unrelated people and siblings and for less than half of it in admixed people
+(Section~\ref{sec:res-effects}), where BOLT-LMM also had 0.96.
 
 For the sparse trait the programs with a mixture or an elastic-net prior found most. At a cutoff that rejects 0.1\% of
 null sites, LDAK-KVIK, BOLT-LMM, BOLT-style mixture and HRATT detected 33--36\%
@@ -849,55 +644,105 @@ of the causal sites, REGENIE and the infinitesimal tests 28--32\% and linear reg
 We also left the PCs out of the admixed design, where the mean of the trait follows ancestry.
 The mean null $\chi^2$ rose from 0.96 to 15 in linear regression, from 1.01 to 1.54 in REGENIE and
 from 0.96 to 1.10 in LDAK-KVIK. It stayed at 1.00--1.01 in BOLT-LMM, BOLT-style inf and HRATT,
-although we had expected a shift in every program. The stable averages hide the gradient of
-Section~\ref{sec:res-geometry} here too, with a ratio of 0.88 in BOLT-LMM's infinitesimal test. HRATT's variational fit
+although we had expected a shift in every program. These averages hide a gradient between variants
+(Section~\ref{sec:res-geometry}). HRATT's variational fit
 did not converge in 14 of these 25 panels.
 
-For case-control traits at 10\% and 2\% prevalence HRATT's mean null $\chi^2$ was 0.99--1.01, in
-unrelated people and in siblings, and its signal 0.99--1.03 times that of REGENIE with Firth's
-correction. At 2\% the intervals reach below our limit of 0.98, so there the claim is undecided.
-LDAK-KVIK, SAIGE and fastGWA-GLMM gave similar results (Supplementary Table~\ref{S-tab:programs-binary}).
+\subsection{Cross-fitting gives unbiased effects and costs 2--4\% of the signal}
+\label{sec:res-effects}
 
-\subsection{Unequal variance and extreme values distort rare-variant tests}
+Figure~\ref{fig:effects}a sets effects against signal for the sparse trait. With in-sample scores HRATT kept
+0.96--0.99 of LDAK-KVIK's signal, but its effects were 15--19\% too small. With five folds the slope of estimated on
+true effects was 0.99--1.00 and the signal 0.93--0.96. Ten folds gave the same slopes and 0.95--0.98 of the signal
+(Supplementary Table~\ref{S-tab:programs-folds}). The slopes of LDAK-KVIK, which rescales in-sample effects by one factor, and of
+BOLT-LMM were 0.99--1.00 as well. REGENIE's effects were 1--4\% too small.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{figures/fig3_effects.pdf}
+\caption{Cross-fitting removes the bias of HRATT's effects and costs a little signal. (a) Slope of estimated on true
+effects at the causal sites of the sparse trait, against the signal relative to LDAK-KVIK. Points are means over 25
+panels of 6,144 people. Arrows lead from in-sample to five-fold scores on the same panels. (b) Relative bias at ten QTL for
+unweighted HRATT with five folds (filled) or in-sample scores (open), in samples of about 5,000 people. The targets are population
+slopes without structure and within-population slopes with structure ($F_{ST}=0.05$). Bars show means over ten replicates
+(nine with structure and no PCs, where one fit did not converge) $\pm 1.96$ Monte Carlo standard errors. The scenarios S0--S4 are defined in Section~\ref{sec:m-design}. Dashed lines mark no bias
+and equal signal. Archive \code{20261228-benchmark-suite}.}
+\label{fig:effects}
+\end{figure}
+
+In unrelated and admixed people the cost was what Equation~\eqref{eq:cost} predicts (Supplementary
+Figure~\ref{S-fig:crossfit}). On the same panels five folds kept
+0.97--0.98 of the signal of in-sample scores and ten folds 0.99, and the equation gives 0.97 and 0.99. Siblings lost more, with
+0.96 and 0.97. We attribute this to the folds, which keep families together and so also withhold the sibling's phenotype. Generalized
+least squares by family, which uses the sibling's residual, won most of it back. It raised the signal from 0.95 to 0.98--0.99 of
+LDAK-KVIK's with the same calibration. In a biobank with three times the information per independent segment, five folds
+would still cost 2--3\% for a trait of this heritability and less than 1\% for a heritability of 0.1. We had not planned
+in-sample scores, ten folds or least squares by family.
+
+The slopes compare each estimate with the effect that the genetic values of the variant's own chromosome imply, a target we
+added after an interim look at 97 panels. We had fixed the values of the whole genome, and against them HRATT gave 0.97 and
+failed our limit of 0.98. That target includes chance correlation with other
+chromosomes, which leaving a chromosome out removes on purpose. LDAK-KVIK, BOLT-LMM and
+REGENIE fell to 0.94--0.98 against it.
+
+In the simulations with weights and selection, in-sample scores made HRATT's effect estimates at the
+QTL 28--36\% too small in every quantitative cell
+(Figure~\ref{fig:effects}b), the attenuation that
+Equation~\eqref{eq:absorb} describes. With
+cross-fitted scores, unweighted effects without selection on the outcome
+were within 1\% of the population slopes without structure. At $F_{ST}=0.05$ they were 1.7\% below the
+within-population slopes without PCs and 1.0\% below them with PCs. Under
+selection on the outcome (S3), the unweighted estimate was still
+8.2\% low (Monte Carlo SE 1.1 percentage points), because selection changes
+the slope in the sampled population. Binary one-step effects were
+within 3\% of the population marginal log odds ratios, with Monte
+Carlo SEs of 4--9\%, against $-16\%$ and $-18\%$ with
+in-sample scores.
+
+In these simulations cross-fitting cost no signal. The mean paired ratio of QTL $\chi^2$ with
+cross-fitted against in-sample scores was 0.999--1.009 for quantitative
+traits and 0.995--0.999 for binary traits. These samples of 5,000 with 20,000 independent markers hold a seventh of
+the information per segment of those in Section~\ref{sec:res-programs}. Any score finds their large QTL, and the part that
+depends on the training size is small, so that Equation~\eqref{eq:cost} predicts 0.995.
+Null calibration held at $F_{ST}=0$: quantitative $\lgc$
+was 0.993--1.008 with 0.92--1.04 times the nominal rate at $10^{-3}$, and
+on the null chromosome of the mixed traits $\lgc$ was 0.974--1.024.
+
+One effect criterion failed. Under selection on the outcome, weighted
+HRATT was 5.4\% low (Monte Carlo SE 2.1), beyond our limit of 5\%.
+Weighted least squares without a polygenic score was 4.0\% low on the
+same samples, and the paired difference was $-1.4$ percentage points
+(SE 1.3). The two estimators therefore share most of this bias, and the
+comparison cannot isolate its cause.
+
+\subsection{When variance differs between ancestries, every tested program misjudges rare variants}
 \label{sec:res-rare}
 
-Rare variants show a second way in which an average can mislead. We
-simulated two ancestry groups whose residual variance differed fourfold and
-gave every test the ancestry as a covariate. Over all common null variants
-HRATT rejected 0.88\% at a nominal 1\%, which looks acceptable. Among null
-variants with at most 40 minor alleles it rejected 2.71\% (95\% interval 2.53
-to 2.89) of those seen only in the more variable group and 0.11\% (0.07 to
-0.15) of those seen only in the other (Figure~\ref{fig:rare}a). With the
-variance of Equation~\eqref{eq:m-marker} the two rates were 0.97\% and
-0.98\%. The rank transform also equalizes the trait variance of the groups,
-but alone it left 1.48\% and 0.57\%, because the polygenic score then removes
-a different share of the variance in each group.
-
-The official programs behave like HRATT's default. In 6,144 people with the same difference in variance,
-LDAK-KVIK, BOLT-LMM, REGENIE and linear regression rejected 2.9--3.0\% of the null variants below
-a frequency of 1\% that occur only in the more variable group, and 0.08--0.15\% of
-those that occur only in the other (Supplementary Table~\ref{S-tab:programs-tails}). Ranking the trait
-first changed that to 2.3--2.5\% and 0.2--0.3\%. HRATT with both options rejected 0.99\%
-and 1.04\%.
+We simulated two ancestry groups whose residual variance differed fourfold and gave every test four PCs. Of the null
+variants below a frequency of 1\% that occur only in the more variable group, LDAK-KVIK, BOLT-LMM, REGENIE, linear regression
+and HRATT by default rejected 2.9--3.2\% at a nominal 1\%. Of those that occur only in the other group they rejected
+0.08--0.15\% (Figure~\ref{fig:rare}a, Supplementary Table~\ref{S-tab:programs-tails}). Ranking the trait first changed
+that to 2.3--2.5\% and 0.2--0.3\%. With ranks and the genotype variance per ancestry group of Equation~\eqref{eq:m-marker},
+HRATT rejected 0.99\% and 1.04\%.
 
 \begin{figure}[tbp]
 \centering
 \includegraphics{figures/fig4_rare.pdf}
-\caption{Two options calibrate rare-variant tests and raise their power when
-residual variance follows ancestry. Simulated samples of 2,048 people on
-1000 Genomes haplotypes. (a) HRATT's rejection at a nominal 1\% of null
-variants with 1--40 minor alleles that occur in one of two ancestry groups.
-Filled symbols show the group with four times the residual variance and open
-symbols the other. (b) Rejection relative to nominal in 206 million null
-tests of such variants, with $t_5$ residuals and no polygenic signal.
-(c) Targets with 21--40 minor alleles that HRATT detects at
-$5\times10^{-8}$, for Gaussian (filled) and $t_5$ residuals (open). Colours
-and symbols keep their meaning across panels. Error bars show 95\% confidence
-intervals, Student-$t$ over 64 panels in (a) and (c) and exact Poisson in
-(b). Dashed lines mark the nominal rate.
-Archive \code{20261228-rank-normal}.}
+\caption{When residual variance follows ancestry, every tested program misjudges the variants of one group, and two options of HRATT
+repair this. (a) Rejection at a nominal 1\% of null variants below 1\% frequency that occur in one of two ancestry groups, in
+25 panels of 6,144 people. Filled symbols show the group with four times the residual variance and open symbols the other.
+(b) Rejection relative to nominal in 206 million null tests of variants with 1--40 minor alleles, with $t_5$ residuals and HRATT's
+statistic without a polygenic score. (c) Targets with 21--40 minor alleles that HRATT detects at $5\times10^{-8}$ in samples of 2,048 people, for Gaussian (filled) and
+$t_5$ residuals (open). Error bars show 95\% confidence intervals, Student-$t$ over panels in (a) and (c) and exact Poisson in
+(b). Dashed lines mark the nominal rate. Archives \code{20261228-benchmark-suite} (a) and \code{20261228-rank-normal} (b, c).}
 \label{fig:rare}
 \end{figure}
+
+Each option does part of the work. In a second simulation, with 2,048 people per panel, HRATT's default rejected 2.71\%
+(95\% interval 2.53 to 2.89) and 0.11\% (0.07 to 0.15) of the two kinds of variants. Over all common null variants it rejected
+0.88\%, which looks acceptable. With the variance of Equation~\eqref{eq:m-marker} alone the two rates were 0.97\% and
+0.98\%. The rank transform alone left 1.48\% and 0.57\%, because the polygenic score then removes
+a different share of the variance in each group.
 
 The tail fails for another reason. With $t_5$ residuals and no polygenic
 effects BOLT-style inf gave 126 and HRATT 108 false associations at $5\times10^{-8}$ among 536,498 null
@@ -919,73 +764,17 @@ marker-specific variance and 31\% with both (Figure~\ref{fig:rare}c). With
 continuous admixture, where almost anyone can carry a variant of either
 source, the gain was small, 8.6\% against 7.2\%. Real traits showed the same
 tail. We tested the expression of 12,122 genes in 729 people
-\citep{taylor2024} against variants on two chromosomes that carry none of
+\citep{taylor2024}, without a polygenic score, against variants on two chromosomes that carry none of
 these genes. Of 11.6 million tests, 2,097 fell below $5\times10^{-8}$ on the
 original scale and none after the transform (\supp{sec:rank-normal}).
 
-\subsection{Cross-fitting reduced bias in effect estimates}
-\label{sec:res-effects}
-
-In the simulations with weights and selection, in-sample scores made HRATT's effect estimates at the
-QTL 28--36\% too small in every quantitative cell
-(Figure~\ref{fig:extensions}a), the attenuation that
-Equation~\eqref{eq:absorb} describes. With
-cross-fitted scores, unweighted effects without selection on the outcome
-were within 1\% of the population slopes without structure. At $F_{ST}=0.05$ they were 1.7\% below the
-within-population slopes without PCs and 1.0\% below them with PCs. Under
-selection on the outcome (S3), the unweighted estimate was still
-8.2\% low (Monte Carlo SE 1.1 percentage points), because selection changes
-the slope in the sampled population. Binary one-step effects were
-within 3\% of the population marginal log odds ratios, with Monte
-Carlo SEs of 4--9\%, against $-16\%$ and $-18\%$ with
-in-sample scores.
-
-\begin{figure}[tbp]
-\centering
-\includegraphics{figures/fig5_extensions.pdf}
-\caption{Cross-fitting reduced bias in effect estimates. Bias persisted
-under selection on the outcome.
-(a) Relative bias at ten QTL for unweighted HRATT with cross-fitted
-(diamonds) or in-sample scores (open circles). The targets are population
-slopes without structure and within-population slopes with structure
-($F_{ST}=0.05$). Bars show means over ten replicates $\pm 1.96$ Monte
-Carlo standard errors. The scenarios S0--S4 are defined in
-Section~\ref{sec:m-design}. (b) Rejection of null variants with minor allele frequency
-(MAF) 1--5\% at $10^{-3}$, relative to nominal, for weighted quantitative
-tests at $F_{ST}=0$: the retrospective variance with a saddlepoint tail
-(diamonds), with a normal tail (open circles), and the sandwich variance
-(triangles). (c) The same rate under selection on ancestry at
-$F_{ST}=0.05$: covariate-specific genotype distributions with ten PCs
-(diamonds), pooled frequencies with the PCs (open circles) and
-covariate-specific distributions without them (squares). In (b) and (c),
-points pool the 30 panels. Approximate 95\% Student-$t$ intervals use
-the variation across independent panels. Dashed lines mark no bias and the
-nominal rate. Archive \code{20261228-benchmark-suite}.}
-\label{fig:extensions}
-\end{figure}
-
-Here cross-fitting cost no signal. The mean paired ratio of QTL $\chi^2$ with
-cross-fitted against in-sample scores was 0.999--1.009 for quantitative
-traits and 0.995--0.999 for binary traits. These samples of 5,000 with 20,000 independent markers hold a seventh of
-the information per segment of those in Section~\ref{sec:res-programs}, so the polygenic score explains little either way.
-Null calibration held at $F_{ST}=0$: quantitative $\lgc$
-was 0.993--1.008 with 0.92--1.04 times the nominal rate at $10^{-3}$, and
-on the null chromosome of the mixed traits $\lgc$ was 0.974--1.024.
-
-One effect criterion failed. Under selection on the outcome, weighted
-HRATT was 5.4\% low (Monte Carlo SE 2.1), beyond our limit of 5\%.
-Weighted least squares without a polygenic score was 4.0\% low on the
-same samples, and the paired difference was $-1.4$ percentage points
-(SE 1.3). The two estimators therefore share most of this bias, and the
-comparison cannot isolate its cause.
-
-\subsection{Weighted and case-control tests under selection}
+\subsection{Weighted and case-control tests hold where common alternatives fail}
 \label{sec:res-weights}
 
 Without structure, weighted quantitative tests gave $\lgc$ of
-0.993--1.006 across four selection scenarios, with 0.94--1.02 times
+0.993--1.006 (MAF $\ge5\%$) across four selection scenarios, with 0.94--1.02 times
 the nominal rate at $10^{-3}$ for MAF $\ge5\%$ and 0.85--1.03 for MAF
-1--5\% (Figure~\ref{fig:extensions}b). For the latter markers under
+1--5\% (Figure~\ref{fig:weights}a). For the latter markers under
 selection on the outcome, the ratio was 0.97 (95\% interval 0.87 to 1.07) with the
 saddlepoint tail, 4.8 (3.8 to 5.8) with the normal tail and 17 (16 to 18) with the sandwich
 variance. The reason is the one given in
@@ -995,12 +784,27 @@ and for a rare allele that estimate is unstable. Weighted HRATT also had
 1.20--1.29 times the mean QTL $\chi^2$ of weighted least squares in
 S1--S3, which is the gain from the polygenic score.
 
+\begin{figure}[tbp]
+\centering
+\includegraphics{figures/fig5_weights.pdf}
+\caption{Weighted and case-control tests hold where common alternatives fail. (a) Rejection of null variants with minor allele
+frequency (MAF) 1--5\% at $10^{-3}$, relative to nominal, for weighted quantitative tests at $F_{ST}=0$: the
+retrospective variance with a saddlepoint tail (diamonds), with a normal tail (open circles), and the sandwich variance
+(triangles). (b) The same rate under selection on ancestry at $F_{ST}=0.05$: covariate-specific genotype distributions with
+ten PCs (diamonds), pooled frequencies with the PCs (open circles) and covariate-specific distributions without them (squares).
+Points in (a) and (b) pool 30 panels, with approximate 95\% Student-$t$ intervals from the variation between panels. (c)
+Signal of case-control tests relative to REGENIE with Firth's correction, for 10\% (filled) and 2\% cases (open). In each program
+the upper pair shows unrelated people and the lower pair siblings, with 95\% jackknife intervals over 25 panels of 6,144
+people, ten for SAIGE. Dashed lines mark the nominal rate and equal signal. Archive \code{20261228-benchmark-suite}.}
+\label{fig:weights}
+\end{figure}
+
 Weights that depend on ancestry break the exchangeability behind
 Equation~\eqref{eq:m-retro}. At $F_{ST}=0.05$ with
 ten PCs and the covariate-specific genotype distributions of
 Equation~\eqref{eq:m-rho}, weighted tests rejected low-frequency variants
 at 0.82 (quantitative) and 0.98 (binary) times the nominal rate
-(Figure~\ref{fig:extensions}c). Pooled
+(Figure~\ref{fig:weights}b). Pooled
 frequencies with the same covariates gave 6.6 and 4.0, and
 covariate-specific distributions without PCs 5.9 and 3.2. Both parts are needed.
 
@@ -1012,9 +816,65 @@ Without the saddlepoint the heavier tail reached 12 times nominal at
 $10^{-4}$. With cross-fitted scores the model-based logistic variance was
 calibrated too, with $\lgc$ of 1.00--1.02 (Supplementary Table~\ref{S-tab:weights-binary}).
 
-Five of the seven prespecified criteria passed. Besides the effects under selection on the outcome,
+On the panels of Section~\ref{sec:res-programs}, case-control traits at 10\% and 2\% prevalence allow a comparison with
+the official programs. HRATT's mean null $\chi^2$ was 0.99--1.01, in unrelated people and in siblings, and its signal
+0.99--1.03 times that of REGENIE with Firth's correction (Figure~\ref{fig:weights}c). At 2\% the intervals reach below our
+limit of 0.98, so there the claim is undecided. LDAK-KVIK, SAIGE and fastGWA-GLMM gave similar results
+(Supplementary Table~\ref{S-tab:programs-binary}).
+
+Five of the seven criteria for the simulations with selection passed. Besides the effects under selection on the outcome,
 run time failed: weighted fits took 1.7 times as long as unweighted ones, against a limit of 1.3. Six of 2,320 fits did not converge and are left out
 (\supp{sec:weights-binary-results}).
+
+\subsection{One constant can be right on average and wrong for individual variants}
+\label{sec:res-geometry}
+
+HRATT, LDAK-KVIK and BOLT-LMM scale their statistics by one constant. With a known covariance and no frequency
+differentiation such a test is close to the exact one. Its rejection probability at a nominal 1\% averages
+1.00\% over 100 panels, with 1.01\% and 0.98\% in the extreme loading
+quintiles (Figure~\ref{fig:geometry}a, Supplementary Table~\ref{S-tab:geometry}). At
+$\theta=0.05$ the average over all variants is still 1.01\%, but the extreme quintiles separate to
+1.20\% (95\% interval 1.19 to 1.21) and 0.74\% (0.74 to 0.75). The average looks right because
+deviations in opposite directions cancel.
+
+At $\theta=0.20$ the constant rejects 1.13\% overall, with
+2.02\% in the lowest loading quintile and 0.27\% in the highest. At a
+nominal $5\times10^{-8}$ the same two quintiles reject at 20 and 0.016
+times the nominal rate on average, and in nine panels of ten the first factor is between 9
+and 35. These tail ratios follow from
+Equation~\eqref{eq:tail}, and they show why a denominator should be
+assessed at the threshold that will be used.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics{figures/fig6_constant.pdf}
+\caption{One constant can be right on average and wrong for individual variants under structure. (a) Known covariance: analytic
+rejection probability at a nominal $5\times10^{-8}$, relative to nominal, for held-out variants in quintiles of their loading on
+the three leading background eigenvectors. Points are means over 100 panels of 256 samples, and bars span the 5th to the 95th
+percentile of the panels. The spectral method uses four exact eigenvectors and a flat bulk. (b) Complete scans of 6,144 admixed
+people whose trait does not depend on ancestry: mean $\chi^2$ of common null variants in fifths of their squared correlation with
+ancestry, with 95\% Student-$t$ intervals over 25 panels. Without PCs REGENIE and linear regression reach 1.97 and 11.2 in
+the highest fifth, above the axis. Symbols are offset for visibility, and dashed lines mark nominal calibration.
+Archive \code{20261228-benchmark-suite}.}
+\label{fig:geometry}
+\end{figure}
+
+The rank-four correction of Equation~\eqref{eq:spectral} removes the
+gradient. All its quintile averages lie between 0.996\% and 1.001\% at a nominal
+1\%, and between 1.00 and 1.02 times nominal at $5\times10^{-8}$. Simulated
+phenotypes agree with the analytic probabilities. With the exact denominator
+they rejected 1.00\% at every level of structure.
+
+Complete scans show the same gradient (Figure~\ref{fig:geometry}b). We simulated admixed people
+whose trait does not depend on ancestry and left the PCs out. In BOLT-LMM's infinitesimal test the mean null
+$\chi^2$ was 1.00 over all common variants. In the fifth of variants most correlated with
+ancestry it was 0.87 times (95\% interval 0.84 to 0.91) that in the fifth least correlated
+(Supplementary Table~\ref{S-tab:programs-loading}). HRATT gave 0.90. BOLT-style inf gave 0.88 with one constant
+and 1.01 with the spectral denominator, and the exact scan 1.02 (0.90 to 1.16, five panels).
+REGENIE and linear regression were inflated instead, because part of the
+ancestry signal stays in their residuals. Four PCs brought the ratio to 1.00--1.02 in BOLT-LMM, REGENIE,
+HRATT and BOLT-style inf. In LDAK-KVIK and in GCTA's linear regression, which remove
+covariates from the trait and not from the variants, it was 0.90 and 0.89.
 
 \subsection{Known major genes on the RegMap panel}
 \label{sec:atwell-results}
@@ -1032,22 +892,13 @@ Criterion A1 therefore failed and A2 passed. Every phenotyped accession
 joined the panel and the signals sit at the genes, so the sample join and
 the positions are right.
 
-No method found MOT1 for molybdenum. The miss lies in the prespecified raw
-scale, where the high tail of the common allele dominates the variance. In an
-exploratory rerun on $\log_{10}$ values, exact LOCO ranked a variant inside
-MOT1 first ($p=6\times10^{-10}$). It is carried by seven accessions, as many
-as the low-Mo accessions in which \citet{baxter2008} found a MOT1 promoter
-deletion, though we did not check that they are the same.
-
-The rank transform is another choice of scale, and here it cut both ways
-(\supp{sec:rank-normal}, exploratory). It applies to three of the seven pairs,
-since the \emph{avr} traits take two values. FRI became stronger with every
-method. A variant inside MOT1 moved to first or second place genome-wide,
-although only HRATT reached the threshold ($p=1\times10^{-8}$). HKT1 became
-weaker, and BOLT-style inf and HRATT lost it. Five of the ten highest sodium
-values belong to carriers of the HKT1 variant, so ranking discards part of
-its effect. We recommend fixing each trait's scale in advance in a real-data
-plan.
+No method found MOT1 for molybdenum on the prespecified raw scale, where the high tail of the common allele dominates the
+variance. The scale of the trait decided other results too (exploratory, \supp{sec:rank-normal}). On $\log_{10}$ values exact LOCO ranked a
+variant inside MOT1 first ($p=6\times10^{-10}$). It is carried by seven accessions, as many as the low-Mo accessions in
+which \citet{baxter2008} found a MOT1 promoter deletion, though we did not check that they are the same. The rank transform
+moved that variant to first or second place genome-wide, but only HRATT reached the threshold ($p=1\times10^{-8}$). It
+strengthened FRI with every method and weakened HKT1, which BOLT-style inf and HRATT then lost, because five of the ten
+highest sodium values belong to carriers of the HKT1 variant. A real-data plan should fix each trait's scale in advance.
 
 \begin{table}[tbp]
  \centering\footnotesize
@@ -1076,7 +927,7 @@ converging, although it found all four genes.
 \label{sec:res-cost}
 
 Figure~\ref{fig:cost} fixes the number of variants at 20,000 and varies the
-number of people. Up to 5,000 people every two-step fit took at most 4 seconds, most of it start-up and input.
+number of people. Up to 5,000 people the two-step fits of mixmogam and LDAK-KVIK took at most 4 seconds, most of it start-up and input.
 At 100,000 people HRATT with HE took a median of 25 seconds, HRATT with REML and LDAK-KVIK 48 each, and
 BOLT-style inf 132, on one thread. Two runs of HRATT with HE in the same repeat differed by at most 3\% there.
 LDAK-KVIK needed as long as HRATT with HE at 5,000 people and 1.9 times as long at 100,000, but half the memory, 1.2~GiB
@@ -1088,7 +939,7 @@ them (\supp{sec:cost-results}).
 
 \begin{figure}[tbp]
 \centering
-\includegraphics{figures/fig6_cost.pdf}
+\includegraphics{figures/fig7_cost.pdf}
 \caption{At 20,000 variants the two-step fits scale to 100,000 people on
 a workstation with 16~GiB of memory. (a) Wall time of the whole process against the number of
 people, on log scales. (b) Peak resident memory. HRATT is shown with the moment estimator (filled, solid) and
@@ -1101,55 +952,49 @@ range. Archive
 
 Step~2 alone scales further. From a saved fit, scoring 1,024 PGEN variants in 500,000 people, 992 of them stored as sparse
 records, took a median of 0.60 seconds when those records were scored directly and 1.71 seconds when all calls were decoded
-first. Common variants gain nothing. Sharing work across four traits reduced the full-genotype passes of
-the BOLT-style infinitesimal fit from 69 to 22 with identical output (\supp{sec:scalability}).
+first (\supp{sec:scalability}). Common variants gain nothing.
 
 \section{Discussion}
 \label{sec:discussion}
 
-We set out to answer three questions about approximate mixed-model
-tests. The first answer is that one calibration constant does not
-calibrate individual variants under structure.
-Equation~\eqref{eq:spectrum} explains why: the background precision weights
-the directions of a variant differently, and a constant discards that. With a known covariance and
-strong frequency dispersion the lowest and highest loading quintiles were off by factors of 20 and 60, in opposite directions, at
-$5\times10^{-8}$. BOLT-LMM showed the same gradient in admixed people. Without PCs its infinitesimal test was right
-on average and 13\% lower for the variants that follow ancestry most than for those that follow it least.
-Leading eigenvectors in the denominator or PCs among the covariates removed the gradient, provided that the PCs are
-taken out of the variants as well as the trait. Rare variants in samples of mixed ancestry were a second
-case, and no program escaped it. There the constant stands for a genotype variance that is equal in all
-samples. When residual variance differed fourfold, every program rejected three times too many of the rare variants that only
-the more variable group carries, and a tenth as many as it should of those in the other group. Estimating the variance within ancestry groups
-corrected both. A genomic inflation factor near one, or an LD-score
-intercept near one \citep{bulikSullivan2015}, does not show that every class
-of variants is calibrated. Rejection rates by
-structure loading and, for rare variants, by the ancestry that carries them,
-at the threshold that will be used, would show it. At that threshold the tail of the trait
-matters too. The rank transform removed the false associations of every
-method and cost no measurable power for the small effects simulated here,
-but it weakened a major gene whose carriers make up the tail.
+We asked whether a two-step test can give unbiased effects, hold for the individual variant, and handle sampling weights and
+case-control outcomes. HRATT does so in most of our settings, and we can state the price. It was calibrated in unrelated people,
+siblings and admixed people, its effects were within 1\% of the truth on the variant's own chromosome, and it had 0.93--0.98 times the signal
+of LDAK-KVIK. At 100,000 people it took as long as LDAK-KVIK, or half as long with its moment estimator, and two to two and a half
+times the memory.
 
-The second answer is that a two-step test can report unbiased effects, at a price. In-sample scores made HRATT's effects 15--19\%
-too small in the comparison of programs and about a third too small in the weighted simulations, where unweighted cross-fitted effects were within
-2\% unless selection depended on the outcome. The price is signal. HRATT had 0.93--0.98 times that of LDAK-KVIK, and
-0.02--0.04 of it is lost because each score is trained on four fifths of the sample. LDAK-KVIK keeps in-sample scores and
-rescales all effects by one factor, and its slopes were as close to one as ours. For common variants
-LDAK-KVIK and BOLT-LMM therefore had more signal. With its moment estimator HRATT took half as long as LDAK-KVIK at
-100,000 people and twice the memory. What HRATT adds is a calibrated test of rare variants under
-unequal variance, known relatives in quantitative and case-control tests, and sampling weights.
+Cross-fitting is not the only route to unbiased effects. LDAK-KVIK keeps in-sample scores and rescales all effects by one factor, which
+worked about as well in our designs and kept more signal. For common variants and an unweighted quantitative trait,
+LDAK-KVIK and BOLT-LMM therefore found slightly more. We cross-fit because the same step carries over to outcomes for which no such factor
+was derived. With few cases, for example, an in-sample offset overfits the null model that the test relies on
+(\supp{sec:crossfit}). The price was 2--4\% of the signal here. Equation~\eqref{eq:cost} predicts 2--3\% in biobanks for
+a trait with a heritability of 0.4, and half of that with ten folds, which took 3--6\% longer at 100,000 people
+(\supp{sec:cost-results}).
 
-The third answer concerns those weights and case-control outcomes. A retrospective variance with a saddlepoint
-tail kept null rejection close to nominal where the sandwich variance
-and normal tails failed, and covariate-specific genotype distributions
-were needed once the weights depended on ancestry. Effects stayed 5\% too small with weights and 8\% without when
-selection depended on the outcome.
+A calibrated average does not show that a test holds for the individual variant. When residual variance differed fourfold between ancestry
+groups, every program we tested rejected three times too many of the rare variants that only the more variable group carries, and a
+tenth as many as it should of those in the other group. No inflation factor would show this, and neither would an LD-score intercept near one
+\citep{bulikSullivan2015}. Rejection rates by the ancestry of the carriers, at the threshold that will be used, would.
+Estimating the variance within ancestry groups corrected both. At a genome-wide threshold the tail of the trait matters too. The rank transform
+removed the false associations of every method and cost no measurable power for the small effects simulated here, but it
+weakened a major gene whose carriers make up the tail.
 
-One of our expectations was wrong. We had thought that leaving out an environmental effect of ancestry would
-disturb every program more than the choice between programs. It did so for linear regression, REGENIE and LDAK-KVIK, while BOLT-LMM,
-BOLT-style inf and HRATT kept a mean null $\chi^2$ of 1.00--1.01. A relationship matrix
-can absorb much of an ancestry effect as if it were polygenic. The gradient between variants remains,
-HRATT often fails to converge without PCs, and its weighted and binary tests need them for the covariate-specific genotype
-distributions.
+The calibration constant is a second average. With a known covariance and strong frequency dispersion the lowest
+and highest loading quintiles were off by factors of 20 and 60, in opposite directions, at $5\times10^{-8}$. In admixed people without
+PCs, BOLT-LMM's infinitesimal test was right on average and 13\% lower for the variants that follow ancestry most than for those that
+follow it least. Equation~\eqref{eq:spectrum} explains why: the background precision weights the directions of a variant differently, and a
+constant discards that. Leading eigenvectors in the denominator or PCs among the
+covariates removed the gradient, if the PCs were also taken out of the variants.
+
+Weights and case-control outcomes need a variance that does not trust a few heavily weighted samples or an overfitted null model.
+A retrospective variance with a saddlepoint tail kept null rejection close to nominal where the sandwich variance
+and normal tails failed, and covariate-specific genotype distributions were needed once the weights depended on
+ancestry. Effects stayed 5\% too small with weights and 8\% without when selection depended on the outcome.
+
+One of our expectations was wrong. Leaving out an environmental effect of ancestry inflated linear regression, REGENIE and LDAK-KVIK,
+but BOLT-LMM, BOLT-style inf and HRATT kept a mean null $\chi^2$ of 1.00--1.01. A relationship matrix can absorb much of such an
+effect as if it were polygenic. PCs are still needed: without them the gradient between variants remains, HRATT often fails to converge, and
+its weighted and binary tests lack the covariate-specific genotype distributions.
 
 \paragraph{Relation to earlier work.}
 HRATT is assembled mostly from published parts. The two-step design, the
@@ -1172,20 +1017,19 @@ the combination: REGENIE's cross-fitting applied to the LDAK-KVIK
 predictor, a per-group slope for the score, a per-group retrospective
 factor, a switch between approximate and refitted LOCO that depends on
 the structure test, and the retrospective treatment of weights. \supp{sec:novelty} gives the
-precedent for each component and what the comparison says about it.
+precedent for each component.
 
 \paragraph{Limitations.}
 \begin{enumerate}
  \item The known-covariance experiment has 256 samples per panel,
- exact eigenvectors and markers without local LD. It does not exercise the
- production eigensolver, its choice of width, or the phenotype-dependent
- choice of calibration markers.
+ exact eigenvectors and no local LD. It tests neither the package's eigensolver nor its choice of calibration markers.
  \item The comparison with official programs has one heritability and 6,144 people on a
  small genome, where the ratio of information to independent segments is 0.9.
- In biobanks it is three or more, and there the programs could separate further.
+ In biobanks it is three or more. Equation~\eqref{eq:cost} predicts a similar cost of cross-fitting there, but we have
+ not measured it.
  Quickdraws needs a GPU and was not run.
- \item Case-control outcomes and sampling weights were tested in
- simulations of unrelated samples with independent markers. Weighted
+ \item Sampling weights were tested only in unrelated samples with independent markers. Case-control tests also ran in siblings
+ and on haplotypes with LD, at 10\% and 2\% prevalence. Weighted
  effects under selection on the outcome stayed 5.4\% low and weighted
  fits took 1.7 times as long as HRATT with HE, and both failed their
  criteria. The saddlepoint assumes Hardy--Weinberg equilibrium given the
@@ -1196,17 +1040,15 @@ precedent for each component and what the comparison says about it.
  chromosomes, and their fourfold ratio of residual variances is large. Between the most and the least variable of
  five continental groups the ratio reached two in 11\% and four in 0.4\% of
  the expression traits on a log scale. All other simulated traits have
- Gaussian residuals.
+ Gaussian residuals. Neither option takes sampling weights or binary traits.
  \item The relatives in our simulations are full siblings whose relationships are
  known. Larger pedigrees, inferred relationships and families sampled for the trait are
  untested here.
  \item HRATT's variational fit did not converge in 20 of 50 runs on admixed
  people without PCs and in four of eight RegMap scans. The summaries include these fits.
  \item The timings come from one synthetic panel per size on one Mac. LDAK-KVIK's Linux build uses another
- maths library than its macOS build, so its time relative to HRATT can differ there. BOLT-LMM and REGENIE
- could only run under emulation. A
- genome-wide step-1 fit of 500,000 people and a cold scan of a chromosome
- larger than memory remain unmeasured.
+ maths library than its macOS build, so its time relative to HRATT can differ there. A genome-wide
+ step-1 fit of 500,000 people remains unmeasured.
  \item The only mixed-model fits to real data are the RegMap controls,
  which test data handling and power for large effects in fewer than 200
  accessions. Human cohorts, including admixed and multi-ancestry ones, and
@@ -1214,28 +1056,23 @@ precedent for each component and what the comparison says about it.
 \end{enumerate}
 
 \paragraph{Future perspective.}
-Four lines of work would change the conclusions most
+Three lines of work would change the conclusions most
 (\supp{sec:future}). First, the comparison of programs should be repeated with as much
 information per independent segment as a biobank has, with Quickdraws, and in a
-real multi-ancestry cohort. Second, the spectral heuristic could become a
+real multi-ancestry cohort with participation weights. Second, the spectral heuristic could become a
 bound. If the omitted eigenvalues lie in a known interval, the retained part
 of Equation~\eqref{eq:spectrum} brackets $q_j$, and
 Equation~\eqref{eq:tail} converts the bracket into a range of rejection
 probabilities, so that only variants with a wide range need an exact solve.
-Third, mixture and elastic-net residuals need a calibration that reflects
-their own response to the phenotype in place of a transferred infinitesimal
-factor. Fourth, the weighted and case-control tests need validation at low prevalence
-with real participation weights, and the cost claims need a genome-wide fit
-on real data at biobank size.
+Third, mixture and elastic-net residuals are nonlinear in the phenotype, and their calibration should reflect that in place of
+borrowing an infinitesimal factor.
 
 \paragraph{Conclusion.}
-Approximate mixed-model tests should be judged per variant and at the
-threshold of use, with the mean model stated. Within those terms, a
-low-rank spectral correction, a genotype variance per ancestry, a rank
-transform, cross-fitted scores and a retrospective variance each repaired a
-specific failure in our simulations. mixmogam
-makes the exact test and these approximations available on the same
-inputs, so the comparisons can be repeated and extended.
+If each person's score is fitted on other people, a two-step test can report effects that need no correction. If its variance comes
+from the genotypes, it can hold for relatives, weighted samples and case-control outcomes. Rare variants of one ancestry also need that
+variance within ancestry groups, and a trait on ranks when it has extreme values. HRATT gives up a few per cent of the signal for this, and
+selection on the outcome still biases its effects. Such tests should be judged per variant and at the threshold of use, with the mean model stated.
+mixmogam runs HRATT and its three reference tests on the same inputs, so the comparisons can be repeated.
 
 \section*{Data and code availability}
 
@@ -1289,6 +1126,12 @@ Bulik-Sullivan BK, Loh P-R, Finucane HK, et~al. (2015). LD Score
 regression distinguishes confounding from polygenicity in genome-wide
 association studies. \emph{Nat Genet} 47(3):291--295.
 \href{https://doi.org/10.1038/ng.3211}{doi:10.1038/ng.3211}
+
+
+\bibitem[Daetwyler et~al.(2008)]{daetwyler2008}
+Daetwyler HD, Villanueva B, Woolliams JA (2008). Accuracy of predicting the genetic
+risk of disease using a genome-wide approach. \emph{PLoS ONE} 3(10):e3395.
+\href{https://doi.org/10.1371/journal.pone.0003395}{doi:10.1371/journal.pone.0003395}
 
 
 \bibitem[Dey et~al.(2017)]{dey2017}
@@ -1417,13 +1260,6 @@ studies. \emph{Nat Genet} 38(8):904--909.
 \href{https://doi.org/10.1038/ng1847}{doi:10.1038/ng1847}
 
 
-\bibitem[Price et~al.(2010)]{price2010}
-Price AL, Zaitlen NA, Reich D, Patterson N (2010). New approaches to
-population stratification in genome-wide association studies.
-\emph{Nat Rev Genet} 11(7):459--463.
-\href{https://doi.org/10.1038/nrg2813}{doi:10.1038/nrg2813}
-
-
 \bibitem[Schoeler et~al.(2023)]{schoeler2023}
 Schoeler T, Speed D, Porcu E, Pirastu N, Pingault J-B, Kutalik Z (2023).
 Participation bias in the UK Biobank distorts genetic associations and
@@ -1450,13 +1286,6 @@ Speed D, Cai N, UCLEB Consortium, Johnson MR, Nejentsev S, Balding DJ
 (2017). Reevaluation of SNP heritability in complex human traits.
 \emph{Nat Genet} 49(7):986--992.
 \href{https://doi.org/10.1038/ng.3865}{doi:10.1038/ng.3865}
-
-
-\bibitem[Sul et~al.(2018)]{sul2018}
-Sul JH, Martin LS, Eskin E (2018). Population structure in genetic
-studies: confounding factors and mixed models. \emph{PLoS Genet}
-14(12):e1007309.
-\href{https://doi.org/10.1371/journal.pgen.1007309}{doi:10.1371/journal.pgen.1007309}
 
 
 \bibitem[Svishcheva et~al.(2012)]{svishcheva2012}

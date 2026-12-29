@@ -109,11 +109,18 @@ def programs():
         [p, *(num(slopes.get((d, p, "own")), "slope", 3) for d in ("unrelated", "siblings", "admixed")),
          *(num(cells.get((d, "sparse", "pcs", p)), "detection_matched", 1) for d in ("unrelated", "siblings", "admixed"))])
         + r" \\", 7)
-    folds = [" & ".join([label, *six(lambda d, t: num(arms.get((d, t, p)) or (
+    inside = {(r["design"], r["trait"], r["program"]): r for r in rows("programs/arms_contrasts.csv")
+              if r["covariates"] == "pcs" and r["reference"] == "HRATT, in-sample"}
+    scores = (("HRATT", "Five folds"), ("HRATT, 10 folds", "Ten folds"), ("HRATT, in-sample", "In sample"),
+              ("HRATT, GLS", "Five folds, GLS"))
+
+    def block(title, value, names=scores):
+        return [rf"\multicolumn{{7}}{{@{{}}l}}{{\emph{{{title}}}}} \\",
+                *(" & ".join([label, *six(lambda d, t: value(d, t, p))]) + r" \\" for p, label in names), r"\addlinespace"]
+    folds = [*block("Signal relative to LDAK-KVIK", lambda d, t, p: num(arms.get((d, t, p)) or (
                  pairs[d, t, "pcs", p, "LDAK-KVIK"] if p == "HRATT" else None), "signal_ratio")),
-                         *(num(slopes.get((d, p, "own")), "slope", 2) for d in ("unrelated", "siblings", "admixed"))]) + r" \\"
-             for p, label in (("HRATT", "Five folds"), ("HRATT, 10 folds", "Ten folds"), ("HRATT, in-sample", "In sample"),
-                              ("HRATT, GLS", "Five folds, GLS"))]
+             *block("Signal relative to in-sample scores", lambda d, t, p: num(inside[d, t, p], "signal_ratio", 3), scores[:2]),
+             *block("Slope of effects", lambda d, t, p: num(slopes.get((d, p, "own")) if t == "sparse" else None, "slope"))][:-1]
     judged = {}
     for r in rows("programs/criteria.csv"):
         judged.setdefault(r["claim"], []).append(r)

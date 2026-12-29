@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Benchmarks
+
+- The [suite](benchmarks/results/20261228-benchmark-suite/README.md) now compares five and ten
+  cross-fitting folds with in-sample scores directly. Five folds keep 96-98% of the signal, where
+  the accuracy of a score from fewer people predicts 97%. Ten folds keep 97-99% and took 3-6% longer at
+  100,000 people.
+
+### Documentation
+
+- The [paper](report/mixmogam_report.pdf) now leads with HRATT and derives what cross-fitting should cost.
+- The README lists [options by situation](README.md#options-by-situation) with what each did in the benchmarks.
+- The quickstart and the design notes give the current rule for large families in the cross-fitting folds. Members of families
+  over 500 are assigned one by one.
+- The supplement describes the two corrections for relatives and corrects two rates that came from an
+  earlier run: under selection on the outcome the sandwich variance rejected 17 times too often, not 12, and HRATT
+  0.97 times the nominal rate, not 0.90.
+
 ## [2.3.0.dev16] - 2026-12-29
 
 ### Fixed

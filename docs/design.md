@@ -353,8 +353,9 @@ With family folds the mean slope against the exact LMM was 0.976 (Monte
 Carlo standard error 0.016 over eight seeds). The follow-up simulation
 outputs are outside this repository. Since 2.3.0
 the default keeps detected families together
-(`relatedness_options["crossfit_folds"] = "family"`). If the largest
-component exceeds n/(2k), HRATT warns and uses random folds.
+(`relatedness_options["crossfit_folds"] = "family"`). Members of a family of more than 500
+are assigned one by one while smaller families stay whole. If that leaves too few families for the folds, all folds
+are random. HRATT warns in both cases and refits each group.
 
 Each group's score enters with its own least-squares coefficient (logistic for
 binary traits), kept in [0, 1]. This slope is fitted over the full cohort
@@ -539,8 +540,11 @@ compares HRATT with LDAK-KVIK on the same panels and has ablations of 1, 6 and 7
 
 1. Cross-fitting against in-sample scores (`loco_folds=1`). It removes the
    attenuation of effects (own-chromosome slopes 0.99–1.00 against 0.81–0.85) and costs
-   0.02–0.04 of the signal where N·h²/M is 0.9, of which ten folds recover 0.01–0.02. Where
-   N·h²/M was 0.13 it cost nothing (paired QTL χ² ratio 0.999–1.009). LDAK-KVIK's effect
+   0.02–0.04 of the signal where N·h²/M is 0.9, of which ten folds recover 0.01–0.02. A score from four
+   fifths of the people predicts less, which should cost 0.027 (S1.11 of the
+   [supplement](../report/mixmogam_supplement.pdf)). Unrelated and admixed people lost 0.02–0.03 and
+   siblings 0.04, because family folds also withhold the sibling's phenotype. Where
+   N·h²/M was 0.13 it cost nothing (paired QTL χ² ratio 0.999–1.009, predicted 0.995). LDAK-KVIK's effect
    calibration reaches the same slopes (0.99–1.00) and keeps the signal, so in these
    data cross-fitting is an alternative to that calibration and not an improvement on it.
 2. Per-group kappa against `"gls"` with known siblings: the same null

@@ -127,6 +127,8 @@ the algorithm (CLI: `pca --max-memory-gib`, `gwas --pca-max-memory-gib`).
 
 ## Association scan (LOCO by default)
 
+The README lists [options by situation](../README.md#options-by-situation) with their benchmark results.
+
 ```python
 from mixmogam import gwas
 
@@ -399,6 +401,15 @@ use the called samples for that marker. Distinct missingness patterns
 can require separate logistic fits. An unavailable called-sample null
 gives missing results and sets `extra["null_converged"]` to false.
 
+In simulated samples of 5,000 people unweighted quantitative effects were within 2% of the
+target without selection on the outcome. Weighted effects were 5.4% low (Monte Carlo SE 2.1%)
+under selection on the outcome, where weighted least squares was 4.0% low (SE 2.9%), and 7.4% low (SE 2.8%) at
+F_ST 0.05 without principal components. Binary effects were within about 3% (SE 4–9%)
+([suite](../benchmarks/results/20261228-benchmark-suite/README.md)). A one-step log odds ratio approaches
+e^beta - 1 for a rare risk allele and a rare outcome, so it overstates larger effects. For a 5% allele at
+5% prevalence it was 18% above the fitted logistic effect at odds ratio 1.5 and 31% above at 2
+(review simulations of 16 November, not archived in this repo).
+
 ### Sparse binary tests
 
 Check `extra["n_exact"]` and `extra["n_sparse_approx"]`. Sparse means
@@ -483,7 +494,9 @@ whitened score against its variance given the phenotypes, as kappa_g does
 (`relatedness_options["gls_variance"]`: `"retrospective"`, or
 `"prospective"`, the only variance before 2.3.0). In simulated sibships with
 a household effect it gave 1.5-2 times kappa_g's QTL chi-square at the same
-null calibration, also with families ascertained on the trait. The
+null calibration, also with families ascertained on the trait. In the
+[suite's](../benchmarks/results/20261228-benchmark-suite/README.md) panels, with half the sample in sibling
+pairs that share a further 10% of the trait variance, it gave 2-4% more. The
 prospective variance gave a null mean chi-square of 0.90 when the fitted
 family covariance hit its bound in unascertained sibships. In a separate
 design with both parents genotyped (h² = 0.6, household c² = 0.2), the null
@@ -576,10 +589,10 @@ Useful `relatedness_options` (defaults in
   random folds warn above 0.05. With kappa_g, family folds give a weaker
   QTL chi-square in family-rich panels (0.66-0.92x the random folds' at
   n = 2,000; internal review runs, not archived); `"gls"` recovers it. Binary
-  traits balance cases across the family folds. When the largest family
-  exceeds n / (2 k) samples, family folds fall back to random folds with
-  a warning; KING noise pairs alone (no evidence of relatives) keep the
-  ordinary random folds.
+  traits balance cases across the family folds. Members of a family of more than 500 are assigned to
+  folds one by one while smaller families stay whole. If that leaves too few families for the folds, all
+  folds are random. Both cases warn and refit each group. KING noise pairs alone (no evidence of
+  relatives) keep the ordinary random folds.
 - `unrelated_min_phi` / `unrelated_min_n`: the structure test uses a maximal
   set with no pair closer than 3rd degree (phi 0.0442), and falls back to every
   sample if that set is under 100.
@@ -608,10 +621,12 @@ binary scans warn when any is flagged. Confirm such hits in an unrelated
 subset, or by gene-dropping through the pedigree.
 
 HRATT's LOCO predictors are trained on the other folds (`loco_folds=5`), while
-variance components and model selection use the whole trait. In the tested
-scenarios this reduced effect attenuation and case-control separation.
-`loco_folds=1` restores in-sample prediction (with relatives it warns: effects
-were about 0.2 of the truth in simulated sibships). With relatives, the folds
+variance components and model selection use the whole trait. In the suite the slope of
+estimated on true effects was 0.99-1.00 with five folds and with ten, and 0.81-0.85 with the in-sample
+scores of `loco_folds=1`. Five folds had 2-4% less signal than in-sample scores and ten folds 1-3% less.
+With 100,000 people ten folds took 3-6% longer than five.
+In-sample scores also separated cases from controls in some rare-outcome fits. With relatives
+`loco_folds=1` warns, since effects were about 0.2 of the truth in simulated sibships. With relatives, the folds
 keep families whole (`crossfit_folds` above).
 
 ## Model SNP storage

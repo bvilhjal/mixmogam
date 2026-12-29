@@ -2,9 +2,15 @@
 
 mixmogam fits linear mixed models for genome-wide association studies (GWAS) in
 Python. By default each variant is tested against a polygenic background fitted
-without its own chromosome (leave-one-chromosome-out, LOCO). Every method handles
-quantitative traits; HRATT also handles case-control outcomes and sampling weights
-(both experimental).
+without its own chromosome (leave-one-chromosome-out, LOCO). It has an exact scan for a few
+thousand people and three faster methods for more.
+
+One of these is HRATT, a two-step test with cross-fitted scores. In simulated samples of 6,144
+people it was calibrated, its effects were within 1% of those that the variant's own chromosome implies, and it had
+93–98% of LDAK-KVIK's signal. With 100,000 people it took as long as LDAK-KVIK, or half as long with
+`heritability_method="he"`, and two to two and a half times the memory. HRATT also tests
+case-control traits and weighted samples (both experimental). The [paper](https://github.com/bvilhjal/mixmogam/blob/master/report/mixmogam_report.pdf)
+describes the method and the evidence.
 
 The core needs only NumPy and SciPy. For the two-step methods, install the `fast`
 extra (Numba): without it they fall back to much slower Python code and warn. In
@@ -29,25 +35,6 @@ Development version 2.3.0.dev16 (2026-12-29). Changes are in the [changelog](htt
 Throughout these docs, *BOLT-style inf* and *BOLT-style mixture* mean mixmogam's
 `bolt-inf` and `bolt`, never the BOLT-LMM program.
 
-**When a chromosome accounts for much of the panel**, a single calibration
-constant can make many p-values too small even if the calibration markers
-agree closely. Check the [LOCO diagnostics](docs/quickstart.md#checking-loco-calibration)
-and compare with `method="exact"` where feasible. For quantitative traits,
-`method="bolt-inf", denominator="retrospective"` offers an experimental
-alternative. Supply close relatives with `relatedness=` and include
-ancestry covariates. See the [paired checks](benchmarks/results/20261228-retrospective/README.md).
-
-**If a quantitative trait has extreme values**, one carrier can decide the
-test of a rare variant, whichever method you use. `gwas` warns about it.
-`transform="rank-normal"` replaces the trait by normal scores of its ranks,
-adjusted for the covariates ([example](docs/quickstart.md#extreme-trait-values)).
-
-The experimental [marker-specific denominator](docs/quickstart.md#experimental-marker-specific-calibration)
-for HRATT and `bolt-inf` estimates each marker's genotype variance across
-ancestry groups or along an admixture axis. Include ancestry in the mean
-model. See the results for [`bolt-inf`](benchmarks/results/20261228-marker/README.md)
-and for [HRATT with the transform](benchmarks/results/20261228-rank-normal/README.md).
-
 For several quantitative traits measured in the same people, pass a complete
 samples-by-traits matrix to `gwas(Y, gt, X, method="bolt-inf")`. Two or more
 columns return a list of results in column order. One column returns a single
@@ -56,13 +43,34 @@ probes are shared. Each trait keeps its own convergence check, LOCO solves and
 calibration. `trait_batch_size` controls how many phenotype vectors enter a
 Lanczos pass together (default 8).
 
+## Options by situation
+
+**Table 2. Options for `gwas` and what they did in the benchmarks**
+
+| Data | Options | Result |
+|---|---|---|
+| Up to 5,000 people | the default, `method="exact"` | 18 s for 2,500 people and 5 minutes for 5,000, with 20,000 variants |
+| More people | `method="hratt"`, faster with `heritability_method="he"` | 48 s for 100,000 people and 25 s with `"he"`, against 132 s with `bolt-inf`, the default at this size. 0.97–1.00 times the signal of `bolt-inf` for a polygenic trait and 1.15–1.20 times for a sparse one |
+| Effects to be used in scores or meta-analyses | `method="hratt"` | Slope on the true effects 0.99–1.00, against 0.81–0.85 with in-sample scores. `loco_folds=10` had 1–2% more signal than the default five folds and took 3–6% longer |
+| [Close relatives](docs/quickstart.md#relatives) | `method="hratt", relatedness=pairs` | Mean null χ² 1.00–1.01 in samples with sibling pairs, 1.05–1.07 when they are not given. `relatedness_correction="gls"` had 2–4% more signal |
+| [Trait variance that differs between ancestries](docs/quickstart.md#experimental-marker-specific-calibration) | `denominator="marker", variance_groups=ancestry, transform="rank-normal"` with `hratt` or `bolt-inf`, and the ancestry groups also in `X` | At a nominal 1% HRATT rejected 1.0% of the rare null variants seen only in the more variable of two groups and 1.0% of those seen only in the other, against 3.2% and 0.08% by default |
+| [Extreme trait values](docs/quickstart.md#extreme-trait-values) | `transform="rank-normal"`, any method | No false hits below 5 × 10⁻⁸ in 536,498 tests of rare variants, against 108 with HRATT and 126 with `bolt-inf` on the raw trait |
+| [Cases and controls](docs/quickstart.md#case-control-outcomes-and-sampling-weights) | `method="hratt", trait="binary"` | Mean null χ² 0.99–1.01 and 0.99–1.03 times the signal of REGENIE's Firth test, with 10% and 2% cases |
+| [Sampling weights](docs/quickstart.md#case-control-outcomes-and-sampling-weights) | `method="hratt", sample_weights=w` | Under selection on the outcome, 0.97 times the nominal rate at 10⁻³ for variants at 1–5% frequency, against 17 times with the sandwich variance. Effects were 5% too small |
+
+Ancestry principal components were among the covariates wherever ancestry varied. The results are from the
+[benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md) and, for ranks and the
+marker-specific variance, also from [a second study](benchmarks/results/20261228-rank-normal/README.md).
+The marker-specific variance is experimental. It and the rank transform are for quantitative traits without sampling weights.
+`gwas` warns when one extreme value could decide the test of a rare variant.
+
 ## Compared with other programs
 
 The [benchmark suite](benchmarks/results/20261228-benchmark-suite/README.md) ran LDAK-KVIK,
 BOLT-LMM, REGENIE, fastGWA and SAIGE on the same files as mixmogam: 6,144 people built from
 1000 Genomes haplotypes, 25 panels of each kind, four principal components as covariates.
 
-**Table 2. Null χ² and signal at causal variants, polygenic / sparse trait**
+**Table 3. Null χ² and signal at causal variants, polygenic / sparse trait**
 
 | | Mean null χ² | | | Signal relative to LDAK-KVIK | | |
 |---|---|---|---|---|---|---|
@@ -77,12 +85,13 @@ BOLT-LMM, REGENIE, fastGWA and SAIGE on the same files as mixmogam: 6,144 people
 | **BOLT-style inf** | 1.03 / 1.02 | 1.04 / 1.06 | 1.01 / 1.01 | 0.99 / 0.81 | 0.98 / 0.81 | 0.95 / 0.77 |
 
 A calibrated test has a null χ² of 1. Half-widths of the 95% intervals are 0.01–0.03 for the null χ² and
-0.01–0.02 for the signal. HRATT stayed within 1.00–1.02 throughout and had 2–7% less signal than
-LDAK-KVIK, largely because it cross-fits its scores. `bolt-inf` reproduced BOLT-LMM's infinitesimal
-test (mean χ² within 1%), and `bolt` had the same signal as BOLT-LMM within 1%. When a trait's
-variance differed fourfold between ancestries, every program had too many hits at the rare variants
-of one group and too few at those of the other, and so did mixmogam's defaults.
-`denominator="marker"` corrected this.
+0.01–0.02 for the signal. HRATT had 2–7% less signal than LDAK-KVIK. Cross-fitting its scores accounts for
+2–4 points of that, where theory predicts 3, and removes a 15–19% shrinkage of its effects. LDAK-KVIK and
+BOLT-LMM rescale all effects by one factor instead, and theirs were within 1.5% of the truth.
+
+`bolt-inf` reproduced BOLT-LMM's infinitesimal test (mean χ² within 1%), and `bolt` had the same signal as
+BOLT-LMM within 1%. When a trait's variance differed fourfold between ancestries, LDAK-KVIK, BOLT-LMM, REGENIE, linear regression and the defaults
+of mixmogam all had too many hits at the rare variants of one group and too few at those of the other. Table 2 gives the numbers for HRATT.
 
 ## Install
 
@@ -202,15 +211,25 @@ effects are one-step approximations, not fitted logistic effects.
 
 The weighted and binary paths are experimental. In
 [simulations with selection](benchmarks/results/20261228-benchmark-suite/README.md) on covariates,
-outcome or case status they passed five of seven criteria set beforehand. Unweighted quantitative
-effects were within 2% of the target without selection on the outcome (in-sample scores were
-28–34% low). Weighted effects were 5.4% low (Monte Carlo SE 2.1%) under selection on the outcome,
-where weighted least squares was 4.0% low (SE 2.9%), and 7.4% low (SE 2.8%) at F_ST 0.05 without
-principal components. Binary one-step effects were within about 3% (SE 4–9%). A one-step log odds
-ratio approaches e^beta - 1 for a rare risk allele and a rare outcome, so it overstates larger
-effects: for a 5% allele at 5% prevalence it was 18% above the fitted logistic effect at odds
-ratio 1.5 and 31% above at 2 (review simulations of 16 November, not archived in this repo).
-Weighted fits took 1.7 times as long as HRATT-HE, against a target of 1.3.
+outcome or case status they passed five of seven criteria set beforehand. Weighted effects were 5.4% low
+(Monte Carlo SE 2.1%) under selection on the outcome, against a limit of 5%, and weighted fits took 1.7 times as long as
+HRATT-HE, against a limit of 1.3. The [quickstart](docs/quickstart.md#case-control-outcomes-and-sampling-weights)
+gives the effects in the other settings.
+
+### Relatives
+
+Pass close relatives with `relatedness=`: index pairs with twice their kinship, a
+[converted pedigree](docs/quickstart.md#relatives), a KING `.kin0` table or a sparse GCTA GRM
+(CLI `--relatedness`). `"auto"` looks for them with KING-robust in up to 50,000 people. It is meant for samples
+without population structure. With structure it can miss even full siblings, and no archived
+benchmark tests it.
+
+Families of up to 500 people stay in one fold, because a score that has seen a relative's phenotype shrinks the effects.
+The default correction divides each statistic by the null inflation that the pairs imply, one factor per LOCO
+group. For unweighted quantitative traits `relatedness_correction="gls"` also uses the relatives'
+residuals to sharpen the test. Table 2 has the results for both. Relatives set off HRATT's
+structure warning, and principal components do not correct them. The
+[quickstart](docs/quickstart.md#relatives) covers the options, their limits and the evidence behind the defaults.
 
 ### Stage-1 model SNPs (large panels)
 
@@ -277,35 +296,6 @@ does not archive the runs. Whatever the subset, step 2 tests every variant.
 panels, `--model-snps-stream on` writes a temporary two-bit subset to disk.
 `auto` does so above 8 GiB by default. See [disk space and cache reuse](docs/quickstart.md#model-snp-storage)
 for `--model-snps-cache` and `--model-snps-stream-threshold`.
-
-For relatives, the CLI accepts `--relatedness` with a KING `.kin0` table,
-a sparse GCTA GRM prefix or `auto` (KING-robust, n ≤ 50,000). Python also
-accepts `(i, j, 2 phi)` arrays or a [converted pedigree](docs/quickstart.md#relatives). `"auto"` is meant for
-samples without population structure; no archived benchmark tests it yet (the suite supplies the pairs). Under structure the 4-SD MAD floor can sit
-above 0.125, or even above full-sib kinship (0.25), and drop those relatives from Phi (the LOCO refit may
-still fire on pre-floor pairs). In that case supply a pedigree or pairs
-(e.g. KING run within ancestry groups) instead of `"auto"`.
-With relatives, the default keeps each family in one fold. If the largest family
-exceeds n/(2k) for k folds, HRATT warns and falls back to random folds.
-Splitting families lets each sample's score read its relatives' phenotypes, which
-carry the tested variant. In review simulations random-fold effects were 16–27% below
-the true effects in sibships of four. In follow-up simulations with both parents
-genotyped (h² = 0.6, household c² = 0.2), they were 28–36% smaller than the exact
-LMM's. The simulation outputs are outside this repository.
-The default
-`relatedness_correction="auto"` then means `"kappa"`: each statistic is divided by its
-expected null inflation kappa_g (times a covariate factor) instead of applying a global
-lambda. Without `relatedness=`, `"auto"` means `"lambda"`: a single structure lambda when the
-structure test finds strong structure, otherwise none. For unweighted quantitative traits,
-`relatedness_correction="gls"` whitens the residual within families and tests it against its
-retrospective variance. kappa_g estimates a factor for each LOCO group using
-MASTOR's retrospective variance. In the [suite's](benchmarks/results/20261228-benchmark-suite/README.md)
-panels with full siblings, the mean null χ² was 1.05–1.07 without the pairs and 1.00–1.01 with either
-correction, and `"gls"` gave 2–4% more signal than kappa_g.
-Keep ancestry PCs for population structure and check null calibration on your data.
-Close relatives also make the structure test strong, and PCs
-do not correct them; HRATT's strong-structure warnings say so and point to `relatedness=`. Details and options are in the `hratt`
-docstring (`help(mixmogam.twostep.hratt)`).
 
 **Warnings and notes.** HRATT compares the subset's HE heritability with the same estimate
 on every variant. That is an extra randomized-HE pass over the whole panel, and it can cost
@@ -395,7 +385,7 @@ median process peak of 477 MiB. [Scan protocol and reader comparison](https://gi
 Whole scans of 20,000 variants and one trait on an Apple M2 Pro with 16 GiB of memory, one thread per
 program, medians over fresh processes ([archive](benchmarks/results/20261228-benchmark-suite/README.md)):
 
-**Table 3. Wall time, and peak memory at 100,000 people**
+**Table 4. Wall time, and peak memory at 100,000 people**
 
 | People | HRATT-HE | HRATT-REML | BOLT-style inf | Exact | LDAK-KVIK 7.01 |
 |---:|---:|---:|---:|---:|---:|
@@ -449,7 +439,7 @@ stored as sparse records, which it scores without decoding. With decoding it too
 - `bolt-inf` and `bolt` report [sensitivity to omitted variance](docs/design.md#sensitivity-to-the-omitted-group).
   A large LOCO group can leave null markers miscalibrated even with little
   variation in the calibration ratios. Check null markers in simulations with
-  signal elsewhere and compare with per-group REML refits.
+  signal elsewhere and compare with per-group REML refits ([how to](docs/quickstart.md#checking-loco-calibration)).
 - A genome-wide lambda near one can hide miscalibration within SNP groups.
   The benchmarks are simulations on one host plus one real panel; the
   corrected permutation scheme and real-cohort calibration still need larger
@@ -461,7 +451,7 @@ Cite the software with [CITATION.cff](https://github.com/bvilhjal/mixmogam/blob/
 methods you use. Each paper's PMID and lookup URL is in
 [report/references.json](https://github.com/bvilhjal/mixmogam/blob/master/report/references.json).
 
-**Table 4. Method references**
+**Table 5. Method references**
 
 | If you use | Cite |
 |---|---|

@@ -1,17 +1,17 @@
 # Research report
 
 The report is a [paper](mixmogam_report.pdf) of 21 pages and a
-[supplement](mixmogam_supplement.pdf) of 36 pages, built from
+[supplement](mixmogam_supplement.pdf) of 38 pages, built from
 [mixmogam_report.tex](mixmogam_report.tex) and
 [mixmogam_supplement.tex](mixmogam_supplement.tex). The
 [design notes](../docs/design.md) describe the methods as implemented and the
 [changelog](../CHANGELOG.md) the release history.
 
-The paper asks what one calibration constant does to individual variants,
-whether a two-step test can report unbiased effects, and how such a test should
-handle sampling weights and case-control outcomes. It compares mixmogam with
+The paper presents HRATT, a two-step test with cross-fitted scores. It asks whether
+such a test can report unbiased effects, hold for the individual variant, and
+handle sampling weights and case-control outcomes, and what that costs. It compares HRATT with
 LDAK-KVIK, BOLT-LMM, REGENIE, fastGWA and SAIGE on the same files. The
-supplement holds the methods in full (S1), three identities (S2), the
+supplement holds the methods in full (S1), four identities (S2), the
 evaluation design (S3), the full results (S4), the precedent for each part of
 HRATT (S5), open questions (S6) and the evidence table (S7).
 
@@ -22,13 +22,16 @@ HRATT (S5), open questions (S6) and the evidence table (S7).
 
 | Display | Shows | Archive |
 |---|---|---|
-| Figure 1 | The four methods and why the denominator matters | Schematic |
-| Figure 2, Table S1 | Rejection by structure loading with a known covariance | Suite, `geometry/` |
-| Figure 3, Tables S2–S10 | Calibration, signal, effects and false associations of official and own programs | Suite, `programs/` |
-| Figure 4, Section S4.8 | Rare variants with the rank transform and the marker-specific variance | [`20261228-rank-normal`](../benchmarks/results/20261228-rank-normal/README.md) |
-| Figure 5, Section S4.4 | Effects with cross-fitted scores, and weighted and case-control tests under selection | Suite, `followups/` |
+| Figure 1 | How HRATT works and what it changes | Schematic |
+| Figure 2, Tables S2–S5 | Calibration and signal of HRATT and the official programs | Suite, `programs/` |
+| Figure 3, Tables S6 and S12 | Effects, and what cross-fitting changes | Suite, `programs/` and `followups/` |
+| Figure 4, Table S9, Section S4.8 | Rare variants when variance follows ancestry, and heavy tails | Suite, `programs/`, and [`20261228-rank-normal`](../benchmarks/results/20261228-rank-normal/README.md) |
+| Figure 5, Tables S10, S13 and S14 | Weighted and case-control tests | Suite, `followups/` and `programs/` |
+| Figure 6, Tables S1 and S8 | What one constant does to variants that follow structure | Suite, `geometry/` and `programs/` |
 | Table 2 | Known genes on the RegMap panel | Suite, `atwell/` |
-| Figure 6, Section S4.6 | Time and memory from 1,000 to 100,000 people | Suite, `cost/` |
+| Figure 7, Section S4.6 | Time and memory from 1,000 to 100,000 people | Suite, `cost/` |
+| Figure S1 | The four tests of the package | Schematic |
+| Figure S2, Table S7 | Predicted and observed cost of cross-fitting | Suite, `programs/` |
 | Section S4.2 | The exact scan against GCTA | Suite, `anchor/` |
 | Section S4.3 | Accuracy of the variance estimators | Suite, `estimators/` |
 | Section S4.5 | Compressed scores, shared fits and disk-backed products | Suite, `scalability/` |

@@ -3,11 +3,10 @@
 HRATT's tests are calibrated in unrelated people, siblings and admixed samples, and for case-control
 traits. Its effects are unbiased for the variant's own chromosome. It misses the target for power:
 it keeps 93–98% of LDAK-KVIK's signal where we had asked for 98%, largely because it cross-fits its
-scores. BOLT-style inf reproduces BOLT-LMM's infinitesimal test within 1%. For rare variants no
-program is calibrated when the residual variance follows ancestry or the trait has heavy tails,
-and mixmogam's defaults are not either. At 100,000 people HRATT with
-the moment estimator takes half as long as LDAK-KVIK (25 s against 48 s on one thread) and twice the memory
-(2.5 against 1.2 GiB).
+scores. BOLT-style inf reproduces BOLT-LMM's infinitesimal test within 1%. For rare variants none of the
+programs tested is calibrated when the residual variance follows ancestry or the trait has heavy tails,
+and mixmogam's defaults are not either. At 100,000 people HRATT takes as long as LDAK-KVIK (48 s on one thread)
+and 3.1 GiB of memory against 1.2. With the moment estimator it takes 25 s and 2.5 GiB.
 
 ## What each folder holds
 
@@ -66,13 +65,15 @@ rates, detection and effect slopes. `contrasts.csv` compares pairs of programs o
 `rare.csv` counts false hits by minor allele count, `loading.csv` splits null variants
 by their correlation with ancestry, `criteria.csv` judges the claims, and `runs.csv` lists
 every run with its status (panels 25–49 are the extension). `arms_*.csv` hold the unplanned variants of
-HRATT and `slopes.csv` the effect slopes against both targets. Intervals are 95% over panels, and exact Poisson for counts.
+HRATT, also relative to its in-sample scores, and `slopes.csv` the effect slopes against both targets. Intervals are 95% over panels, and exact Poisson for counts.
 `followups/cases.json.gz` holds the per-case summaries behind `aggregate.csv` and `statuses.csv`.
 
 `cost/measurements.csv` has one row per timed fit. An earlier run of this ladder was discarded, because
 LDAK-KVIK had loaded OpenBLAS in place of Apple's library
 ([amendment](../../programs_plan.md#amendment-29-december-2026-0235)). `cost/versions.csv` holds two unplanned checks: LDAK 6.3 and
 7.01 and HRATT with and without a limit on threads, and mixmogam against its version of November.
+`cost/folds.csv`, also unplanned, holds four alternating pairs of HRATT with five and ten folds at 100,000 people. Ten
+took 5.5% longer with the moment estimator and 3.3% longer with REML (medians).
 
 `manifest.json` records versions, inputs and hashes.
 

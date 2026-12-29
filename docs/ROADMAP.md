@@ -72,9 +72,10 @@ Open, by expected gain:
   carry over: here the genotypes are the random part. Not measured at
   biobank n.
 - **Defaults (decision).** `method="auto"` chooses `bolt-inf` above 5,000
-  samples (76 s against 17 s for HRATT-HE at 50,000 x 20,000) and
-  `heritability_method="auto"` is REML at every n. Changing either changes
-  results.
+  samples and `heritability_method="auto"` is REML at every n. In the
+  [suite](../benchmarks/results/20261228-benchmark-suite/README.md) HRATT-HE took 25 s at 100,000 x 20,000,
+  HRATT-REML 48 s and `bolt-inf` 132 s. HRATT had the signal of `bolt-inf` for a polygenic trait
+  (0.97-1.00) and 15-20% more for a sparse one. Changing either default changes results.
 - BIM parsing and the CSV writer are per-row Python: minutes at tens of
   millions of variants in one file; per-chromosome files keep them small.
 
@@ -190,8 +191,11 @@ the measurements are in its remediation section.
   the evidence comes from simulations. The quickstart also reports the
   separate simulation with both parents genotyped. [Quickstart](quickstart.md#relatives)
 - **Ten folds instead of five (decision).** In the same suite `loco_folds=10`
-  gave 0.7-1.7% more signal with the same effect slopes. It fits ten predictors
-  instead of five in step 1, and that cost was not measured.
+  gave 0.7-1.7% more signal with the same effect slopes. The accuracy of a score from fewer people predicts
+  1.4% there and about the same at biobank size for a heritability of 0.4 (Equation 7 of the
+  [paper](../report/mixmogam_report.pdf)). It fits ten predictors
+  instead of five in step 1, which took 3.3% longer with REML and 5.5% with HE at 100,000 people (medians of four
+  alternating pairs, [archive](../benchmarks/results/20261228-benchmark-suite/cost/folds.csv)).
 - **The GLS family covariance cannot reach sib correlations of 0.5.** s_e I +
   s_f R with R's 0.5 for sibs bounds the sib correlation below 0.5, so a
   strong household effect holds s_f at its clip. The retrospective variance
